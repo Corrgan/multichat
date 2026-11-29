@@ -4,8 +4,8 @@
 
 Only languages that can be told apart by their letters are detected – a message that is
 not clearly one of them is never translated automatically (the right-click "Translate"
-works for any message). Russian is deliberately not offered: Ukrainian is detected by
-its own letters, and Cyrillic text without them stays untouched."""
+works for any message). The "Ukrainian" option covers all Cyrillic chat text: viewers
+switch between languages, so DeepL is left to recognise the exact source language."""
 from __future__ import annotations
 
 import logging
@@ -33,13 +33,12 @@ _SCRIPTS = {
     "arabic": re.compile(r"[؀-ۿݐ-ݿ]"),
     "greek": re.compile(r"[Ͱ-Ͽ]"),
 }
-_UKRAINIAN = re.compile(r"[іїєґІЇЄҐ]")
-_RUSSIAN = re.compile(r"[ыэъёЫЭЪЁ]")
 _LETTER = re.compile(r"[^\W\d_]")
 
 # app language -> DeepL target code
 TARGETS = {"de": "DE", "en": "EN-US", "es": "ES", "fr": "FR", "ja": "JA", "zh_CN": "ZH-HANS"}
-SOURCES = {"zh": "ZH", "ja": "JA", "ko": "KO", "uk": "UK", "ar": "AR", "el": "EL"}
+# source languages named to DeepL; Cyrillic text ("uk") is left to DeepL's own detection
+SOURCES = {"zh": "ZH", "ja": "JA", "ko": "KO", "ar": "AR", "el": "EL"}
 
 
 def language_names() -> dict[str, str]:
@@ -85,8 +84,7 @@ def detect(text: str) -> str | None:
     if enough("han"):
         return "zh"
     if enough("cyrillic"):
-        # Ukrainian only by its own letters; Russian letters (or both) leave it undetected
-        return "uk" if _UKRAINIAN.search(text) and not _RUSSIAN.search(text) else None
+        return "uk"
     if enough("arabic"):
         return "ar"
     if enough("greek"):

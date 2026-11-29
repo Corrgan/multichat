@@ -14,6 +14,8 @@ from multichat.chat import translate as tr
     ("안녕하세요 반갑습니다", "ko"),
     ("Привіт, як справи? Дякую за стрім", "uk"),
     ("Слава Україні!", "uk"),
+    ("Що це за гра?", "uk"),  # Ukrainian without its own letters
+    ("Привет, как дела? Это стрим", "uk"),  # any Cyrillic chat text falls under the "Ukrainian" option
     ("مرحبا كيف حالك", "ar"),
     ("Καλησπέρα σε όλους", "el"),
 ])
@@ -22,19 +24,17 @@ def test_detects_clear_scripts(text, lang):
 
 
 @pytest.mark.parametrize("text", [
-    "Привет, как дела? Это стрим",  # Russian: never detected, never translated automatically
-    "Привет",  # Cyrillic without Ukrainian letters stays undetected
-    "Привіт і привет ы",  # Ukrainian and Russian letters mixed: not clearly Ukrainian
     "hello chat, 你 is a nice stream today",  # one Chinese character in an English line
     "KEKW 123 !!!",
     "",
 ])
-def test_unclear_or_russian_text_is_not_detected(text):
+def test_unclear_text_is_not_detected(text):
     assert tr.detect(text) is None
 
 
-def test_russian_is_not_offered():
-    assert "ru" not in tr.LANGUAGES and "ru" not in tr.language_names() and "uk" in tr.DEFAULT_ON
+def test_only_ukrainian_is_offered_for_cyrillic():
+    assert [c for c in tr.LANGUAGES if c not in ("zh", "ja", "ko", "ar", "el")] == ["uk"] and "uk" in tr.DEFAULT_ON
+    assert "uk" not in tr.SOURCES  # the exact Cyrillic source language is left to DeepL
 
 
 def test_defaults_follow_the_app_language():
@@ -42,7 +42,7 @@ def test_defaults_follow_the_app_language():
     assert tr.default_languages("zh_CN") == ["ja", "ko", "uk"]
     assert tr.default_languages("ja") == ["zh", "ko", "uk"]
     assert tr.clean_languages(None) is None
-    assert tr.clean_languages(["uk", "ru", "zh", 3]) == ["zh", "uk"]
+    assert tr.clean_languages(["uk", "xx", "zh", 3]) == ["zh", "uk"]
 
 
 def test_wanted_only_enabled_and_not_the_app_language():
