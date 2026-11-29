@@ -33,7 +33,7 @@ def wait_for(app, predicate, timeout=4):
 @pytest.mark.parametrize("mode", ["pytchat", "auto"])
 def test_parallel_gui_readers_keep_independent_processors_and_message_authors(app, monkeypatch, tmp_path, mode):
     """Two legal overlapping parses, without replacing the parser/renderer or bypassing a lock."""
-    videos = ("abcdefghijk", "lmnopqrstuv")
+    videos = ("abcdefghij1", "lmnopqrstu2")
     entered = {vid: threading.Event() for vid in videos}
     release = {vid: threading.Event() for vid in videos}
     traces = {}

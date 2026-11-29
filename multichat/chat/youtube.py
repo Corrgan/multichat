@@ -47,7 +47,9 @@ def youtube_target(value: str) -> tuple[str, str]:
         return "channel", "https://www.youtube.com/" + v.split()[0]
     if re.fullmatch(r"UC[\w-]{22}", v):
         return "channel", f"https://www.youtube.com/channel/{v}"
-    if re.fullmatch(r"[\w-]{11}", v):
+    # A bare 11-character word is ambiguous: video IDs practically always contain a digit, capital, "-" or "_",
+    # channel names like "handofblood" are all lowercase letters → treat those as @handle.
+    if re.fullmatch(r"[\w-]{11}", v) and re.search(r"[0-9A-Z_-]", v):
         return "video", v
     return "channel", "https://www.youtube.com/@" + v
 

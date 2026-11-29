@@ -41,7 +41,10 @@ def test_youtube_targets():
         "https://www.youtube.com/watch?v=abcdefghijk&t=3": ("video", "abcdefghijk"),
         "https://youtu.be/abcdefghijk": ("video", "abcdefghijk"),
         "https://www.youtube.com/live/abcdefghijk?si=a": ("video", "abcdefghijk"),
-        "abcdefghijk": ("video", "abcdefghijk"),
+        # bare 11 lowercase letters = channel name like "handofblood" (Fable review 29.11.2026); IDs with a digit,
+        # capital, "-" or "_" stay videos
+        "abcdefghijk": ("channel", YT + "@abcdefghijk"),
+        "abcdefghij1": ("video", "abcdefghij1"),
         "examplechannel": ("channel", YT + "@examplechannel"),
     }
     for value, expected in cases.items():
