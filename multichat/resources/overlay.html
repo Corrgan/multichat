@@ -14,6 +14,7 @@ body{font:600 var(--size)/1.4 "Inter","Segoe UI","Noto Sans",sans-serif;color:#f
 img.e{height:1.5em;vertical-align:middle;margin:-.25em 0}
 img.pi{width:1em;height:1em;vertical-align:-.12em;margin-right:.35em;filter:drop-shadow(0 0 2px rgba(0,0,0,.7))}
 .h{font-size:.85em;opacity:.85}
+.m.tr .o{display:block;font-size:.7em;opacity:.75}
 .m.alert{background:rgba(20,10,40,.55);border-left:.25em solid var(--ac);padding:.25em .5em;border-radius:6px;margin:6px 0}
 .m.alert .h{opacity:1;color:var(--ac);font-weight:800}
 #poll{position:fixed;left:10px;right:10px;top:10px;background:rgba(20,10,40,.7);border-radius:8px;
@@ -54,6 +55,7 @@ function add(m){
   if(group&&!(m.groups||[]).includes(group))return;
   const d=document.createElement("div");d.className="m";
   d.dataset.p=m.platform;d.dataset.src=m.source||"";d.dataset.mid=m.msg_id||"";d.dataset.uid=m.user_id||"";
+  d.dataset.lid=m.lid||"";
   if(badges){d.append(badge(m.platform));}
   if(m.headline){
     const h=document.createElement("span");h.className="h";
@@ -65,12 +67,24 @@ function add(m){
   }
   const u=document.createElement("span");u.className="u";u.style.color=m.color||"#b9a3e3";
   u.textContent=m.user+":";d.append(u," ");
+  const o=document.createElement("span");o.className="o";
   for(const p of m.parts){
     if(p.t==="emote"){const i=new Image();i.className="e";i.src=p.v;i.alt=p.a;
-      i.onerror=()=>i.replaceWith(p.a);d.append(i);}
-    else d.append(p.v);
+      i.onerror=()=>i.replaceWith(p.a);o.append(i);}
+    else o.append(p.v);
   }
+  d.append(o);
+  if(m.tr)translate(d,m.tr);
   add2(d);
+}
+// translation in the normal size, the original small below it
+function translate(d,text){
+  const o=d.querySelector(".o");if(!o||d.querySelector(".t"))return;
+  const t=document.createElement("span");t.className="t";t.textContent=text;
+  o.before(t);d.classList.add("tr");
+}
+function tr(e){
+  for(const d of chat.children)if(d.dataset.lid===String(e.lid))translate(d,e.text);
 }
 function add2(d){
   chat.append(d);
@@ -107,7 +121,7 @@ function poll(e){
 }
 function connect(){
   const ws=new WebSocket(`ws://${location.host}/ws`);
-  ws.onmessage=ev=>{const e=JSON.parse(ev.data);e.type==="msg"?add(e):e.type==="poll"?poll(e):del(e);};
+  ws.onmessage=ev=>{const e=JSON.parse(ev.data);e.type==="msg"?add(e):e.type==="poll"?poll(e):e.type==="tr"?tr(e):del(e);};
   ws.onclose=()=>setTimeout(connect,2000);
 }
 connect();

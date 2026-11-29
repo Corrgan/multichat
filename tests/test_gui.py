@@ -1294,3 +1294,64 @@ def test_p3_resolves_get_a_larger_thread_pool(window):
         return await asyncio.get_running_loop().run_in_executor(None, lambda: None)
     asyncio.run_coroutine_threadsafe(workers(), window.loop).result(5)
     assert window.loop._default_executor._max_workers == 32
+
+
+def test_messages_are_translated_into_the_app_language(window, app, monkeypatch):
+    from multichat.chat import translate
+    w = window
+    calls, published = [], []
+
+    async def fake_deepl(session, key, texts, lang, source=None, url=None):
+        calls.append((key, texts, lang, source))
+        return [("Hello streamer", source or "ru") for _t in texts]
+
+    monkeypatch.setattr(translate, "deepl", fake_deepl)
+    monkeypatch.setattr(type(w.overlay), "running", property(lambda self: True))
+    monkeypatch.setattr(w.overlay, "publish", published.append)
+    w.config["translate_languages"] = None  # defaults: zh/ja/ko/uk
+    t = w.translations
+    t.set_key("k:fx")
+    t.cache.clear()
+
+    def settle(done):
+        for _ in range(200):
+            app.processEvents()
+            if done():
+                return
+            asyncio.run(asyncio.sleep(0.01))
+
+    zh = ChatMessage("twitch", "chan", "Li", "主播你好，今天玩什么？")
+    zh2 = ChatMessage("twitch", "chan", "Wang", "主播你好，今天玩什么？")  # same text: one request
+    ru = ChatMessage("twitch", "chan", "Ivan", "Привет, как дела?")
+    en = ChatMessage("twitch", "chan", "Bob", "hello")
+    for m in (zh, zh2, ru, en):
+        w.add_message(m)
+    w._flush_messages()
+    settle(lambda: zh.translation)
+    assert zh.translation == zh2.translation == "Hello streamer"
+    assert calls == [("k:fx", ["主播你好，今天玩什么？"], "en", "zh")]
+    assert not ru.translation and not en.translation  # Russian is never translated automatically
+    shown = w.view.toPlainText()
+    assert "Hello streamer" in shown and "主播你好" in shown  # translation and original
+    assert {p["lid"] for p in published if p["type"] == "tr"} == {zh.uid, zh2.uid}
+
+    # cached: a repeat gets its translation before it is shown, also in the overlay payload
+    again = ChatMessage("twitch", "chan", "Zhao", "主播你好，今天玩什么？")
+    w.add_message(again)
+    w._flush_messages()
+    assert again.translation == "Hello streamer" and len(calls) == 1
+    assert [p for p in published if p["type"] == "msg"][-1]["tr"] == "Hello streamer"
+
+    # right-click "Translate" works for any message, DeepL detects the language
+    t.translate_now(ru)
+    settle(lambda: ru.translation)
+    assert ru.translation == "Hello streamer" and calls[-1][3] is None
+
+    # without a key nothing is sent
+    t.set_key("")
+    t.cache.clear()
+    other = ChatMessage("twitch", "chan", "Kim", "안녕하세요 반갑습니다")
+    w.add_message(other)
+    w._flush_messages()
+    settle(lambda: False)
+    assert not other.translation and len(calls) == 2

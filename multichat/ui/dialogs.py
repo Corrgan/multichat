@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Corrgan
-"""Dialogs: developer apps and About."""
+"""Dialogs: alerts, developer apps, translation and About."""
 from __future__ import annotations
 
 import platform as py_platform
@@ -15,6 +15,8 @@ from PyQt6.QtWidgets import (
 from .. import __version__ as APP_VERSION
 from ..accounts.oauth import REDIRECT_URI
 from ..core.constants import AUTHOR_URL, LOGIN_DOCS, NAMES, PLATFORMS, REPO_URL
+from ..chat import translate
+from ..core import i18n
 from ..core.i18n import _
 from ..core.paths import app_icon_path
 
@@ -24,6 +26,7 @@ DEV_CONSOLES = {
     "kick": "https://kick.com/settings/developer",
     "youtube": "https://console.cloud.google.com/apis/credentials",
 }
+DEEPL_SIGNUP = "https://www.deepl.com/pro-api"
 
 
 class AlertsDialog(QDialog):
@@ -117,6 +120,56 @@ class AppsDialog(QDialog):
 
     def values(self) -> dict:
         return {p: {"client_id": c.text().strip(), "client_secret": s.text().strip()} for p, (c, s) in self.fields.items()}
+
+
+class TranslateDialog(QDialog):
+    """Which languages are translated into the app language automatically, and the DeepL key."""
+
+    def __init__(self, parent: QWidget, languages: list[str], key: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(_("Translation"))
+        self.setMinimumWidth(460)
+        lay = QVBoxLayout(self)
+        intro = QLabel(_(
+            "Chat messages in these languages are translated into the app language ({language}) "
+            "automatically – in the chat and in the OBS overlay, with the original in small print "
+            "below. Any other message can be translated with a right-click on the name."
+        ).format(language=dict(i18n.LANGUAGES).get(i18n.current(), i18n.current())))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        box = QGroupBox(_("Translate into the app language"))
+        grid = QGridLayout(box)
+        self.checks: dict[str, QCheckBox] = {}
+        own = translate.base(i18n.current())
+        for i, (code, name) in enumerate(translate.language_names().items()):
+            if code == own:
+                continue
+            c = QCheckBox(name)
+            c.setChecked(code in languages)
+            self.checks[code] = c
+            grid.addWidget(c, i // 2, i % 2)
+        lay.addWidget(box)
+        form = QFormLayout()
+        self.key = QLineEdit(key)
+        self.key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key.setPlaceholderText(_("e.g. 0123abcd-…:fx"))
+        form.addRow(_("DeepL API key:"), self.key)
+        lay.addLayout(form)
+        hint = QLabel(_(
+            "The free DeepL API plan translates 500,000 characters a month. Create a key at "
+            "<a href='{url}'>{url}</a>. Translated messages are sent to DeepL; the key is kept "
+            "with your logins."
+        ).format(url=DEEPL_SIGNUP))
+        hint.setWordWrap(True)
+        hint.setOpenExternalLinks(True)
+        lay.addWidget(hint)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def values(self) -> tuple[list[str], str]:
+        return [c for c, box in self.checks.items() if box.isChecked()], self.key.text().strip()
 
 
 class AboutDialog(QDialog):

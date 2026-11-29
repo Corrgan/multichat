@@ -99,6 +99,7 @@ class MessagesMixin:
             if msg.shared_id and not self.panels_for(msg):
                 continue  # a copy of a shared chat message every group of it shows already
             batch.append(msg)
+            self.translations.prepare(msg)  # a cached translation is shown at once, also in the overlay
             panels = self.panels_for(msg)
             self.message_log.add(msg, panels)  # also drops what no group counts among its newest
             if self.overlay.running:

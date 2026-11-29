@@ -792,6 +792,9 @@ class ChatView(QTextBrowser):
         name_color = html.escape(m.color or "#b9a3e3", quote=True)
         ts = time.strftime("%H:%M", time.localtime(m.timestamp))
         body = "".join(self._part_html(p) for p in m.parts)
+        if m.translation and not m.deleted:
+            # translation in the normal size, the original small and grey below it
+            body = f"{html.escape(m.translation)}<br><span style='color:#999;font-size:small'>{body}</span>"
         if m.deleted:
             body = f"<s style='color:#666'>{body}</s> <i style='color:#666'>({html.escape(_('deleted'))})</i>"
         icon = next((u for u in FAVICONS.get(m.platform, []) if u not in self.failed), None)
