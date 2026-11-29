@@ -41,9 +41,10 @@ from .chat_view import DEFAULT_FONT, own_pattern
 from .emote_complete import EmoteCompleter
 from .groups import GroupPanel
 from .incoming import IncomingEvents
-from .dialogs import AboutDialog, AlertsDialog, AppsDialog
+from .dialogs import AboutDialog, AlertsDialog, AppsDialog, TranslateDialog
 from .moderation import ModActions, ModNotes
 from .live_watch import LiveWatch
+from .translation import Translations
 from .watchdog import Watchdog
 from .window_connections import ConnectionsMixin
 from .window_groups import MAX_MESSAGES, GroupsMixin
@@ -114,6 +115,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.accounts = {"twitch": TwitchAccount(*args), "kick": KickAccount(*args), "youtube": YouTubeAccount(*args)}
         # website logins taken over from a browser, to vote in other channels (off by default, ui/vote.py)
         self.web = WebLogins(SecretStore("web", backend, files), lambda: self.session)
+        self.translations = Translations(self, SecretStore("translate", backend, files))  # DeepL key
         self.overlay = OverlayServer(self.loop)
         qt_formats = {bytes(f).decode().lower() for f in QImageReader.supportedImageFormats()}
         # gif before png: 7TV only offers GIF (not PNG) for animated emotes when WebP is unavailable
@@ -330,6 +332,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         view.setToolTipsVisible(True)
         self.latency_action.toggled.connect(self.toggle_low_latency)
         view.addAction(_("Alerts …")).triggered.connect(self.edit_alerts)
+        view.addAction(_("Translation …")).triggered.connect(self.edit_translation)
         poll = view.addAction(_("Chat poll …"))
         poll.setShortcut(QKeySequence("Ctrl+P"))
         poll.triggered.connect(self.start_poll_dialog)
@@ -646,6 +649,16 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                 v.alerts_cfg = self.config["alerts"]
             self.save_config()
             self.render_all()
+
+    def edit_translation(self) -> None:
+        t = self.translations
+        dlg = TranslateDialog(self, t.languages(), t.key)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            languages, key = dlg.values()
+            self.config["translate_languages"] = languages
+            self.save_config()
+            if key != t.key and not t.set_key(key):
+                self.statusBar().showMessage(_("Could not save the DeepL key"), 10000)
 
     def edit_apps(self) -> None:
         dlg = AppsDialog(self, self.apps.all())

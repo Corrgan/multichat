@@ -51,7 +51,13 @@ def message_payload(m: ChatMessage, alerts_cfg: dict | None = None, groups: list
         "source": m.source,
         "groups": groups or [],
         "parts": [{"t": k, "v": v, "a": a} for k, v, a in m.parts],
+        "lid": m.uid,  # local ID: a translation arriving later names it (translation_payload)
+        "tr": m.translation,
     }
+
+
+def translation_payload(m: ChatMessage) -> dict:
+    return {"type": "tr", "lid": m.uid, "text": m.translation}
 
 
 def deletion_payload(e: Deletion) -> dict:

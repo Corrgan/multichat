@@ -261,6 +261,9 @@ class ModActions(QObject):
         menu.addAction(_("Open user card")).triggered.connect(lambda: self.open_card(msg))
         menu.addAction(_("Mention (@)")).triggered.connect(lambda: self.win.mention(msg))
         menu.addAction(_("Copy text")).triggered.connect(lambda: QApplication.clipboard().setText(msg.text))
+        tr = menu.addAction(_("Translate"))
+        tr.setEnabled(bool(msg.text) and not msg.translation)
+        tr.triggered.connect(lambda: self.win.translations.translate_now(msg))
         menu.addSeparator()
         if not self.logged_in(msg):
             menu.addAction(_("Log in to {platform} to moderate …").format(platform=NAMES[msg.platform])).triggered.connect(

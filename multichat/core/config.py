@@ -73,6 +73,9 @@ def load_config() -> dict:
         "video": {"enabled": True, "low_latency": True, "quality": {}, "volume": {}, "audio": None,
                   "sizes": [440, 860]},
         "overlay": {"enabled": False, "port": OVERLAY_PORT},
+        # source languages translated automatically (chat/translate.py); None = not chosen yet, the
+        # defaults then follow the app language
+        "translate_languages": None,
         "_warnings": [],
     }
     if not CONFIG.exists():
@@ -113,6 +116,9 @@ def load_config() -> dict:
     for k, default in DEFAULT_ALERTS.items():
         value = pick(al.get(k), default)
         cfg["alerts"][k] = max(0, min(1_000_000, value)) if k.startswith("min_") else value
+    langs = data.get("translate_languages")
+    if isinstance(langs, list):
+        cfg["translate_languages"] = [c for c in langs if isinstance(c, str)][:20]
     ov = data.get("overlay") if isinstance(data.get("overlay"), dict) else {}
     cfg["overlay"]["enabled"] = pick(ov.get("enabled"), False)
     port = pick(ov.get("port"), OVERLAY_PORT)
