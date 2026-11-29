@@ -94,6 +94,12 @@ class KickKeyRejected(Exception):
     pass
 
 
+def _rejected_delay(rejected: int, backoff: Backoff) -> int:
+    """1 s while there are untried keys; after a full round of rejections (Kick rotated its key and the
+    realtime endpoint has no new one) use the normal backoff instead of hammering web.kick.com every second."""
+    return 1 if rejected <= len(KICK_PUSHER_FALLBACKS) + 1 else backoff.next()
+
+
 KICK_EMOTE_URL = "https://files.kick.com/emotes/{}/fullsize"
 _KICK_EMOTE_RE = re.compile(r"\[emote:([0-9]+):([^\]]*)\]")  # ASCII digits only: the id goes into a CDN URL
 
@@ -228,6 +234,7 @@ def _handle_event(name: str, data: dict, slug: str, emit: Emit, emotes) -> None:
 async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> None:
     slug = kick_channel(channel)
     backoff = Backoff(first=10)
+    rejected = 0  # key rejections in a row; once every key failed, back off instead of retrying each second
     while True:
         key = ""
         try:
@@ -263,6 +270,7 @@ async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> Non
                                 log.info("Kick %s: chat subscribed (key %s)", slug, key)
                                 status("kick", "connected ({channel})", channel=slug)
                                 backoff.connected()
+                                rejected = 0
                             else:
                                 log.debug("Kick %s: subscribed to %s", slug, evt.get("channel"))
                         else:
@@ -282,14 +290,16 @@ async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> Non
             raise
         except KickKeyRejected as e:
             log.warning("%s", e)
+            rejected += 1
             status("kick", "key rejected – trying the next one …")
-            await asyncio.sleep(1)
+            await asyncio.sleep(_rejected_delay(rejected, backoff))
         except websockets.exceptions.ConnectionClosedError as e:
             if e.rcvd and e.rcvd.code == 4001:  # server closes right away with 4001
                 _kick_pusher_bad.add(key)
                 log.warning("Kick: key %s rejected (4001)", key)
+                rejected += 1
                 status("kick", "key rejected – trying the next one …")
-                await asyncio.sleep(1)
+                await asyncio.sleep(_rejected_delay(rejected, backoff))
                 continue
             log.warning("Kick chat %s: %s", slug, e, exc_info=not isinstance(e, ValueError))
             delay = backoff.next()

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import re
 import logging
 
 import websockets
@@ -22,11 +23,17 @@ log = logging.getLogger("multichat.chat")
 TWITCH_EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{}/default/dark/2.0"
 
 
+# IRCv3 tag values: one left-to-right pass, so an escaped backslash followed by "s" stays "\\s" (chained replace() made it a space);
+# unknown escapes drop the backslash, a trailing lone backslash is dropped as well.
+_TAG_ESCAPE = re.compile(r"\\(.?)", re.S)
+_TAG_UNESCAPE = {"s": " ", ":": ";", "\\": "\\", "r": "\r", "n": "\n"}
+
+
 def _parse_tags(raw: str) -> dict[str, str]:
     out = {}
     for part in raw.split(";"):
         k, _, v = part.partition("=")
-        out[k] = v.replace("\\s", " ").replace("\\:", ";").replace("\\\\", "\\")
+        out[k] = _TAG_ESCAPE.sub(lambda m: _TAG_UNESCAPE.get(m[1], m[1]), v)
     return out
 
 
