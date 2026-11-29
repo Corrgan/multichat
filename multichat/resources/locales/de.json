@@ -355,5 +355,6 @@
   "not allowed in this channel": "in diesem Kanal nicht erlaubt",
   "Show this group side by side": "Diese Gruppe nebeneinander anzeigen",
   "At least one group is shown side by side": "Mindestens eine Gruppe bleibt nebeneinander sichtbar",
-  "{n} watching": "{n} schauen zu"
+  "{n} watching": "{n} schauen zu",
+  "Login failed": "Login fehlgeschlagen"
 }
