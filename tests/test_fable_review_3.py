@@ -34,3 +34,72 @@ def test_f1_kick_key_rejections_back_off_after_a_full_round():
     first = kick._rejected_delay(rounds + 1, backoff)
     second = kick._rejected_delay(rounds + 2, backoff)
     assert first >= 8 and second > first
+
+
+def test_f4_cancelled_oauth_login_shows_a_failure_page(tmp_path, monkeypatch):
+    import asyncio
+    import time
+    import urllib.error
+    import urllib.request
+    from urllib.parse import parse_qs, urlparse
+
+    import aiohttp
+    import pytest
+    from multichat.accounts import FileBackend, SecretStore, TwitchAccount, oauth
+
+    seen = {}
+
+    def fake_open(url):
+        q = parse_qs(urlparse(url).query)
+        time.sleep(0.2)
+        try:
+            urllib.request.urlopen(f"{oauth.REDIRECT_URI}?error=access_denied&error_description=%3Cb%3Enope%3C%2Fb%3E"
+                                   f"&state={q['state'][0]}")
+        except urllib.error.HTTPError as e:
+            seen["status"], seen["body"] = e.code, e.read().decode()
+        return True
+
+    monkeypatch.setattr(oauth.webbrowser, "open", fake_open)
+
+    async def main():
+        async with aiohttp.ClientSession() as session:
+            tw = TwitchAccount(SecretStore("tokens", FileBackend(tmp_path)), lambda p: ("CID", "SECRET"), lambda: session)
+            with pytest.raises(oauth.ApiError):
+                await tw.login()
+
+    asyncio.run(main())
+    assert seen["status"] == 400
+    assert "Login failed" in seen["body"] and "Logged in" not in seen["body"]
+    assert "&lt;b&gt;nope&lt;/b&gt;" in seen["body"] and "<b>nope</b>" not in seen["body"]  # provider text is escaped
+
+
+def test_f5_failed_eventsub_subscription_is_retried(monkeypatch):
+    import asyncio
+    from test_twitch_eventsub import FakeAccount, SUBSCRIPTIONS, es, run
+    from multichat.accounts.oauth import ApiError
+
+    class Flaky(FakeAccount):
+        failed = 0
+
+        async def request(self, method, url, **kw):
+            body = kw["json"]
+            if body["type"] == "channel.follow" and body["condition"]["broadcaster_user_id"] == "20" and not self.failed:
+                self.failed += 1
+                self.posts.append(body)
+                raise ApiError("Twitch (503): unavailable", status=503)
+            return await super().request(method, url, **kw)
+
+    async def scenario(h):
+        h.prepare(es.EVENTSUB_URL).welcome("S1")
+        # every type once + one retry of the failed follow subscription on the next round
+        await h.until(lambda: len(h.account.posts) == len(SUBSCRIPTIONS) + 2, "retry of the failed subscription")
+        await asyncio.sleep(0.1)
+        assert len(h.account.posts) == len(SUBSCRIPTIONS) + 2  # successful ones are not repeated
+        assert h.client.covers("modchan", "channel.follow")
+
+    run(scenario, monkeypatch, account=Flaky())
+
+
+def test_f6_ended_youtube_video_backs_off():
+    from multichat.chat.youtube import _ended_delay
+    assert [_ended_delay(n) for n in range(6)] == [15, 30, 60, 120, 120, 120]

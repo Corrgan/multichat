@@ -355,5 +355,6 @@
   "not allowed in this channel": "このチャンネルでは許可されていません",
   "Show this group side by side": "このグループを並べて表示",
   "At least one group is shown side by side": "少なくとも1つのグループは並べて表示されます",
-  "{n} watching": "{n} 人が視聴中"
+  "{n} watching": "{n} 人が視聴中",
+  "Login failed": "ログインに失敗しました"
 }

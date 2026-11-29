@@ -224,9 +224,15 @@ async def _read_chat(vid: str, emit: Emit, emotes, connected) -> None:
     await _read_pytchat(vid, emit, emotes)
 
 
+def _ended_delay(rounds: int) -> int:
+    """15 s, 30 s, 60 s, then every 2 min while a fixed video stays ended/unreachable."""
+    return min(120, 15 * 2 ** min(rounds, 3))
+
+
 async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> None:
     kind, target = youtube_target(value)
     backoff = Backoff(first=15)
+    ended = [0]  # ended/unreachable rounds in a row for a fixed video; reset once the chat connects
     while True:
         try:
             if kind == "video":
@@ -248,13 +254,18 @@ async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> No
                 else:
                     status("youtube", "connected ({channel})", channel=vid)
                 backoff.connected()
+                ended[0] = 0
 
             await _read_chat(vid, emit, emotes, connected)
+            delay = 15
             if kind == "video":
-                status("youtube", "stream ended or chat unreachable – retrying in {seconds} s", seconds=15)
+                # A finished stream left connected overnight used to load the live_chat page every 15 s; grow to 2 min.
+                delay = _ended_delay(ended[0])
+                ended[0] += 1
+                status("youtube", "stream ended or chat unreachable – retrying in {seconds} s", seconds=delay)
             else:
                 status("youtube", "stream ended – waiting for the next one")
-            await asyncio.sleep(15)
+            await asyncio.sleep(delay)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001

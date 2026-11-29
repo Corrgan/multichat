@@ -51,6 +51,7 @@ class EventSubClient:
         self.seen: collections.deque = collections.deque(maxlen=SEEN_IDS)
         self.warned: set[tuple[str, str]] = set()  # (login, type) whose missing scope was logged already
         self.active: dict[str, set[str]] = {}  # login → types subscribed in the current session
+        self._denied: set[tuple[str, str]] = set()  # (login, type) refused with 401/403 in the current session
 
     def covers(self, login: str, sub_type: str) -> bool:
         """Whether the current session brings this type for the channel (twitch_hermes leaves it out then)."""
@@ -97,6 +98,7 @@ class EventSubClient:
             session = await self._welcome(ws)
             backoff.connected()  # only now: a server that refuses us keeps the delay growing
             self.active = subscribed = {}
+            self._denied = set()  # 401/403 in this session need a new login – don't retry them every round
             last, due = time.monotonic(), 0.0
             while True:
                 if time.monotonic() >= due:  # first round right after the welcome: Twitch wants the subscriptions within 10 s
@@ -179,11 +181,13 @@ class EventSubClient:
     async def _subscribe(self, session_id: str, eligible, subscribed: dict[str, set[str]]) -> None:
         acc = self.account
         for login, (bid, own) in eligible.items():
-            if login in subscribed:
-                continue
-            subscribed[login] = done = set()
+            # Per type, not per login: a type that failed with 429/5xx is tried again in the next round (every POLL s)
+            # instead of staying missing until the connection is rebuilt (Fable review 29.11.2026).
+            done = subscribed.setdefault(login, set())
             for sub_type, (version, broadcaster_only) in SUBSCRIPTIONS.items():
                 if broadcaster_only and not own:
+                    continue
+                if sub_type in done or (login, sub_type) in self._denied:
                     continue
                 condition = {"broadcaster_user_id": bid}
                 if sub_type == "channel.follow":
@@ -194,13 +198,19 @@ class EventSubClient:
                     await acc.request("POST", f"{acc.API}/eventsub/subscriptions", json=body)
                     done.add(sub_type)
                 except ApiError as e:
-                    if e.status in (401, 403):  # login from before the scope existed
+                    if e.status == 409:  # exists already
+                        done.add(sub_type)
+                    elif e.status in (401, 403):  # login from before the scope existed
+                        self._denied.add((login, sub_type))
                         if (login, sub_type) not in self.warned:
                             self.warned.add((login, sub_type))
                             log.info("Twitch EventSub: can't subscribe to %s for %s (%s) – log in again to enable",
                                      sub_type, login, e)
-                    elif e.status != 409:  # 409: exists already
-                        log.warning("Twitch EventSub: %s for %s: %s", sub_type, login, e)
+                    elif ("retry", login, sub_type) not in self.warned:  # once; the retry runs every POLL s
+                        self.warned.add(("retry", login, sub_type))
+                        log.warning("Twitch EventSub: %s for %s: %s – retrying", sub_type, login, e)
+                    else:
+                        log.debug("Twitch EventSub: %s for %s still failing: %s", sub_type, login, e)
 
 
 def _num(value) -> float:

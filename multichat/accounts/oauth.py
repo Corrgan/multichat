@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import html
 import json
 import logging
 import secrets
@@ -59,6 +60,11 @@ def success_html() -> str:
     return SUCCESS_HTML.format(
         title=_("Logged in ✓"), text=_("You can close this window and return to MultiChat.")
     )
+
+
+def failure_html(reason: str) -> str:
+    # reason comes from the redirect query (error/error_description) – escape it, it is not ours
+    return SUCCESS_HTML.format(title=_("Login failed"), text=html.escape(reason))
 
 
 class ApiError(Exception):
@@ -166,11 +172,13 @@ class Account:
             q = request.query
             if not secrets.compare_digest(q.get("state", ""), state):
                 return web.Response(text=_("Invalid login state – please try again."), status=400)
+            if "code" not in q:  # cancelled or refused: say so in the browser too, not "Logged in ✓"
+                reason = q.get("error_description") or q.get("error") or _("Login cancelled")
+                if not code_fut.done():
+                    code_fut.set_exception(ApiError(reason))
+                return web.Response(text=failure_html(reason), content_type="text/html", status=400)
             if not code_fut.done():
-                if "code" in q:
-                    code_fut.set_result(q["code"])
-                else:
-                    code_fut.set_exception(ApiError(q.get("error_description") or q.get("error") or _("Login cancelled")))
+                code_fut.set_result(q["code"])
             return web.Response(text=success_html(), content_type="text/html")
 
         app = web.Application()
