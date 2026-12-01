@@ -20,6 +20,7 @@ from PyQt6.QtCore import QTimer
 
 from ..chat import ChatMessage
 from ..chat import offline
+from ..chat import insults
 from ..chat import translate as tr
 from ..core import i18n
 from ..core.i18n import _
@@ -54,6 +55,10 @@ class Translations:
         self.offline = offline.Translator()
         self.offline_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="translate")
         self.offline_busy = False  # a batch is being translated offline; the queue waits for it
+        # insult glossary in the DeepL account (asyncio thread only): key it was made for, its id or ""
+        # after a failure (then translations go on without it until the key changes), lock for the setup
+        self.glossary: tuple[str, str] | None = None
+        self.glossary_lock: asyncio.Lock | None = None
         tr.preload()  # the first Persian/Latin-script lines need the identifier
         self.timer = QTimer(win)
         self.timer.setSingleShot(True)
@@ -202,10 +207,26 @@ class Translations:
         # a model can repeat itself up to its length limit: same cleaning and limit as DeepL's text
         return "ok", [(tr.clean_translation(t), source) for t in out]
 
+    async def _glossary_id(self, key: str) -> str:
+        """The insult glossary for this key ("" if it cannot be had) – looked up or created once per key."""
+        if self.glossary_lock is None:
+            self.glossary_lock = asyncio.Lock()
+        async with self.glossary_lock:
+            if self.glossary is None or self.glossary[0] != key:
+                try:
+                    gid = await asyncio.wait_for(tr.deepl_glossary(self.win.session, key), TIMEOUT)
+                except (tr.TranslateError, aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+                    log.warning("DeepL insult glossary unavailable, translating without it: %s", e)
+                    gid = ""
+                self.glossary = (key, gid)
+            return self.glossary[1]
+
     async def _fetch(self, key: str, texts: list[str], lang: str, source: str | None):
         """("ok", [(translation, detected)]) or ("error", message) – never raises."""
         try:
-            return "ok", await asyncio.wait_for(tr.deepl(self.win.session, key, texts, lang, source), TIMEOUT)
+            glossary = await self._glossary_id(key) if insults.has_glossary(source, lang) else ""
+            extra = {"glossary": glossary} if glossary else {}
+            return "ok", await asyncio.wait_for(tr.deepl(self.win.session, key, texts, lang, source, **extra), TIMEOUT)
         except tr.TranslateError as e:
             return "error", str(e)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:

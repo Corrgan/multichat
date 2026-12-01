@@ -1364,6 +1364,64 @@ def test_messages_are_translated_into_the_app_language(window, app, monkeypatch)
     assert not other.translation and len(calls) == 4
 
 
+def test_insults_are_translated_with_the_glossary(window, app, monkeypatch):
+    """A short abusive line in a language that is not enabled is translated, with the insult glossary;
+    the glossary is set up once per key, and a failure leaves translation working without it."""
+    import json
+    from multichat.chat import translate
+    from multichat.core.paths import resource
+    data = json.loads(resource("insults.json").read_text(encoding="utf-8"))
+    word = data["pl"]["words"][0]
+    w = window
+    calls, setups = [], []
+
+    async def fake_deepl(session, key, texts, lang, source=None, url=None, glossary=None):
+        calls.append((texts, source, glossary))
+        return [("translated", source) for _t in texts]
+
+    async def fake_glossary(session, key, url=None):
+        setups.append(key)
+        if key == "bad":
+            raise translate.TranslateError("nope")
+        return "g-1"
+
+    monkeypatch.setattr(translate, "deepl", fake_deepl)
+    monkeypatch.setattr(translate, "deepl_glossary", fake_glossary)
+    assert translate.load_identifier()
+    w.config["translate_languages"] = []  # nothing enabled
+    t = w.translations
+    t.set_key("k:fx")
+    t.cache.clear()
+    t.glossary = None
+
+    def settle(done):
+        for _ in range(200):
+            app.processEvents()
+            if done():
+                return
+            asyncio.run(asyncio.sleep(0.01))
+
+    m = ChatMessage("twitch", "chan", "Jan", word)
+    m2 = ChatMessage("twitch", "chan", "Ola", word + " " + word)
+    plain = ChatMessage("twitch", "chan", "Ewa", "jak się masz dzisiaj")  # Polish, but not enabled
+    for x in (m, m2, plain):
+        w.add_message(x)
+    w._flush_messages()
+    settle(lambda: m.translation and m2.translation)
+    assert m.translation == "translated" and not plain.translation
+    assert all(src == "pl" and g == "g-1" for _texts, src, g in calls) and setups == ["k:fx"]
+
+    t.set_key("bad")
+    t.cache.clear()
+    calls.clear()
+    m3 = ChatMessage("twitch", "chan", "Jan", word + "!")
+    w.add_message(m3)
+    w._flush_messages()
+    settle(lambda: m3.translation)
+    assert m3.translation == "translated" and calls == [([word + "!"], "pl", None)]
+    t.set_key("")
+
+
 def test_without_a_key_installed_offline_models_translate(window, app, monkeypatch):
     from multichat.chat import offline
     w = window
