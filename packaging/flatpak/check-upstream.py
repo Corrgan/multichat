@@ -9,6 +9,7 @@ Unsupported formats fail closed; this stdlib checker is not a general YAML parse
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import sys
 import urllib.request
@@ -39,6 +40,8 @@ ARCHIVE_URLS = {
 }
 LUAJIT_INCLUDE = "shared-modules/luajit/luajit.json"
 MAX_RESPONSE = 1024 * 1024
+MAX_DEPTH = 6  # nesting of modules and module files
+MAX_INCLUDES = 20
 
 
 class ManifestError(ValueError):
@@ -141,59 +144,128 @@ def _version(name: str, sources: list[dict]) -> str:
     return candidates[0]
 
 
-def versions(manifest: str, include: Callable[[str], dict] | None = None,
-             ignored_includes: tuple[str, ...] = ()) -> dict[str, str]:
-    """Extract every monitored module or raise instead of silently comparing a subset."""
-    lines = manifest.splitlines()
+def _lines(text: str) -> list[str]:
+    lines = text.splitlines()
     if any("\t" in line[:len(line) - len(line.lstrip())] for line in lines):
         raise ManifestError("Tab indentation is unsupported")
-    roots = [i for i, line in enumerate(lines) if re.fullmatch(r"modules:\s*(?:#.*)?", line)]
-    if len(roots) != 1:
-        raise ManifestError("Expected one top-level modules list")
-    blocks: list[list[str]] = []
-    for line in lines[roots[0] + 1:]:
+    return lines
+
+
+def _key(lines: list[str], key: str) -> int | None:
+    """Index of the single column-0 `key:` line of a module (or manifest), None if absent."""
+    found = [i for i, line in enumerate(lines) if re.fullmatch(rf"{key}:\s*(?:#.*)?", line)]
+    if len(found) > 1:
+        raise ManifestError(f"Duplicate {key} list")
+    return found[0] if found else None
+
+
+def _items(lines: list[str], start: int) -> list[list[str]]:
+    """The entries of the indented list after lines[start], each dedented to column 0
+    (first line without its "- "). Only plain block lists are supported (fail closed)."""
+    items: list[list[str]] = []
+    indent = None
+    for line in lines[start + 1:]:
         if not line.strip() or line.lstrip().startswith("#"):
-            if blocks:
-                blocks[-1].append(line)
+            if items:
+                items[-1].append("")
             continue
-        if not line.startswith(" "):
+        depth = len(line) - len(line.lstrip())
+        if depth == 0:
             break
-        if line.startswith("  - "):
-            blocks.append([line])
-        elif blocks:
-            blocks[-1].append(line)
+        if indent is None:
+            indent = depth
+        if depth == indent and line[depth:].startswith("- "):
+            items.append([line[depth + 2:]])
+        elif depth >= indent + 2 and items:
+            items[-1].append(line[indent + 2:])
         else:
             raise ManifestError("Unsupported modules structure")
-    out = {}
-    for block in blocks:
-        for line in block[1:]:
-            nested = re.fullmatch(r"\s+- name:\s*(.*)", line)
-            if nested and _scalar(nested.group(1)) in MODULES:
-                raise ManifestError("Nested monitored modules are unsupported")
-        first = block[0][4:].strip()
-        name_field = re.fullmatch(r"name:\s+(.+)", first)
-        if name_field:
-            name = _scalar(name_field.group(1))
-            if name not in MODULES:
-                continue
-            if any(re.match(r"    name:", line) for line in block[1:]):
-                raise ManifestError(f"{name}: duplicate module name field")
-            sources = _sources(block)
-        else:
-            path = _scalar(first)
-            if path in ignored_includes:
-                continue
-            if path != LUAJIT_INCLUDE or include is None:
-                raise ManifestError(f"Unsupported module include: {path}")
-            module = include(path)
-            if not isinstance(module, dict) or module.get("name") != "luajit" or not isinstance(module.get("sources"), list):
-                raise ManifestError("Unexpected LuaJIT module content")
-            name, sources = module["name"], module["sources"]
-            if not sources or not all(isinstance(source, dict) for source in sources):
-                raise ManifestError("Invalid included sources")
+    return items
+
+
+def _canonical(block: list[str]) -> list[str]:
+    """A column-0 module as an item of a top-level modules list ("  - name: …", fields at 4)."""
+    return ["  - " + block[0]] + [("    " + line) if line else line for line in block[1:]]
+
+
+def _include_path(base: str, raw: str) -> str:
+    path = posixpath.normpath(posixpath.join(base, raw))
+    if path.startswith(("../", "/")) or not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*\.(?:ya?ml|json)", path):
+        raise ManifestError(f"Unsupported module include: {raw}")
+    return path
+
+
+def versions(manifest: str, include: Callable[[str], dict | str] | None = None,
+             ignored_includes: tuple[str, ...] = ()) -> dict[str, str]:
+    """Extract every monitored module or raise instead of silently comparing a subset.
+
+    Modules may be nested (`modules:` inside a module) and the upstream manifest includes
+    whole module files (modules/*.yaml, themselves with nested modules) and LuaJIT from
+    shared-modules; include(path) returns a YAML file's text or the shared JSON module."""
+    lines = _lines(manifest)
+    root = _key(lines, "modules")
+    if root is None:
+        raise ManifestError("Expected one top-level modules list")
+    out: dict[str, str] = {}
+    fetched: set[str] = set()
+
+    def record(name: str, sources: list) -> None:
         if name in out:
             raise ManifestError(f"Duplicate monitored module: {name}")
         out[name] = _version(name, sources)
+
+    def walk(items: list[list[str]], base: str, depth: int) -> None:
+        if depth > MAX_DEPTH:
+            raise ManifestError("Modules nested too deeply")
+        for block in items:
+            name_field = re.fullmatch(r"name:\s+(.+)", block[0].strip())
+            if name_field:
+                module(block, name_field, base, depth)
+                continue
+            if any(line.strip() for line in block[1:]):
+                raise ManifestError("Unsupported modules structure")
+            raw = _scalar(block[0])
+            if raw in ignored_includes:
+                continue
+            if include is None:
+                raise ManifestError(f"Unsupported module include: {raw}")
+            path = _include_path(base, raw)
+            if path in fetched or len(fetched) >= MAX_INCLUDES:
+                raise ManifestError(f"Repeated or too many module includes: {path}")
+            fetched.add(path)
+            if path == LUAJIT_INCLUDE:
+                included = include(path)
+                if (not isinstance(included, dict) or included.get("name") != "luajit"
+                        or not isinstance(included.get("sources"), list) or "modules" in included):
+                    raise ManifestError("Unexpected LuaJIT module content")
+                if not included["sources"] or not all(isinstance(s, dict) for s in included["sources"]):
+                    raise ManifestError("Invalid included sources")
+                record("luajit", included["sources"])
+            elif re.fullmatch(r"modules/[\w.-]+\.ya?ml", path):
+                text = include(path)
+                if not isinstance(text, str):
+                    raise ManifestError(f"Unexpected content of {path}")
+                file_lines = _lines(text)
+                start = next((i for i, line in enumerate(file_lines)
+                              if line.strip() and not line.startswith("#")), None)
+                first = re.fullmatch(r"name:\s+(.+)", file_lines[start]) if start is not None else None
+                if not first:
+                    raise ManifestError(f"{path}: expected a module file")
+                module(file_lines[start:], first, posixpath.dirname(path), depth + 1)
+            else:
+                raise ManifestError(f"Unsupported module include: {raw}")
+
+    def module(block: list[str], name_field, base: str, depth: int) -> None:
+        name = _scalar(name_field.group(1))
+        if name in MODULES:
+            if any(re.match(r"name:", line) for line in block[1:]):
+                raise ManifestError(f"{name}: duplicate module name field")
+            record(name, _sources(_canonical(block)))
+        nested = _key(block, "modules")
+        if nested is not None:
+            walk(_items(block, nested), base, depth + 1)
+
+    walk(_items(lines, root), "", 0)
     missing = set(MODULES) - out.keys()
     if missing:
         raise ManifestError("Missing monitored modules: " + ", ".join(sorted(missing)))
@@ -208,7 +280,9 @@ def upstream_versions() -> dict[str, str]:
     if parent.get("type") != "commit" or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ManifestError("Invalid upstream branch reference")
 
-    def include(path: str) -> dict:
+    def include(path: str) -> dict | str:
+        if path != LUAJIT_INCLUDE:  # a module file of the mpv repository, at the same commit
+            return _get(f"{RAW}/{revision}/{path}")
         descriptor = _json(_get(f"{API}/contents/shared-modules?ref={revision}"))
         subrevision = descriptor.get("sha", "")
         if (descriptor.get("type") != "submodule"
