@@ -354,7 +354,8 @@ def probe() -> str:
         buf = io.BytesIO()
         sentencepiece.SentencePieceTrainer.train(
             sentence_iterator=iter(["hallo welt wie geht es", "привет мир как дела", "hello world"] * 5),
-            model_writer=buf, vocab_size=30, model_type="char", minloglevel=2)
+            model_writer=buf, vocab_size=30, model_type="char", minloglevel=2,
+            normalization_rule_name="identity")  # the built-in rules need data files only the trainer reads
         (path / "sentencepiece.model").write_bytes(buf.getvalue())
         sp = sentencepiece.SentencePieceProcessor(model_proto=buf.getvalue())
         _tiny_model(path / "model", [sp.id_to_piece(i) for i in range(sp.get_piece_size())], np, specs)
