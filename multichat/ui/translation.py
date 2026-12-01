@@ -105,7 +105,7 @@ class Translations:
             self._apply([m], self.cache[k], asked=True)
             return
         self.paused_until = 0.0  # asked for by the user: try again even after a failure
-        self._request(m, k, tr.detect(text), asked=True)
+        self._request(m, k, tr.detect(text, i18n.current()), asked=True)
 
     def _request(self, m: ChatMessage, k: tuple, source: str | None, asked: bool) -> None:
         if k in self.waiting:

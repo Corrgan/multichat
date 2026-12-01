@@ -66,6 +66,14 @@ def selftest() -> None:
     ok = ok and not missing
     print(f"MISSING locales: {', '.join(missing)}" if missing else f"OK      locales ({len(i18n.LANGUAGES)} languages)")
     print("OK      icon" if app_icon_path().is_file() else "MISSING app icon")
+    from .chat import translate
+
+    # the identifier's model is a data file: catches a bundle that ships the code without it
+    if translate.load_identifier():
+        print("OK      language identifier")
+    else:
+        ok = False
+        print("MISSING language identifier (py3langid model)")
     try:
         import ssl
     except ImportError as e:

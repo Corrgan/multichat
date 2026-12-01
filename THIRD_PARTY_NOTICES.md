@@ -58,6 +58,8 @@ The AppImage contains the license texts of all bundled Python packages under
 | mutagen | GPL-2.0-or-later | https://github.com/quodlibet/mutagen |
 | isodate | BSD-3-Clause | https://github.com/gweis/isodate |
 | lxml | BSD-3-Clause | https://lxml.de/ |
+| py3langid (language identification, with its model) | BSD-3-Clause | https://github.com/adbar/py3langid |
+| NumPy (with bundled OpenBLAS) | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0; OpenBLAS BSD-3-Clause | https://numpy.org |
 | pycountry | LGPL-2.1-only | https://github.com/pycountry/pycountry |
 | pycryptodome | BSD-2-Clause AND Unlicense AND MIT | https://www.pycryptodome.org |
 | PySocks | BSD-3-Clause | https://github.com/Anorov/PySocks |

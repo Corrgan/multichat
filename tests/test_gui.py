@@ -1306,6 +1306,7 @@ def test_messages_are_translated_into_the_app_language(window, app, monkeypatch)
         return [("Hello streamer", source or "uk") for _t in texts]
 
     monkeypatch.setattr(translate, "deepl", fake_deepl)
+    assert translate.load_identifier()  # loaded now, not in the background: deterministic detection
     monkeypatch.setattr(type(w.overlay), "running", property(lambda self: True))
     monkeypatch.setattr(w.overlay, "publish", published.append)
     w.config["translate_languages"] = None  # defaults: zh/ja/ko/uk
@@ -1342,11 +1343,16 @@ def test_messages_are_translated_into_the_app_language(window, app, monkeypatch)
     assert again.translation == "Hello streamer" and len(calls) == 2
     assert [p for p in published if p["type"] == "msg"][-1]["tr"] == "Hello streamer"
 
-    # right-click "Translate" works for any message, DeepL detects the language
-    fr = ChatMessage("twitch", "chan", "Luc", "Bonjour à tous, super stream")
+    # right-click "Translate" works for any message (French is not enabled); the detected
+    # language is named to DeepL, an unclear one is left to DeepL
+    fr = ChatMessage("twitch", "chan", "Luc", "Bonjour à tous, c'est quoi ce jeu")
     t.translate_now(fr)
     settle(lambda: fr.translation)
-    assert fr.translation == "Hello streamer" and calls[-1][3] is None
+    assert fr.translation == "Hello streamer" and calls[-1][3] == "fr"
+    short = ChatMessage("twitch", "chan", "Max", "xD")
+    t.translate_now(short)
+    settle(lambda: short.translation)
+    assert short.translation == "Hello streamer" and calls[-1][3] is None
 
     # without a key nothing is sent
     t.set_key("")
@@ -1355,4 +1361,4 @@ def test_messages_are_translated_into_the_app_language(window, app, monkeypatch)
     w.add_message(other)
     w._flush_messages()
     settle(lambda: False)
-    assert not other.translation and len(calls) == 3
+    assert not other.translation and len(calls) == 4
