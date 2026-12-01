@@ -1437,3 +1437,99 @@ def test_translate_dialog_offers_and_downloads_missing_models(window, app, monke
     dlg.checks["ko"].setChecked(True)
     assert "1 not downloaded" in dlg.offline_label.text()
     dlg.reject()
+
+
+# Fable review of the offline translation (01.12.2026)
+def test_offline_translation_runs_one_batch_at_a_time_in_its_own_thread(window, app, monkeypatch):
+    import threading
+
+    from multichat.chat import offline
+    from multichat.chat import translate as tr
+    w = window
+    t = w.translations
+    t.set_key("")
+    t.cache.clear()
+    t.paused_until = 0.0
+    w.config["translate_languages"] = ["zh", "ja", "uk"]
+    running, most, threads, release = [0], [0], set(), threading.Event()
+
+    def slow_translate(texts, source, lang):
+        threads.add(threading.current_thread().name)
+        running[0] += 1
+        most[0] = max(most[0], running[0])
+        release.wait(5)
+        running[0] -= 1
+        # a model repeating itself: line breaks, a direction override, far too long
+        return [f"{source}\n\u202e" + "a" * 5000 for _t in texts]
+
+    monkeypatch.setattr(offline, "engine_available", lambda: True)
+    monkeypatch.setattr(offline, "installed", lambda pair: True)
+    monkeypatch.setattr(t.offline, "translate", slow_translate)
+
+    def settle(done, rounds=300):
+        for _ in range(rounds):
+            app.processEvents()
+            if done():
+                return
+            asyncio.run(asyncio.sleep(0.01))
+
+    msgs = [ChatMessage("twitch", "chan", "Li", f"主播你好，今天玩什么？{i}") for i in range(60)]
+    msgs += [ChatMessage("twitch", "chan", "Ai", "こんにちは、今日は何を作りますか"),
+             ChatMessage("twitch", "chan", "Ivan", "Здравствуйте")]
+    for m in msgs:
+        w.add_message(m)
+    w._flush_messages()
+    settle(lambda: running[0] == 1)
+    settle(lambda: False, rounds=30)
+    assert running[0] == 1 and t.offline_busy and t.queue  # the rest waits instead of filling the pool
+    release.set()
+    settle(lambda: all(m.translation for m in msgs), rounds=600)
+    assert all(m.translation for m in msgs)
+    assert most[0] == 1 and threads == {"translate_0"}  # never the shared network pool
+    assert msgs[-1].translation.startswith("ru ")  # Russian without its own letters: the Russian model
+    for m in msgs:
+        assert "\n" not in m.translation and "\u202e" not in m.translation
+        assert len(m.translation) <= tr.MAX_TRANSLATION
+    assert not t.offline_busy and not t.queue and not t.waiting
+    w.config["translate_languages"] = None
+
+
+def test_closing_the_dialog_during_a_download_says_so_and_hints_again(window, app, monkeypatch):
+    import threading
+
+    from PyQt6.QtWidgets import QDialog
+
+    from multichat.chat import offline
+    from multichat.ui import dialogs
+    gate, stopped = threading.Event(), []
+
+    def blocking_download(pair, progress=None, cancel=None):
+        gate.wait(5)
+        stopped.append(cancel.is_set())
+        raise offline.DownloadError("cancelled")
+
+    monkeypatch.setattr(offline, "engine_available", lambda: True)
+    monkeypatch.setattr(offline, "installed", lambda pair: False)
+    monkeypatch.setattr(offline, "download", blocking_download)
+    dlg = dialogs.TranslateDialog(window, ["zh"], "")
+    dlg.offline_button.click()
+    assert not dlg.ok_button.isEnabled()  # OK would silently stop the download
+    dlg.reject()
+    gate.set()
+    for _ in range(100):
+        if stopped:
+            break
+        asyncio.run(asyncio.sleep(0.01))
+    assert dlg.download_cancelled and stopped == [True]
+
+    # through the menu: the status bar says so, and the "models missing" hint comes again
+    class Closed(dialogs.TranslateDialog):
+        def exec(self):
+            self.download_cancelled = True
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr("multichat.ui.main_window.TranslateDialog", Closed)
+    window.translations.hinted = True
+    window.edit_translation()
+    assert not window.translations.hinted
+    assert window.statusBar().currentMessage() == "Model download cancelled"

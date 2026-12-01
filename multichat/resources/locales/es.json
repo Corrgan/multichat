@@ -384,5 +384,6 @@
   "Models for the ticked languages: {count} not downloaded yet ({size} MB).": "Modelos para los idiomas marcados: {count} aún sin descargar ({size} MB).",
   "Offline models for the ticked languages are ready.": "Los modelos sin conexión para los idiomas marcados están listos.",
   "Downloading … {done} of {total} MB": "Descargando … {done} de {total} MB",
-  "Download failed: {error}": "La descarga falló: {error}"
+  "Download failed: {error}": "La descarga falló: {error}",
+  "Model download cancelled": "Descarga de modelos cancelada"
 }

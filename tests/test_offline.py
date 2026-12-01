@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Offline translation: model routing, verified download and safe unpacking (no network, no real models)."""
+"""Offline translation: model routing, verified download and safe unpacking, and the real engine
+path with a tiny generated model (no network, no downloaded models)."""
 import hashlib
 import io
+import os
 import threading
+import time
 import zipfile
 
 import pytest
@@ -37,7 +40,9 @@ def test_needed_pairs_bring_both_cyrillic_models_for_ukrainian():
 
 @pytest.mark.parametrize("text, source", [
     ("Привіт з Києва", "uk"), ("Що це за гра?", "uk"), ("Привет, как дела?", "ru"),
-    ("Это очень круто", "ru"), ("Слава", "uk"),
+    ("Это очень круто", "ru"), ("Слава Україні", "uk"), ("Дякую друже", "uk"),
+    # Russian without its own letters or listed words used to go to the Ukrainian model
+    ("Давай играть", "ru"), ("Здравствуйте", "ru"), ("хороший стрим", "ru"), ("пожалуйста помогите", "ru"),
 ])
 def test_cyrillic_source(text, source):
     assert offline.cyrillic_source(text) == source
@@ -90,6 +95,54 @@ def test_download_can_be_cancelled(fake_pair):
     assert not offline.installed(("xx", "en"))
 
 
+def test_cancel_after_the_last_chunk_stops_before_installing(fake_pair):
+    stop = threading.Event()
+    with pytest.raises(offline.DownloadError):
+        offline.download(("xx", "en"), progress=lambda d, t: stop.set(), cancel=stop,
+                         opener=lambda req, timeout: io.BytesIO(fake_pair[0]))
+    assert not offline.installed(("xx", "en"))
+
+
+def test_two_downloads_of_one_model_fetch_it_once(fake_pair):
+    data, _root = fake_pair
+    fetched, errors, gate = [], [], threading.Barrier(2)
+
+    def opener(req, timeout):
+        fetched.append(req.full_url)
+        return io.BytesIO(data)
+
+    def run():
+        gate.wait()
+        try:
+            offline.download(("xx", "en"), opener=opener)
+        except Exception as e:  # noqa: BLE001 – collected for the assert
+            errors.append(e)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert not errors and len(fetched) == 1 and offline.installed(("xx", "en"))
+
+
+def test_download_clears_leftovers_of_earlier_runs(fake_pair):
+    data, root = fake_pair
+    base = root / "multichat" / "translate"
+    stale, fresh, old_ver, other = (base / ".download-old", base / ".download-new", base / "xx_en-0.9",
+                                    base / "notes")
+    for d in (stale, fresh, old_ver, other):
+        d.mkdir(parents=True)
+        (d / "model.zip").write_bytes(b"x")
+    hour_ago = time.time() - 7200
+    os.utime(stale / "model.zip", (hour_ago, hour_ago))
+    os.utime(stale, (hour_ago, hour_ago))
+    offline.download(("xx", "en"), opener=lambda req, timeout: io.BytesIO(data))
+    assert not stale.exists() and not old_ver.exists()  # a killed download, an older catalog version
+    assert fresh.exists() and other.exists()  # possibly a second instance's download; not ours
+    assert offline.installed(("xx", "en"))
+
+
 def test_bpe_round_trip(tmp_path):
     codes = tmp_path / "bpe.model"
     codes.write_text("#version: 0.2\nh e\nhe l\nl o</w>\nhel lo</w>\n", encoding="utf-8")
@@ -102,8 +155,8 @@ def test_translator_chains_models_and_needs_them_installed(monkeypatch):
     calls = []
 
     class Fake:
-        def __init__(self, pair):
-            self.pair = pair
+        def __init__(self, path, tokenizer):
+            self.pair = tuple(path.name.split("-")[0].split("_"))
 
         def translate(self, texts):
             calls.append((self.pair, texts))
@@ -117,3 +170,41 @@ def test_translator_chains_models_and_needs_them_installed(monkeypatch):
     monkeypatch.setattr(offline, "installed", lambda pair: pair != ("en", "de"))
     with pytest.raises(offline.DownloadError):
         t.translate(["hi"], "zh", "de")
+
+
+def test_translator_keeps_only_the_recently_used_models(monkeypatch):
+    loaded = []
+
+    class Fake:
+        def __init__(self, path, tokenizer):
+            loaded.append(path.name.split("-")[0])
+
+        def translate(self, texts):
+            return texts
+
+    monkeypatch.setattr(offline, "_Model", Fake)
+    monkeypatch.setattr(offline, "installed", lambda pair: True)
+    monkeypatch.setattr(offline, "MAX_MODELS", 2)
+    t = offline.Translator()
+    for source in ("zh", "ja", "zh", "ko", "zh", "ja"):
+        t.translate(["x"], source, "en")
+    assert loaded == ["zh_en", "ja_en", "ko_en", "ja_en"]  # ja was the least recently used when ko came
+    assert list(t._models) == [("zh", "en"), ("ja", "en")]
+
+
+engine = pytest.mark.skipif(not offline.engine_available(), reason="ctranslate2/sentencepiece not installed")
+
+
+@engine
+def test_probe_translates_through_the_real_engine():
+    assert isinstance(offline.probe(), str)
+
+
+@engine
+def test_bpe_model_through_the_real_engine(tmp_path):
+    import numpy as np
+    from ctranslate2 import specs
+    (tmp_path / "bpe.model").write_text("#version: 0.2\nh e\nhe l\nl o</w>\nhel lo</w>\n", encoding="utf-8")
+    offline._tiny_model(tmp_path / "model", ["<unk>", "<s>", "</s>", "hello", ",", "x@@", "y", "!"], np, specs)
+    out = offline._Model(tmp_path, "bpe").translate(["hello, xy", "hello"])
+    assert len(out) == 2 and all(isinstance(t, str) for t in out)

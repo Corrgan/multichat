@@ -67,21 +67,24 @@ SOURCES = {"zh": "ZH", "ja": "JA", "ko": "KO", "ar": "AR", "el": "EL", "cs": "CS
            "sl": "SL", "sv": "SV", "tr": "TR"}
 
 _identifier = None  # py3langid LanguageIdentifier once loaded
+_load_failed = False  # py3langid unusable in this build
 _lock = threading.Lock()
 _load_started = False
 
 
 def load_identifier() -> bool:
     """Load the language identifier now (about a second); False if py3langid is unusable."""
-    global _identifier
+    global _identifier, _load_failed
     with _lock:
         if _identifier is None:
             try:
                 from py3langid.langid import MODEL_FILE, LanguageIdentifier
+                # all of its ~97 languages: a language we do not offer must win as itself instead of
+                # being counted for its closest offered neighbour (Croatian as Slovenian)
                 ident = LanguageIdentifier.from_model_file(MODEL_FILE, norm_probs=True)
-                ident.set_languages([_ID_CODE.get(c, c) for c in LATIN_LANGUAGES + _ARABIC_SCRIPT])
             except Exception:  # noqa: BLE001 – without it only Latin-script detection is off
                 log.exception("Language identifier unavailable")
+                _load_failed = True
                 return False
             _identifier = ident
     return True
@@ -97,18 +100,24 @@ def _ready_identifier():
     return _identifier
 
 
+def preload() -> None:
+    """Start loading the identifier now, so the first chat lines are already classified."""
+    _ready_identifier()
+
+
 def _identify(text: str, candidates) -> str | None:
-    """The most likely of candidates if the identifier is sure enough, else None."""
+    """The most likely of candidates if it is also the most likely language overall and the
+    identifier is sure enough among the candidates, else None."""
     ident = _ready_identifier()
     if ident is None:
         return None
     codes = {_ID_CODE.get(c, c): c for c in candidates}
-    scores = [(c, p) for c, p in ident.rank(text) if c in codes]
-    total = sum(p for _c, p in scores)
-    if not scores or total <= 0:
-        return None
-    code, p = max(scores, key=lambda cp: cp[1])
-    return codes[code] if p / total >= MIN_CONFIDENCE else None
+    ranking = ident.rank(text)
+    if not ranking or ranking[0][0] not in codes:
+        return None  # a language we do not offer (or the line is too unclear)
+    total = sum(p for c, p in ranking if c in codes)
+    code, p = ranking[0]
+    return codes[code] if total > 0 and p / total >= MIN_CONFIDENCE else None
 
 
 def language_names() -> dict[str, str]:
@@ -143,9 +152,10 @@ def detect(text: str, app_lang: str | None = None) -> str | None:
     """Language of text if it is clear, else None.
 
     A script must hold at least a third of the letters (and two of them), so an English
-    line with one Chinese name stays English. Latin-script text is weighed against the
-    offered languages plus the app language, so a line in the viewer's own language is
-    recognised as such instead of as its closest offered neighbour."""
+    line with one Chinese name stays English. Latin-script and Arabic-script text is
+    classified by the identifier and only accepted when the best of all its languages is
+    an offered one (the app languages are all among them), so a line in the viewer's own
+    language or in a language we do not offer is not taken for its closest neighbour."""
     letters = len(_LETTER.findall(text))
     if not letters:
         return None
@@ -163,12 +173,11 @@ def detect(text: str, app_lang: str | None = None) -> str | None:
         if enough(script):
             return lang
     if enough("arabic"):
-        return _identify(text, _ARABIC_SCRIPT) or "ar"
+        # without the identifier (not loaded yet) Persian or Urdu must not be sent as Arabic;
+        # only a build without it at all falls back to Arabic
+        return "ar" if _load_failed else _identify(text, _ARABIC_SCRIPT)
     if enough("latin") and len(_WORD.findall(text)) >= MIN_WORDS:
-        candidates = set(LATIN_LANGUAGES)
-        if app_lang and base(app_lang) in candidates:
-            candidates.add(base(app_lang))
-        return _identify(text, candidates)
+        return _identify(text, LATIN_LANGUAGES)
     return None
 
 
@@ -209,8 +218,12 @@ async def deepl(session, key: str, texts: list[str], app_lang: str, source: str 
     out = []
     for item in items:
         item = item if isinstance(item, dict) else {}
-        # shown above the original in the same line: no direction overrides or line breaks
-        text = " ".join(_SPOOF_RE.sub(" ", _clean_text(item.get("text") or "")).split())[:MAX_TRANSLATION]
         detected = str(item.get("detected_source_language") or "").lower()
-        out.append((text, detected))
+        out.append((clean_translation(item.get("text") or ""), detected))
     return out
+
+
+def clean_translation(text: str) -> str:
+    """A translation as shown above the original in the same line: no direction overrides or
+    line breaks, at most MAX_TRANSLATION characters (DeepL and the offline models alike)."""
+    return " ".join(_SPOOF_RE.sub(" ", _clean_text(text)).split())[:MAX_TRANSLATION]

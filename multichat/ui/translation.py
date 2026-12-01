@@ -5,13 +5,15 @@
 Messages in a configured language are translated automatically, any message on request
 (right-click "Translate"). Equal texts share one translation (cache and one request), so a
 spam wave of the same line costs the DeepL quota once. With a DeepL key DeepL translates;
-without one the offline models do (chat/offline.py, in a worker thread), once downloaded."""
+without one the offline models do (chat/offline.py), once downloaded: one batch at a time in a
+worker thread of their own, so a busy chat cannot tie up the threads the network work needs."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
 import aiohttp
 from PyQt6.QtCore import QTimer
@@ -50,6 +52,9 @@ class Translations:
         self.paused_until = 0.0
         self.hinted = False
         self.offline = offline.Translator()
+        self.offline_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="translate")
+        self.offline_busy = False  # a batch is being translated offline; the queue waits for it
+        tr.preload()  # the first Persian/Latin-script lines need the identifier
         self.timer = QTimer(win)
         self.timer.setSingleShot(True)
         self.timer.setInterval(BATCH_MS)
@@ -140,32 +145,62 @@ class Translations:
             self.timer.start()
 
     def _send(self) -> None:
+        key, lang = self.key, i18n.current()
+        if not key:
+            self._send_offline(lang)
+            return
         queue, self.queue = self.queue, []
         groups: dict = {}
         for k, source in queue:
             groups.setdefault(source, []).append(k)
-        key, lang = self.key, i18n.current()
-        if not key:  # offline: Cyrillic needs the model of the actual language, chosen per message
-            split: dict = {}
-            for source, keys in groups.items():
-                for k in keys:
-                    split.setdefault(offline.cyrillic_source(k[0]) if source == "uk" else source, []).append(k)
-            groups = split
         for source, keys in groups.items():
             for i in range(0, len(keys), MAX_BATCH):
                 chunk = keys[i:i + MAX_BATCH]
                 texts = [t for t, _lang in chunk]
-                job = self._fetch(key, texts, lang, source) if key else self._fetch_offline(texts, lang, source)
-                self.win.run(job, then=lambda result, chunk=chunk: self._done(chunk, result), quiet=True)
+                self.win.run(self._fetch(key, texts, lang, source),
+                             then=lambda result, chunk=chunk: self._done(chunk, result), quiet=True)
+
+    def _send_offline(self, lang: str) -> None:
+        """One batch of one source language at a time; the rest waits in the queue (bounded by
+        MAX_WAITING) and goes out when the batch is done."""
+        if self.offline_busy or not self.queue:
+            return
+        # Cyrillic needs the model of the actual language, chosen per message
+        resolved = [(k, offline.cyrillic_source(k[0]) if source == "uk" else source) for k, source in self.queue]
+        source = resolved[0][1]
+        chunk = [k for k, s in resolved if s == source][:MAX_BATCH]
+        taken = set(chunk)
+        self.queue = [(k, s) for k, s in self.queue if k not in taken]
+        self.offline_busy = True
+
+        def finished(result=None) -> None:
+            self.offline_busy = False
+            if result is not None:
+                self._done(chunk, result)
+            else:  # the job itself failed (not the translation): forget these texts
+                for k in chunk:
+                    self.waiting.pop(k, None)
+            if self.queue and not self.timer.isActive():
+                self.timer.start()
+
+        self.win.run(self._fetch_offline([t for t, _lang in chunk], lang, source),
+                     then=finished, on_error=finished, quiet=True)
+
+    def shutdown(self) -> None:
+        """Window closing: drop queued offline work (a running batch finishes in its thread)."""
+        self.queue.clear()
+        self.offline_pool.shutdown(wait=False, cancel_futures=True)
 
     async def _fetch_offline(self, texts: list[str], lang: str, source: str):
-        """Like _fetch, with the offline models in a worker thread (CPU work, seconds per batch)."""
+        """Like _fetch, with the offline models in their worker thread (CPU work, seconds per batch)."""
         try:
-            out = await asyncio.get_running_loop().run_in_executor(None, self.offline.translate, texts, source, lang)
+            out = await asyncio.get_running_loop().run_in_executor(
+                self.offline_pool, self.offline.translate, texts, source, lang)
         except Exception as e:  # noqa: BLE001 – a broken model must not take the chat down
             log.warning("Offline translation failed: %s", e)
             return "error", _("offline translation failed")
-        return "ok", [(t, source) for t in out]
+        # a model can repeat itself up to its length limit: same cleaning and limit as DeepL's text
+        return "ok", [(tr.clean_translation(t), source) for t in out]
 
     async def _fetch(self, key: str, texts: list[str], lang: str, source: str | None):
         """("ok", [(translation, detected)]) or ("error", message) – never raises."""

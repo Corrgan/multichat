@@ -384,5 +384,6 @@
   "Models for the ticked languages: {count} not downloaded yet ({size} MB).": "所选语言的模型：{count} 个尚未下载（{size} MB）。",
   "Offline models for the ticked languages are ready.": "所选语言的离线模型已就绪。",
   "Downloading … {done} of {total} MB": "正在下载 … {done} / {total} MB",
-  "Download failed: {error}": "下载失败：{error}"
+  "Download failed: {error}": "下载失败：{error}",
+  "Model download cancelled": "已取消模型下载"
 }
