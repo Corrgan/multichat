@@ -373,5 +373,16 @@
   "Translation failed: {error}": "La traducción falló: {error}",
   "Translation needs a DeepL key: View → Translation …": "La traducción necesita una clave de DeepL: Ver → Traducción …",
   "Translation …": "Traducción …",
-  "e.g. 0123abcd-…:fx": "p. ej. 0123abcd-…:fx"
+  "e.g. 0123abcd-…:fx": "p. ej. 0123abcd-…:fx",
+  "Offline translation models are missing: View → Translation …": "Faltan los modelos de traducción sin conexión: Ver → Traducción …",
+  "Language not recognised – offline translation needs it": "Idioma no reconocido: la traducción sin conexión lo necesita",
+  "offline translation failed": "la traducción sin conexión falló",
+  "Offline translation (without a DeepL key)": "Traducción sin conexión (sin clave de DeepL)",
+  "Download models": "Descargar modelos",
+  "Offline translation uses OPUS-MT models (CC BY 4.0) from Argos Translate. It runs on this computer and is less accurate than DeepL.": "La traducción sin conexión usa modelos OPUS-MT (CC BY 4.0) de Argos Translate. Se ejecuta en este ordenador y es menos precisa que DeepL.",
+  "Offline translation is not available in this build.": "La traducción sin conexión no está disponible en esta versión.",
+  "Models for the ticked languages: {count} not downloaded yet ({size} MB).": "Modelos para los idiomas marcados: {count} aún sin descargar ({size} MB).",
+  "Offline models for the ticked languages are ready.": "Los modelos sin conexión para los idiomas marcados están listos.",
+  "Downloading … {done} of {total} MB": "Descargando … {done} de {total} MB",
+  "Download failed: {error}": "La descarga falló: {error}"
 }

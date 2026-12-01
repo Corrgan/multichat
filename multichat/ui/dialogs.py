@@ -4,18 +4,20 @@
 from __future__ import annotations
 
 import platform as py_platform
+import threading
 
-from PyQt6.QtCore import QT_VERSION_STR, Qt
+from PyQt6.QtCore import QT_VERSION_STR, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLayout, QLineEdit, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLayout, QLineEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
+    QWidget,
 )
 
 from .. import __version__ as APP_VERSION
 from ..accounts.oauth import REDIRECT_URI
 from ..core.constants import AUTHOR_URL, LOGIN_DOCS, NAMES, PLATFORMS, REPO_URL
-from ..chat import translate
+from ..chat import offline, translate
 from ..core import i18n
 from ..core.i18n import _
 from ..core.paths import app_icon_path
@@ -170,10 +172,102 @@ class TranslateDialog(QDialog):
         hint.setWordWrap(True)
         hint.setOpenExternalLinks(True)
         lay.addWidget(hint)
+        lay.addWidget(self._offline_box())
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+        for c in self.checks.values():
+            c.toggled.connect(self._offline_status)
+        self._offline_status()
+
+    # ---- Offline models (chat/offline.py) -------------------------------- #
+    def _offline_box(self) -> QGroupBox:
+        box = QGroupBox(_("Offline translation (without a DeepL key)"))
+        v = QVBoxLayout(box)
+        self.offline_label = QLabel()
+        self.offline_label.setWordWrap(True)
+        v.addWidget(self.offline_label)
+        row = QHBoxLayout()
+        self.offline_button = QPushButton(_("Download models"))
+        self.offline_button.clicked.connect(self._offline_download)
+        self.offline_bar = QProgressBar()
+        self.offline_bar.setVisible(False)
+        row.addWidget(self.offline_button)
+        row.addWidget(self.offline_bar, 1)
+        v.addLayout(row)
+        credit = QLabel(_("Offline translation uses OPUS-MT models (CC BY 4.0) from Argos Translate. "
+                          "It runs on this computer and is less accurate than DeepL."))
+        credit.setWordWrap(True)
+        v.addWidget(credit)
+        self._cancel = threading.Event()
+        self._job: dict = {}
+        self._poll = QTimer(self)
+        self._poll.setInterval(200)
+        self._poll.timeout.connect(self._offline_progress)
+        return box
+
+    def _offline_missing(self) -> list:
+        chosen = [c for c, box in self.checks.items() if box.isChecked()]
+        return offline.missing(chosen, i18n.current())
+
+    def _offline_status(self) -> None:
+        if self._job:
+            return
+        if not offline.engine_available():
+            self.offline_label.setText(_("Offline translation is not available in this build."))
+            self.offline_button.setEnabled(False)
+            return
+        missing = self._offline_missing()
+        if missing:
+            self.offline_label.setText(_("Models for the ticked languages: {count} not downloaded yet ({size} MB).").format(
+                count=len(missing), size=round(offline.download_size(missing) / 1e6)))
+        else:
+            self.offline_label.setText(_("Offline models for the ticked languages are ready."))
+        self.offline_button.setEnabled(bool(missing))
+
+    def _offline_download(self) -> None:
+        pairs = self._offline_missing()
+        if not pairs or self._job:
+            return
+        total = offline.download_size(pairs)
+        self._job = {"done": 0, "total": total, "error": "", "finished": False}
+        self._cancel.clear()
+
+        def work() -> None:
+            base = 0
+            try:
+                for pair in pairs:
+                    offline.download(pair, cancel=self._cancel,
+                                     progress=lambda d, _s, base=base: self._job.update(done=base + d))
+                    base += offline.CATALOG[pair][1]
+            except Exception as e:  # noqa: BLE001 – shown in the dialog
+                self._job["error"] = str(e)
+            self._job["finished"] = True
+
+        self.offline_button.setEnabled(False)
+        self.offline_bar.setVisible(True)
+        self.offline_bar.setRange(0, 1000)
+        threading.Thread(target=work, name="model-download", daemon=True).start()
+        self._poll.start()
+
+    def _offline_progress(self) -> None:
+        job = self._job
+        self.offline_bar.setValue(int(1000 * job["done"] / max(1, job["total"])))
+        self.offline_label.setText(_("Downloading … {done} of {total} MB").format(
+            done=round(job["done"] / 1e6), total=round(job["total"] / 1e6)))
+        if not job["finished"]:
+            return
+        self._poll.stop()
+        self._job = {}
+        self.offline_bar.setVisible(False)
+        self._offline_status()
+        if job["error"] and not self._cancel.is_set():
+            self.offline_label.setText(_("Download failed: {error}").format(error=job["error"]))
+
+    def done(self, result: int) -> None:
+        self._cancel.set()  # closing the dialog stops a running download
+        super().done(result)
 
     def values(self) -> tuple[list[str], str]:
         return [c for c, box in self.checks.items() if box.isChecked()], self.key.text().strip()

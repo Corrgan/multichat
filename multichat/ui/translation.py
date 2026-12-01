@@ -4,7 +4,8 @@
 
 Messages in a configured language are translated automatically, any message on request
 (right-click "Translate"). Equal texts share one translation (cache and one request), so a
-spam wave of the same line costs the DeepL quota once."""
+spam wave of the same line costs the DeepL quota once. With a DeepL key DeepL translates;
+without one the offline models do (chat/offline.py, in a worker thread), once downloaded."""
 from __future__ import annotations
 
 import asyncio
@@ -16,6 +17,7 @@ import aiohttp
 from PyQt6.QtCore import QTimer
 
 from ..chat import ChatMessage
+from ..chat import offline
 from ..chat import translate as tr
 from ..core import i18n
 from ..core.i18n import _
@@ -47,6 +49,7 @@ class Translations:
         self.queue: list = []  # (key, source language or None) not sent yet
         self.paused_until = 0.0
         self.hinted = False
+        self.offline = offline.Translator()
         self.timer = QTimer(win)
         self.timer.setSingleShot(True)
         self.timer.setInterval(BATCH_MS)
@@ -69,7 +72,20 @@ class Translations:
         return tr.default_languages(i18n.current()) if chosen is None else chosen
 
     def _no_key(self) -> None:
-        self.win.statusBar().showMessage(_("Translation needs a DeepL key: View → Translation …"), 10000)
+        if offline.engine_available():
+            msg = _("Offline translation models are missing: View → Translation …")
+        else:
+            msg = _("Translation needs a DeepL key: View → Translation …")
+        self.win.statusBar().showMessage(msg, 10000)
+
+    def _can_translate(self, source: str | None) -> bool:
+        """DeepL with a key; otherwise offline, if the models for this source are installed."""
+        if self.key:
+            return True
+        if source is None or not offline.engine_available():
+            return False
+        sources = ("uk", "ru") if source == "uk" else (source,)
+        return all(offline.installed(p) for s in sources for p in offline.route(s, i18n.current()))
 
     # ---- Requests -------------------------------------------------------- #
     def prepare(self, m: ChatMessage) -> None:
@@ -81,7 +97,7 @@ class Translations:
         source = tr.wanted(text, self.languages(), i18n.current()) if text else None
         if source is None:
             return
-        if not self.key:
+        if not self._can_translate(source):
             if not self.hinted:
                 self.hinted = True
                 self._no_key()
@@ -93,19 +109,24 @@ class Translations:
             self._request(m, k, source, asked=False)
 
     def translate_now(self, m: ChatMessage) -> None:
-        """Right-click "Translate": any message; the language is left to DeepL unless detected."""
+        """Right-click "Translate": any message; the language is left to DeepL unless detected
+        (offline the language must be detected)."""
         text = message_text(m)
         if not text:
             return
-        if not self.key:
-            self._no_key()
+        source = tr.detect(text, i18n.current())
+        if not self._can_translate(source):
+            if not self.key and offline.engine_available() and source is None:
+                self.win.statusBar().showMessage(_("Language not recognised – offline translation needs it"), 8000)
+            else:
+                self._no_key()
             return
         k = (text, i18n.current())
         if k in self.cache:
             self._apply([m], self.cache[k], asked=True)
             return
         self.paused_until = 0.0  # asked for by the user: try again even after a failure
-        self._request(m, k, tr.detect(text, i18n.current()), asked=True)
+        self._request(m, k, source, asked=True)
 
     def _request(self, m: ChatMessage, k: tuple, source: str | None, asked: bool) -> None:
         if k in self.waiting:
@@ -124,11 +145,27 @@ class Translations:
         for k, source in queue:
             groups.setdefault(source, []).append(k)
         key, lang = self.key, i18n.current()
+        if not key:  # offline: Cyrillic needs the model of the actual language, chosen per message
+            split: dict = {}
+            for source, keys in groups.items():
+                for k in keys:
+                    split.setdefault(offline.cyrillic_source(k[0]) if source == "uk" else source, []).append(k)
+            groups = split
         for source, keys in groups.items():
             for i in range(0, len(keys), MAX_BATCH):
                 chunk = keys[i:i + MAX_BATCH]
-                self.win.run(self._fetch(key, [t for t, _lang in chunk], lang, source),
-                             then=lambda result, chunk=chunk: self._done(chunk, result), quiet=True)
+                texts = [t for t, _lang in chunk]
+                job = self._fetch(key, texts, lang, source) if key else self._fetch_offline(texts, lang, source)
+                self.win.run(job, then=lambda result, chunk=chunk: self._done(chunk, result), quiet=True)
+
+    async def _fetch_offline(self, texts: list[str], lang: str, source: str):
+        """Like _fetch, with the offline models in a worker thread (CPU work, seconds per batch)."""
+        try:
+            out = await asyncio.get_running_loop().run_in_executor(None, self.offline.translate, texts, source, lang)
+        except Exception as e:  # noqa: BLE001 – a broken model must not take the chat down
+            log.warning("Offline translation failed: %s", e)
+            return "error", _("offline translation failed")
+        return "ok", [(t, source) for t in out]
 
     async def _fetch(self, key: str, texts: list[str], lang: str, source: str | None):
         """("ok", [(translation, detected)]) or ("error", message) – never raises."""

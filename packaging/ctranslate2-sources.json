@@ -1,0 +1,55 @@
+{
+ "schema_version": 1,
+ "sources": [
+  {
+   "name": "ctranslate2",
+   "version": "4.9.1",
+   "filename": "CTranslate2-4.9.1.tar.gz",
+   "url": "https://codeload.github.com/OpenNMT/CTranslate2/tar.gz/v4.9.1",
+   "sha256": "91e4b3b6625fb5319e43f909680f697f1e59c5623e07f70d4e86bff0e41aef78"
+  },
+  {
+   "name": "cpu_features",
+   "version": "8a494eb1e158ec2050e5f699a504fbc9b896a43b",
+   "filename": "cpu_features-8a494eb.tar.gz",
+   "url": "https://codeload.github.com/google/cpu_features/tar.gz/8a494eb1e158ec2050e5f699a504fbc9b896a43b",
+   "sha256": "9b2019dae7608630ab985129a5c3263fc788e4f82e26965a8d8c33b8c035802e"
+  },
+  {
+   "name": "ruy",
+   "version": "363f252289fb7a1fba1703d99196524698cb884d",
+   "filename": "ruy-363f252.tar.gz",
+   "url": "https://codeload.github.com/google/ruy/tar.gz/363f252289fb7a1fba1703d99196524698cb884d",
+   "sha256": "3c2181c9134896784d5d0494e2638c43127de4da2ddf81b3a64c06311fb17432"
+  },
+  {
+   "name": "cpuinfo",
+   "version": "082deffc80ce517f81dc2f3aebe6ba671fcd09c9",
+   "filename": "cpuinfo-082deff.tar.gz",
+   "url": "https://codeload.github.com/pytorch/cpuinfo/tar.gz/082deffc80ce517f81dc2f3aebe6ba671fcd09c9",
+   "sha256": "4379348ec3127b37e854a0a66f85ea1d3c606e5f3a6dce235dc9c69ce663c026"
+  },
+  {
+   "name": "spdlog",
+   "version": "76fb40d95455f249bd70824ecfcae7a8f0930fa3",
+   "filename": "spdlog-76fb40d.tar.gz",
+   "url": "https://codeload.github.com/gabime/spdlog/tar.gz/76fb40d95455f249bd70824ecfcae7a8f0930fa3",
+   "sha256": "4530d53b86d45228a5b8982a8f4fe7d95d3ba8e1944858d3f663732c7e949cb7"
+  },
+  {
+   "name": "pybind11",
+   "version": "2.13.6",
+   "filename": "pybind11-2.13.6.tar.gz",
+   "url": "https://files.pythonhosted.org/packages/d2/c1/72b9622fcb32ff98b054f724e213c7f70d6898baa714f4516288456ceaba/pybind11-2.13.6.tar.gz",
+   "sha256": "ba6af10348c12b24e92fa086b39cfba0eff619b61ac77c406167d813b096d39a"
+  },
+  {
+   "name": "sentencepiece",
+   "version": "0.2.3",
+   "filename": "sentencepiece-0.2.3.tar.gz",
+   "url": "https://files.pythonhosted.org/packages/54/83/0664683546ffca8e36653d39d6217c361d931953f40ce28210b56927a9b6/sentencepiece-0.2.3.tar.gz",
+   "sha256": "21618ad31f0453a1ebf5ec58defed99758d54af0b670546ecac639ddd8b86fbd",
+   "use": "license texts only \u2013 the installed PyPI wheel (hash-locked) ships none"
+  }
+ ]
+}

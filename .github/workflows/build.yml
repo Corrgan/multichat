@@ -82,7 +82,7 @@ jobs:
     if: needs.gate.outputs.build == 'true'
     runs-on: ubuntu-24.04
     container: ubuntu:22.04
-    timeout-minutes: 45
+    timeout-minutes: 70  # + ~10–15 min CTranslate2 source build (build-ctranslate2.py)
     env:
       DEBIAN_FRONTEND: noninteractive
       MULTICHAT_BUILD_CONTAINER: ubuntu:22.04

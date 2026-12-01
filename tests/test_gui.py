@@ -1362,3 +1362,78 @@ def test_messages_are_translated_into_the_app_language(window, app, monkeypatch)
     w._flush_messages()
     settle(lambda: False)
     assert not other.translation and len(calls) == 4
+
+
+def test_without_a_key_installed_offline_models_translate(window, app, monkeypatch):
+    from multichat.chat import offline
+    w = window
+    t = w.translations
+    t.set_key("")
+    t.cache.clear()
+    t.hinted = False
+    t.paused_until = 0.0
+    w.config["translate_languages"] = ["zh", "uk"]
+    calls = []
+
+    def fake_translate(texts, source, lang):
+        calls.append((source, list(texts), lang))
+        return [f"{source}>{lang}" for _t in texts]
+
+    monkeypatch.setattr(offline, "engine_available", lambda: True)
+    monkeypatch.setattr(offline, "installed", lambda pair: True)
+    monkeypatch.setattr(t.offline, "translate", fake_translate)
+
+    def settle(done):
+        for _ in range(300):
+            app.processEvents()
+            if done():
+                return
+            asyncio.run(asyncio.sleep(0.01))
+
+    zh = ChatMessage("twitch", "chan", "Li", "主播你好，今天玩什么？")
+    uk = ChatMessage("twitch", "chan", "Olena", "Що це за гра?")
+    ru = ChatMessage("twitch", "chan", "Ivan", "Привет, как дела?")
+    for m in (zh, uk, ru):
+        w.add_message(m)
+    w._flush_messages()
+    settle(lambda: zh.translation and uk.translation and ru.translation)
+    assert (zh.translation, uk.translation, ru.translation) == ("zh>en", "uk>en", "ru>en")
+    assert {c[0] for c in calls} == {"zh", "uk", "ru"}  # Cyrillic split by the actual language, per message
+
+    # a model missing: nothing is sent, a hint names the dialog
+    monkeypatch.setattr(offline, "installed", lambda pair: pair[0] != "ko")
+    w.config["translate_languages"] = ["ko"]
+    calls.clear()
+    ko = ChatMessage("twitch", "chan", "Kim", "안녕하세요 반갑습니다")
+    w.add_message(ko)
+    w._flush_messages()
+    settle(lambda: False)
+    assert not ko.translation and not calls
+    assert "View" in w.statusBar().currentMessage()
+    w.config["translate_languages"] = None
+
+
+def test_translate_dialog_offers_and_downloads_missing_models(window, app, monkeypatch):
+    from multichat.chat import offline
+    from multichat.ui.dialogs import TranslateDialog
+    monkeypatch.setattr(offline, "engine_available", lambda: False)
+    dlg = TranslateDialog(window, ["zh"], "")
+    assert not dlg.offline_button.isEnabled() and "not available" in dlg.offline_label.text()
+    dlg.reject()
+
+    have = set()
+    monkeypatch.setattr(offline, "engine_available", lambda: True)
+    monkeypatch.setattr(offline, "installed", lambda pair: pair in have)
+    monkeypatch.setattr(offline, "download", lambda pair, progress=None, cancel=None: (have.add(pair), progress(1, 1)))
+    dlg = TranslateDialog(window, ["zh"], "")
+    assert dlg.offline_button.isEnabled() and "1 not downloaded" in dlg.offline_label.text()  # app English: zh→en only
+    dlg.offline_button.click()
+    for _ in range(200):
+        app.processEvents()
+        if "ready" in dlg.offline_label.text():
+            break
+        asyncio.run(asyncio.sleep(0.01))
+    assert "ready" in dlg.offline_label.text() and not dlg.offline_button.isEnabled()
+    dlg.checks["ko"].setChecked(True)
+    assert "1 not downloaded" in dlg.offline_label.text()
+    dlg.reject()

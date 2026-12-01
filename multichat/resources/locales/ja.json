@@ -373,5 +373,16 @@
   "Translation failed: {error}": "翻訳に失敗しました: {error}",
   "Translation needs a DeepL key: View → Translation …": "翻訳には DeepL キーが必要です: 表示 → 翻訳 …",
   "Translation …": "翻訳 …",
-  "e.g. 0123abcd-…:fx": "例: 0123abcd-…:fx"
+  "e.g. 0123abcd-…:fx": "例: 0123abcd-…:fx",
+  "Offline translation models are missing: View → Translation …": "オフライン翻訳モデルがありません: 表示 → 翻訳 …",
+  "Language not recognised – offline translation needs it": "言語を認識できません – オフライン翻訳には言語の判定が必要です",
+  "offline translation failed": "オフライン翻訳に失敗しました",
+  "Offline translation (without a DeepL key)": "オフライン翻訳（DeepLキーなし）",
+  "Download models": "モデルをダウンロード",
+  "Offline translation uses OPUS-MT models (CC BY 4.0) from Argos Translate. It runs on this computer and is less accurate than DeepL.": "オフライン翻訳は Argos Translate の OPUS-MT モデル（CC BY 4.0）を使います。このコンピューター上で動作し、DeepL より精度は低くなります。",
+  "Offline translation is not available in this build.": "このビルドではオフライン翻訳を利用できません。",
+  "Models for the ticked languages: {count} not downloaded yet ({size} MB).": "チェックした言語のモデル: {count} 個が未ダウンロード（{size} MB）。",
+  "Offline models for the ticked languages are ready.": "チェックした言語のオフラインモデルは準備完了です。",
+  "Downloading … {done} of {total} MB": "ダウンロード中 … {total} MB 中 {done} MB",
+  "Download failed: {error}": "ダウンロードに失敗しました: {error}"
 }
