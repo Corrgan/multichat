@@ -1,0 +1,581 @@
+{
+ "_purpose": "Moderation aid, not a filter: chat insults and swear words per source language. 'words' (single words) and 'phrases' mark a line as written in that language, so short abusive lines are translated even when the language identifier is unsure; 'de'/'en' are DeepL glossary entries (source term -> meaning as used in chat) so the translation shown to moderators is not toned down. Lower case; words must be distinctive for the language (no short words that are ordinary words or emotes elsewhere).",
+ "en": {
+  "words": [
+   "fuck",
+   "fucking",
+   "fucker",
+   "motherfucker",
+   "shit",
+   "bitch",
+   "cunt",
+   "asshole",
+   "dickhead",
+   "bastard",
+   "wanker",
+   "twat",
+   "retard",
+   "retarded",
+   "faggot",
+   "slut",
+   "whore",
+   "stfu",
+   "gtfo",
+   "kys",
+   "dumbass",
+   "prick",
+   "moron",
+   "jackass",
+   "douchebag"
+  ],
+  "phrases": [
+   "fuck you",
+   "fuck off",
+   "piss off",
+   "kill yourself",
+   "shut up"
+  ],
+  "de": {
+   "cunt": "Fotze",
+   "twat": "Fotze",
+   "retard": "Spast",
+   "retarded": "behindert",
+   "faggot": "Schwuchtel",
+   "kys": "bring dich um",
+   "kill yourself": "bring dich um",
+   "wanker": "Wichser",
+   "motherfucker": "Mutterficker"
+  }
+ },
+ "de": {
+  "words": [
+   "scheiße",
+   "scheisse",
+   "arschloch",
+   "hurensohn",
+   "wichser",
+   "wixxer",
+   "fotze",
+   "ficken",
+   "fick",
+   "missgeburt",
+   "spast",
+   "spasti",
+   "schlampe",
+   "hure",
+   "mongo",
+   "behindert",
+   "penner",
+   "vollidiot",
+   "drecksau",
+   "kackbratze",
+   "pisser",
+   "schwuchtel",
+   "hurenkind"
+  ],
+  "phrases": [
+   "fick dich",
+   "halt die fresse",
+   "halts maul",
+   "verpiss dich",
+   "deine mutter"
+  ],
+  "en": {
+   "hurensohn": "son of a bitch",
+   "wichser": "wanker",
+   "fotze": "cunt",
+   "missgeburt": "freak",
+   "spast": "retard",
+   "spasti": "retard",
+   "mongo": "retard",
+   "schwuchtel": "faggot",
+   "fick dich": "fuck you",
+   "halt die fresse": "shut the fuck up",
+   "kackbratze": "shithead",
+   "drecksau": "dirty pig"
+  }
+ },
+ "es": {
+  "words": [
+   "puta",
+   "puto",
+   "pendejo",
+   "pendeja",
+   "cabrón",
+   "cabron",
+   "gilipollas",
+   "mierda",
+   "joder",
+   "coño",
+   "maricón",
+   "maricon",
+   "imbécil",
+   "culero",
+   "chingada",
+   "chingar",
+   "verga",
+   "pinche",
+   "zorra",
+   "perra",
+   "malparido",
+   "hdp",
+   "subnormal",
+   "mamón"
+  ],
+  "phrases": [
+   "hijo de puta",
+   "puta madre",
+   "chinga tu madre",
+   "vete a la mierda",
+   "me cago en"
+  ],
+  "de": {
+   "pendejo": "Arschloch",
+   "pendeja": "blöde Kuh",
+   "puto": "scheiß",
+   "cabrón": "Wichser",
+   "cabron": "Wichser",
+   "gilipollas": "Vollidiot",
+   "maricón": "Schwuchtel",
+   "maricon": "Schwuchtel",
+   "culero": "Arschloch",
+   "malparido": "Missgeburt",
+   "zorra": "Schlampe",
+   "perra": "Schlampe",
+   "hijo de puta": "Hurensohn",
+   "chinga tu madre": "fick deine Mutter",
+   "subnormal": "Spast"
+  },
+  "en": {
+   "pendejo": "asshole",
+   "puto": "fucking",
+   "cabrón": "bastard",
+   "cabron": "bastard",
+   "gilipollas": "dickhead",
+   "maricón": "faggot",
+   "maricon": "faggot",
+   "culero": "asshole",
+   "malparido": "bastard",
+   "zorra": "slut",
+   "perra": "bitch",
+   "hijo de puta": "son of a bitch",
+   "chinga tu madre": "fuck your mother",
+   "subnormal": "retard"
+  }
+ },
+ "pt": {
+  "words": [
+   "caralho",
+   "porra",
+   "foda-se",
+   "fodase",
+   "viado",
+   "buceta",
+   "merda",
+   "arrombado",
+   "otário",
+   "otario",
+   "desgraçado",
+   "vagabunda",
+   "piranha",
+   "corno",
+   "fdp",
+   "vsf",
+   "tnc",
+   "pqp",
+   "cuzão",
+   "babaca"
+  ],
+  "phrases": [
+   "filho da puta",
+   "vai se foder",
+   "vai tomar no cu",
+   "tomar no cu",
+   "puta que pariu"
+  ],
+  "de": {
+   "caralho": "verdammte Scheiße",
+   "porra": "Scheiße",
+   "viado": "Schwuchtel",
+   "arrombado": "Arschloch",
+   "vagabunda": "Schlampe",
+   "piranha": "Schlampe",
+   "filho da puta": "Hurensohn",
+   "vai se foder": "fick dich",
+   "vai tomar no cu": "leck mich am Arsch",
+   "cuzão": "Arschloch"
+  },
+  "en": {
+   "caralho": "fucking hell",
+   "porra": "shit",
+   "viado": "faggot",
+   "arrombado": "asshole",
+   "vagabunda": "slut",
+   "piranha": "slut",
+   "filho da puta": "son of a bitch",
+   "vai se foder": "fuck you",
+   "vai tomar no cu": "up yours",
+   "cuzão": "asshole"
+  }
+ },
+ "fr": {
+  "words": [
+   "putain",
+   "merde",
+   "connard",
+   "connasse",
+   "salope",
+   "enculé",
+   "encule",
+   "pute",
+   "batard",
+   "bâtard",
+   "nique",
+   "niquer",
+   "abruti",
+   "pétasse",
+   "petasse",
+   "ntm",
+   "pédé"
+  ],
+  "phrases": [
+   "ta gueule",
+   "nique ta mère",
+   "ta mère",
+   "va te faire foutre",
+   "fils de pute"
+  ],
+  "de": {
+   "connard": "Arschloch",
+   "connasse": "blöde Schlampe",
+   "salope": "Schlampe",
+   "enculé": "Wichser",
+   "encule": "Wichser",
+   "pute": "Hure",
+   "pédé": "Schwuchtel",
+   "nique ta mère": "fick deine Mutter",
+   "ntm": "fick deine Mutter",
+   "ta gueule": "halt die Fresse",
+   "fils de pute": "Hurensohn"
+  },
+  "en": {
+   "connard": "asshole",
+   "connasse": "bitch",
+   "salope": "slut",
+   "enculé": "motherfucker",
+   "encule": "motherfucker",
+   "pute": "whore",
+   "pédé": "faggot",
+   "nique ta mère": "fuck your mother",
+   "ntm": "fuck your mother",
+   "ta gueule": "shut the fuck up",
+   "fils de pute": "son of a bitch"
+  }
+ },
+ "it": {
+  "words": [
+   "cazzo",
+   "vaffanculo",
+   "stronzo",
+   "stronza",
+   "puttana",
+   "coglione",
+   "minchia",
+   "troia",
+   "frocio",
+   "bastardo",
+   "cretino",
+   "fanculo",
+   "merda"
+  ],
+  "phrases": [
+   "figlio di puttana",
+   "testa di cazzo",
+   "porca puttana"
+  ],
+  "de": {
+   "stronzo": "Arschloch",
+   "stronza": "blöde Schlampe",
+   "coglione": "Vollidiot",
+   "troia": "Schlampe",
+   "frocio": "Schwuchtel",
+   "vaffanculo": "fick dich",
+   "fanculo": "fick dich",
+   "figlio di puttana": "Hurensohn",
+   "testa di cazzo": "Schwanzkopf"
+  },
+  "en": {
+   "stronzo": "asshole",
+   "stronza": "bitch",
+   "coglione": "dickhead",
+   "troia": "slut",
+   "frocio": "faggot",
+   "vaffanculo": "fuck you",
+   "fanculo": "fuck off",
+   "figlio di puttana": "son of a bitch",
+   "testa di cazzo": "dickhead"
+  }
+ },
+ "pl": {
+  "words": [
+   "kurwa",
+   "kurwy",
+   "chuj",
+   "chuju",
+   "pierdol",
+   "pierdolę",
+   "spierdalaj",
+   "wypierdalaj",
+   "jebać",
+   "jebac",
+   "jebany",
+   "pizda",
+   "skurwysyn",
+   "zajebie",
+   "dziwka",
+   "cipa",
+   "cwel",
+   "pedał",
+   "debil"
+  ],
+  "phrases": [
+   "kurwa mać",
+   "ja pierdolę"
+  ],
+  "de": {
+   "spierdalaj": "verpiss dich",
+   "wypierdalaj": "verpiss dich",
+   "skurwysyn": "Hurensohn",
+   "chuju": "du Wichser",
+   "jebany": "verfickt",
+   "cwel": "Schwuchtel",
+   "pedał": "Schwuchtel",
+   "dziwka": "Hure"
+  },
+  "en": {
+   "spierdalaj": "fuck off",
+   "wypierdalaj": "fuck off",
+   "skurwysyn": "son of a bitch",
+   "chuju": "you dick",
+   "jebany": "fucking",
+   "cwel": "faggot",
+   "pedał": "faggot",
+   "dziwka": "whore"
+  }
+ },
+ "tr": {
+  "words": [
+   "siktir",
+   "amk",
+   "amına",
+   "orospu",
+   "piç",
+   "yarrak",
+   "ananı",
+   "oç",
+   "aq",
+   "ibne",
+   "gerizekalı",
+   "salak",
+   "yavşak",
+   "şerefsiz",
+   "pezevenk"
+  ],
+  "phrases": [
+   "orospu çocuğu",
+   "siktir git",
+   "amına koyayım",
+   "ananı sikeyim"
+  ],
+  "de": {
+   "amk": "fick deine Mutter",
+   "aq": "fick deine Mutter",
+   "oç": "Hurensohn",
+   "orospu çocuğu": "Hurensohn",
+   "ibne": "Schwuchtel",
+   "yavşak": "Wichser",
+   "şerefsiz": "ehrloser Bastard",
+   "pezevenk": "Zuhälter",
+   "ananı sikeyim": "ich fick deine Mutter",
+   "amına koyayım": "fick dich"
+  },
+  "en": {
+   "amk": "fuck your mother",
+   "aq": "fuck your mother",
+   "oç": "son of a bitch",
+   "orospu çocuğu": "son of a bitch",
+   "ibne": "faggot",
+   "yavşak": "bastard",
+   "şerefsiz": "dishonorable bastard",
+   "pezevenk": "pimp",
+   "ananı sikeyim": "I fuck your mother",
+   "amına koyayım": "fuck you"
+  }
+ },
+ "nl": {
+  "words": [
+   "kut",
+   "kanker",
+   "godverdomme",
+   "klootzak",
+   "tering",
+   "tyfus",
+   "hoer",
+   "eikel",
+   "mongool",
+   "flikker",
+   "kutwijf",
+   "sukkel",
+   "kankerlijer"
+  ],
+  "phrases": [
+   "kanker op",
+   "krijg de kanker"
+  ],
+  "de": {
+   "kanker": "verdammt",
+   "klootzak": "Arschloch",
+   "tering": "verdammt",
+   "tyfus": "verdammt",
+   "mongool": "Spast",
+   "flikker": "Schwuchtel",
+   "kutwijf": "Fotze",
+   "kanker op": "verpiss dich",
+   "krijg de kanker": "krepier"
+  },
+  "en": {
+   "kanker": "fucking",
+   "klootzak": "asshole",
+   "tering": "fucking",
+   "tyfus": "fucking",
+   "mongool": "retard",
+   "flikker": "faggot",
+   "kutwijf": "cunt",
+   "kanker op": "fuck off",
+   "krijg de kanker": "go die"
+  }
+ },
+ "cs": {
+  "words": [
+   "kurva",
+   "píča",
+   "kokot",
+   "hovno",
+   "zmrd",
+   "čurák",
+   "sráč",
+   "debil",
+   "mrdat",
+   "prdel",
+   "buzerant"
+  ],
+  "phrases": [
+   "do prdele",
+   "jdi do prdele",
+   "ty vole"
+  ],
+  "de": {
+   "zmrd": "Wichser",
+   "kokot": "Schwanzlutscher",
+   "píča": "Fotze",
+   "buzerant": "Schwuchtel",
+   "jdi do prdele": "leck mich am Arsch"
+  },
+  "en": {
+   "zmrd": "motherfucker",
+   "kokot": "dickhead",
+   "píča": "cunt",
+   "buzerant": "faggot",
+   "jdi do prdele": "kiss my ass"
+  }
+ },
+ "ro": {
+  "words": [
+   "muie",
+   "futui",
+   "pula",
+   "curva",
+   "căcat",
+   "cacat",
+   "bulangiu",
+   "poponar",
+   "dracu"
+  ],
+  "phrases": [
+   "du-te dracu",
+   "sugi pula",
+   "pizda mătii"
+  ],
+  "de": {
+   "muie": "blas mir einen",
+   "sugi pula": "lutsch meinen Schwanz",
+   "bulangiu": "Schwuchtel",
+   "poponar": "Schwuchtel",
+   "pizda mătii": "Mutterficker"
+  },
+  "en": {
+   "muie": "suck my dick",
+   "sugi pula": "suck my dick",
+   "bulangiu": "faggot",
+   "poponar": "faggot",
+   "pizda mătii": "motherfucker"
+  }
+ },
+ "sv": {
+  "words": [
+   "jävla",
+   "javla",
+   "helvete",
+   "fitta",
+   "kuksugare",
+   "bög"
+  ],
+  "phrases": [
+   "dra åt helvete",
+   "håll käften"
+  ],
+  "de": {
+   "fitta": "Fotze",
+   "kuksugare": "Schwanzlutscher",
+   "bög": "Schwuchtel",
+   "håll käften": "halt die Fresse"
+  },
+  "en": {
+   "fitta": "cunt",
+   "kuksugare": "cocksucker",
+   "bög": "faggot",
+   "håll käften": "shut the fuck up"
+  }
+ },
+ "hu": {
+  "words": [
+   "bazdmeg",
+   "baszd",
+   "geci",
+   "picsa",
+   "fasz",
+   "anyád",
+   "buzi",
+   "kibaszott",
+   "kurva"
+  ],
+  "phrases": [
+   "kurva anyád",
+   "baszd meg"
+  ],
+  "de": {
+   "geci": "Wichser",
+   "picsa": "Fotze",
+   "buzi": "Schwuchtel",
+   "kurva anyád": "deine Mutter ist eine Hure",
+   "baszd meg": "fick dich"
+  },
+  "en": {
+   "geci": "jerk",
+   "picsa": "cunt",
+   "buzi": "faggot",
+   "kurva anyád": "your mother is a whore",
+   "baszd meg": "fuck you"
+  }
+ }
+}

@@ -15,6 +15,7 @@ import re
 import threading
 
 from ..core.i18n import _
+from . import insults
 from .models import _SPOOF_RE, _clean_text
 
 log = logging.getLogger("multichat")
@@ -176,15 +177,36 @@ def detect(text: str, app_lang: str | None = None) -> str | None:
         # without the identifier (not loaded yet) Persian or Urdu must not be sent as Arabic;
         # only a build without it at all falls back to Arabic
         return "ar" if _load_failed else _identify(text, _ARABIC_SCRIPT)
-    if enough("latin") and len(_WORD.findall(text)) >= MIN_WORDS:
-        return _identify(text, LATIN_LANGUAGES)
+    if enough("latin"):
+        lang = _identify(text, LATIN_LANGUAGES) if len(_WORD.findall(text)) >= MIN_WORDS else None
+        return lang or _insult_language(text)
     return None
 
 
+def _insult_language(text: str) -> str | None:
+    """Language of the insults in a Latin-script line the identifier is unsure of (or too short
+    for), if they make up at least a third of its words. Several candidates: the one the
+    identifier ranks highest."""
+    found, hits, words = insults.languages(text)
+    found &= set(LATIN_LANGUAGES)
+    if not found or hits * 3 < words:
+        return None
+    if len(found) == 1:
+        return next(iter(found))
+    ident = _ready_identifier()
+    if ident is None:
+        return min(found)
+    order = {code: i for i, (code, _p) in enumerate(ident.rank(text))}
+    return min(found, key=lambda c: (order.get(_ID_CODE.get(c, c), len(order)), c))
+
+
 def wanted(text: str, enabled, app_lang: str) -> str | None:
-    """Source language if this message should be translated automatically."""
+    """Source language if this message should be translated automatically: a configured
+    language, or any language if the line holds a known insult (moderators need to see it)."""
     lang = detect(text, app_lang)
-    return lang if lang and lang in enabled and lang != base(app_lang) else None
+    if not lang or lang == base(app_lang):
+        return None
+    return lang if lang in enabled or insults.languages(text)[0] else None
 
 
 class TranslateError(Exception):
@@ -197,12 +219,19 @@ def deepl_url(key: str) -> str:
     return f"https://{host}/v2/translate"
 
 
+def glossaries_url(key: str) -> str:
+    return deepl_url(key).replace("/v2/translate", "/v3/glossaries")
+
+
 async def deepl(session, key: str, texts: list[str], app_lang: str, source: str | None = None,
-                url: str | None = None) -> list[tuple[str, str]]:
-    """Translate texts into the app language. Returns (translation, detected source code) per text."""
+                url: str | None = None, glossary: str | None = None) -> list[tuple[str, str]]:
+    """Translate texts into the app language. Returns (translation, detected source code) per text.
+    A glossary (id) only applies with a known source language, as DeepL requires."""
     body = {"text": texts, "target_lang": TARGETS.get(app_lang, "EN-US")}
     if source in SOURCES:
         body["source_lang"] = SOURCES[source]
+        if glossary:
+            body["glossary_id"] = glossary
     headers = {"Authorization": f"DeepL-Auth-Key {key}"}
     async with session.post(url or deepl_url(key), json=body, headers=headers) as r:
         if r.status == 403:
@@ -221,6 +250,38 @@ async def deepl(session, key: str, texts: list[str], app_lang: str, source: str 
         detected = str(item.get("detected_source_language") or "").lower()
         out.append((clean_translation(item.get("text") or ""), detected))
     return out
+
+
+async def deepl_glossary(session, key: str, url: str | None = None) -> str:
+    """Id of the insult glossary (insults.py) in this DeepL account: an existing one with the
+    current name, else a new one; glossaries of older word lists are deleted. Raises on failure."""
+    url = url or glossaries_url(key)
+    headers = {"Authorization": f"DeepL-Auth-Key {key}"}
+    name = insults.glossary_name()
+    async with session.get(url, headers=headers) as r:
+        if r.status != 200:
+            raise TranslateError(_("DeepL error {status}").format(status=r.status))
+        listed = (await r.json(content_type=None) or {}).get("glossaries") or []
+    found = None
+    for g in listed:
+        if not isinstance(g, dict) or not str(g.get("name", "")).startswith(insults.GLOSSARY_PREFIX):
+            continue
+        if g.get("name") == name and found is None:
+            found = str(g.get("glossary_id") or "")
+        else:  # an older word list (or a duplicate): remove, glossaries count against the account
+            async with session.delete(f"{url}/{g.get('glossary_id')}", headers=headers):
+                pass
+    if found:
+        return found
+    body = {"name": name, "dictionaries": insults.glossary_dictionaries()}
+    async with session.post(url, json=body, headers=headers) as r:
+        if r.status not in (200, 201):
+            raise TranslateError(_("DeepL error {status}").format(status=r.status))
+        data = await r.json(content_type=None) or {}
+    gid = str(data.get("glossary_id") or "")
+    if not gid:
+        raise TranslateError(_("DeepL sent an unexpected answer"))
+    return gid
 
 
 def clean_translation(text: str) -> str:
