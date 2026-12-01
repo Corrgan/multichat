@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import zipfile
 from pathlib import Path
@@ -31,7 +32,10 @@ _lxml = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_lxml)
 digest, source_archive, unpack, run = _lxml.digest, _lxml.source_archive, _lxml.unpack, _lxml.run
 
-NAMES = {"ctranslate2", "cpu_features", "ruy", "cpuinfo", "spdlog", "pybind11"}
+NAMES = {"ctranslate2", "cpu_features", "ruy", "cpuinfo", "spdlog", "pybind11", "sentencepiece"}
+# license texts of the installed sentencepiece wheel (PyPI ships none); paths inside its sdist
+SENTENCEPIECE_LICENSES = ("sentencepiece/LICENSE", "sentencepiece/third_party/darts_clone/LICENSE",
+                          "sentencepiece/third_party/libsais/LICENSE")
 # where each dependency goes inside the CTranslate2 tree (git submodules are not in the archive)
 PLACES = {"cpu_features": "third_party/cpu_features", "spdlog": "third_party/spdlog", "ruy": "third_party/ruy",
           "cpuinfo": "third_party/ruy/third_party/cpuinfo"}
@@ -111,11 +115,13 @@ def add_licenses(wheel: Path, root: Path, pins: list[dict], evidence: dict) -> N
     metadata = next(n.rsplit("/", 1)[0] for n in contents if n.endswith(".dist-info/METADATA"))
     contents[f"{metadata}/multichat-native-build.json"] = (json.dumps(
         {"sources": pins, "extension": evidence, "cmake": CMAKE_FLAGS, "builder_sha256": digest(Path(__file__).read_bytes()),
-         "linkage": "static libctranslate2 (Ruy, no MKL/OpenMP); built from hash-verified source"}, indent=2) + "\n").encode()
-    for name in ("cpu_features", "spdlog", "ruy", "cpuinfo"):
-        tree = root / PLACES[name]
-        found = [p for p in sorted(tree.rglob("*")) if p.is_file() and _lxml.LICENSE_FILE.match(p.name)
-                 and not p.relative_to(tree).as_posix().startswith("third_party/")]
+         "linkage": "bundled libctranslate2.so (Ruy, cpuinfo, cpu_features, spdlog built in; no MKL/OpenMP); "
+                    "built from hash-verified source"}, indent=2) + "\n").encode()
+    for name in ("ctranslate2", "cpu_features", "spdlog", "ruy", "cpuinfo"):
+        tree = root if name == "ctranslate2" else root / PLACES[name]
+        found = ([tree / "LICENSE"] if name == "ctranslate2" else  # the Flatpak inventory wants one per module
+                 [p for p in sorted(tree.rglob("*")) if p.is_file() and _lxml.LICENSE_FILE.match(p.name)
+                  and not p.relative_to(tree).as_posix().startswith("third_party/")])
         if not found:
             raise ValueError(f"No license text found for {name}")
         for p in found:
@@ -139,6 +145,31 @@ def add_licenses(wheel: Path, root: Path, pins: list[dict], evidence: dict) -> N
                 info.compress_type = zipfile.ZIP_DEFLATED
             bundle.writestr(info, data)
     replacement.replace(wheel)
+
+
+def add_sentencepiece_licenses(prefix: Path | None, sdist: Path, version: str) -> None:
+    """The hash-locked sentencepiece wheel declares Apache-2.0 but ships no license text; add the texts from its
+    pinned sdist to the installed dist-info and RECORD, so the bundles carry them (collect-licenses/inventory)."""
+    import base64
+    import hashlib
+    site = (Path(sysconfig.get_path("platlib", vars={"base": str(prefix), "platbase": str(prefix)}))
+            if prefix else Path(sysconfig.get_path("platlib")))
+    info = site / f"sentencepiece-{version}.dist-info"
+    metadata = (info / "METADATA").read_text(encoding="utf-8")
+    if f"\nVersion: {version}\n" not in metadata:
+        raise ValueError(f"Installed sentencepiece is not {version}: {info}")
+    rows = []
+    for member in SENTENCEPIECE_LICENSES:
+        data = (sdist / member).read_bytes()
+        relative = Path("licenses") / Path(member).relative_to("sentencepiece")
+        (info / relative).parent.mkdir(parents=True, exist_ok=True)
+        (info / relative).write_bytes(data)
+        hashed = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip("=")
+        rows.append(f"{info.name}/{relative.as_posix()},sha256={hashed},{len(data)}\n")
+    record = info / "RECORD"
+    lines = [line for line in record.read_text(encoding="utf-8").splitlines(keepends=True)
+             if not line.startswith(f"{info.name}/licenses/")]
+    record.write_text("".join(lines) + "".join(rows), encoding="utf-8")
 
 
 def install(wheel: Path, work: Path, env: dict, prefix: Path | None) -> None:
@@ -206,6 +237,8 @@ def main() -> int:
          "cmake": CMAKE_FLAGS, "extension": evidence, "sources": pins}, indent=2) + "\n", encoding="utf-8")
     if options.install or options.install_prefix:
         install(wheel, build, env, options.install_prefix)
+        add_sentencepiece_licenses(options.install_prefix, sources["sentencepiece"],
+                                   next(pin["version"] for pin in pins if pin["name"] == "sentencepiece"))
     print(json.dumps(evidence, indent=2))
     return 0
 

@@ -42,6 +42,14 @@
    "filename": "pybind11-2.13.6.tar.gz",
    "url": "https://files.pythonhosted.org/packages/d2/c1/72b9622fcb32ff98b054f724e213c7f70d6898baa714f4516288456ceaba/pybind11-2.13.6.tar.gz",
    "sha256": "ba6af10348c12b24e92fa086b39cfba0eff619b61ac77c406167d813b096d39a"
+  },
+  {
+   "name": "sentencepiece",
+   "version": "0.2.3",
+   "filename": "sentencepiece-0.2.3.tar.gz",
+   "url": "https://files.pythonhosted.org/packages/54/83/0664683546ffca8e36653d39d6217c361d931953f40ce28210b56927a9b6/sentencepiece-0.2.3.tar.gz",
+   "sha256": "21618ad31f0453a1ebf5ec58defed99758d54af0b670546ecac639ddd8b86fbd",
+   "use": "license texts only \u2013 the installed PyPI wheel (hash-locked) ships none"
   }
  ]
 }
