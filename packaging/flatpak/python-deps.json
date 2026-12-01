@@ -2,7 +2,7 @@
   "name": "python-deps",
   "buildsystem": "simple",
   "build-commands": [
-    "pip3 install --verbose --exists-action=i --no-index --find-links=file://${PWD} --prefix=${FLATPAK_DEST} --no-build-isolation aiohappyeyeballs aiohttp aiosignal anyio attrs brotli certifi cffi charset-normalizer cryptography curl-cffi frozenlist h11 h2 hpack httpcore httpx hyperframe idna isodate jaraco-classes jaraco-context jaraco-functools jeepney keyring lxml more-itertools mpv multidict mutagen outcome propcache pycountry pycparser pycryptodome pycryptodomex pysocks pytchat requests secretstorage sniffio sortedcontainers streamlink trio trio-websocket typing-extensions urllib3 websocket-client websockets wsproto yarl yt-dlp yt-dlp-ejs"
+    "pip3 install --verbose --exists-action=i --no-index --find-links=file://${PWD} --prefix=${FLATPAK_DEST} --no-build-isolation aiohappyeyeballs aiohttp aiosignal anyio attrs brotli certifi cffi charset-normalizer cryptography curl-cffi frozenlist h11 h2 hpack httpcore httpx hyperframe idna isodate jaraco-classes jaraco-context jaraco-functools jeepney keyring lxml more-itertools mpv multidict mutagen numpy outcome propcache py3langid pycountry pycparser pycryptodome pycryptodomex pysocks pytchat requests secretstorage sniffio sortedcontainers streamlink trio trio-websocket typing-extensions urllib3 websocket-client websockets wsproto yarl yt-dlp yt-dlp-ejs"
   ],
   "sources": [
     {
@@ -257,6 +257,21 @@
     },
     {
       "type": "file",
+      "url": "https://files.pythonhosted.org/packages/99/61/522b973ba38987b22a4a71beaed2ea6ac9fd4f687baaa2bc9a45100625e0/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507"
+    },
+    {
+      "type": "file",
+      "url": "https://files.pythonhosted.org/packages/40/d6/68dd5a83914bbcaf32b3165993f7955979916708cb0156d1e28231e18803/numpy-2.5.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4"
+    },
+    {
+      "type": "file",
+      "url": "https://files.pythonhosted.org/packages/a4/1f/fcdce1061fba2bfb2e9bfda01fbd8132d5f7522a4f7c8e2b2f629d54ee38/numpy-2.5.5-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "c48960d420e90cf305cb1fde0d4e6082cc90512cda87a9acf0b6e04e91cf4abe"
+    },
+    {
+      "type": "file",
       "url": "https://files.pythonhosted.org/packages/55/8b/5ab7257531a5d830fc8000c476e63c935488d74609b50f9384a643ec0a62/outcome-1.3.0.post0-py2.py3-none-any.whl",
       "sha256": "e771c5ce06d1415e356078d3bdd68523f284b4ce5419828922b6871e65eda82b"
     },
@@ -279,6 +294,11 @@
       "type": "file",
       "url": "https://files.pythonhosted.org/packages/f5/cd/785c64ed382f3f04201870267b02783f63b4678c2acfddc177a3ebcc2727/propcache-0.5.4-py3-none-any.whl",
       "sha256": "62c60aec739ed00124573cce1178138fd690c7676352d67a37328c1cf51d7468"
+    },
+    {
+      "type": "file",
+      "url": "https://files.pythonhosted.org/packages/69/2d/0eeff2727c970b1d553be70d15ba2d84e3830696c09a79d954c5ae3d5212/py3langid-0.4.0-py3-none-any.whl",
+      "sha256": "c25bd038147951ba3a89efe9ec12cc7d2116cb6f311ff8af84ade398a8bc0616"
     },
     {
       "type": "file",

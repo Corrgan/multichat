@@ -68,7 +68,7 @@ echo "==> PyInstaller"
 MPV_PY="$(python3 -c 'import mpv; print(mpv.__file__)')"
 pyinstaller --noconfirm --clean --windowed --name multichat \
   --distpath "$BUILD/dist" --workpath "$BUILD/work" --specpath "$BUILD" \
-  --collect-all pytchat --collect-all curl_cffi --collect-submodules yt_dlp --collect-all yt_dlp_ejs --collect-all streamlink --collect-all keyring \
+  --collect-all pytchat --collect-all curl_cffi --collect-submodules yt_dlp --collect-all yt_dlp_ejs --collect-all streamlink --collect-all keyring --collect-data py3langid \
   --hidden-import PyQt6.QtNetwork --hidden-import PyQt6.QtOpenGLWidgets \
   --exclude-module mpv --add-data "$MPV_PY:." \
   --paths "$PWD" --add-data "$PWD/multichat/resources:multichat/resources" \

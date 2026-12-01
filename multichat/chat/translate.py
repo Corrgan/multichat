@@ -1,25 +1,36 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Corrgan
-"""Chat message translation: which language a message is in (by its script), and DeepL.
+"""Chat message translation: which language a message is in, and DeepL.
 
-Only languages that can be told apart by their letters are detected – a message that is
-not clearly one of them is never translated automatically (the right-click "Translate"
-works for any message). The "Ukrainian" option covers all Cyrillic chat text: viewers
-switch between languages, so DeepL is left to recognise the exact source language."""
+Languages with a script of their own are told apart by their letters. Text in Latin script
+is classified by a small offline language identifier (py3langid, loaded in the background on
+first use) – only when it is sure and the line has at least two words. A message that is not
+clearly one language is never translated automatically (the right-click "Translate" works
+for any message). The "Ukrainian" option covers all Cyrillic chat text: viewers switch
+between languages, so DeepL is left to recognise the exact source language."""
 from __future__ import annotations
 
 import logging
 import re
+import threading
 
 from ..core.i18n import _
 from .models import _SPOOF_RE, _clean_text
 
 log = logging.getLogger("multichat")
 
-# source languages offered in the settings, in display order
-LANGUAGES = ("zh", "ja", "ko", "uk", "ar", "el")
+# languages with a script of their own: decided by the letters
+SCRIPT_LANGUAGES = ("zh", "ja", "ko", "uk", "ar", "fa", "ur", "he", "hi", "bn", "th", "el")
+# Latin-script languages: decided by the language identifier
+LATIN_LANGUAGES = ("az", "ca", "cs", "da", "de", "en", "eo", "es", "et", "eu", "fi", "fr", "ga", "gl", "hu",
+                   "id", "it", "lt", "lv", "ms", "nb", "nl", "pl", "pt", "ro", "sk", "sl", "sq", "sv", "sw",
+                   "tl", "tr", "vi")
+# source languages offered in the settings
+LANGUAGES = SCRIPT_LANGUAGES + LATIN_LANGUAGES
 DEFAULT_ON = ("zh", "ja", "ko", "uk")
 MAX_TRANSLATION = 1000  # characters kept of a translation (DeepL can lengthen short CJK text)
+MIN_CONFIDENCE = 0.6  # identifier probability needed for a Latin-script or Arabic-script language
+MIN_WORDS = 2  # words (2+ letters) a Latin-script line needs before it is classified
 
 _HANGUL = r"ᄀ-ᇿ㄰-㆏가-힯"
 _KANA = r"぀-ヿㇰ-ㇿｦ-ﾟ"
@@ -33,18 +44,82 @@ _SCRIPTS = {
     "arabic": re.compile(r"[؀-ۿݐ-ݿ]"),
     "greek": re.compile(r"[Ͱ-Ͽ]"),
 }
+_SCRIPTS.update({
+    "hebrew": re.compile("[֐-׿]"),
+    "devanagari": re.compile("[ऀ-ॿ]"),
+    "bengali": re.compile("[ঀ-৿]"),
+    "thai": re.compile("[฀-๿]"),
+    "latin": re.compile("[A-Za-zÀ-ɏḀ-ỿ]"),
+})
 _LETTER = re.compile(r"[^\W\d_]")
+_WORD = re.compile(r"[^\W\d_]{2,}")
+_ARABIC_SCRIPT = ("ar", "fa", "ur")
+_ID_CODE = {"nb": "no"}  # our code -> the identifier's code where they differ
+_PLAIN_NAMES = {"en": "English", "es": "Español", "zh": "中文", "id": "Bahasa Indonesia", "ms": "Bahasa Melayu"}
 
 # app language -> DeepL target code
 TARGETS = {"de": "DE", "en": "EN-US", "es": "ES", "fr": "FR", "ja": "JA", "zh_CN": "ZH-HANS"}
-# source languages named to DeepL; Cyrillic text ("uk") is left to DeepL's own detection
-SOURCES = {"zh": "ZH", "ja": "JA", "ko": "KO", "ar": "AR", "el": "EL"}
+# source languages named to DeepL (others are left to its own detection); Cyrillic text ("uk")
+# is always left to DeepL's detection
+SOURCES = {"zh": "ZH", "ja": "JA", "ko": "KO", "ar": "AR", "el": "EL", "cs": "CS", "da": "DA", "de": "DE",
+           "en": "EN", "es": "ES", "et": "ET", "fi": "FI", "fr": "FR", "hu": "HU", "id": "ID", "it": "IT",
+           "lt": "LT", "lv": "LV", "nb": "NB", "nl": "NL", "pl": "PL", "pt": "PT", "ro": "RO", "sk": "SK",
+           "sl": "SL", "sv": "SV", "tr": "TR"}
+
+_identifier = None  # py3langid LanguageIdentifier once loaded
+_lock = threading.Lock()
+_load_started = False
+
+
+def load_identifier() -> bool:
+    """Load the language identifier now (about a second); False if py3langid is unusable."""
+    global _identifier
+    with _lock:
+        if _identifier is None:
+            try:
+                from py3langid.langid import MODEL_FILE, LanguageIdentifier
+                ident = LanguageIdentifier.from_model_file(MODEL_FILE, norm_probs=True)
+                ident.set_languages([_ID_CODE.get(c, c) for c in LATIN_LANGUAGES + _ARABIC_SCRIPT])
+            except Exception:  # noqa: BLE001 – without it only Latin-script detection is off
+                log.exception("Language identifier unavailable")
+                return False
+            _identifier = ident
+    return True
+
+
+def _ready_identifier():
+    """The identifier if loaded; otherwise start loading it in the background and return None
+    (messages before it is ready are simply not classified)."""
+    global _load_started
+    if _identifier is None and not _load_started:
+        _load_started = True
+        threading.Thread(target=load_identifier, name="langid", daemon=True).start()
+    return _identifier
+
+
+def _identify(text: str, candidates) -> str | None:
+    """The most likely of candidates if the identifier is sure enough, else None."""
+    ident = _ready_identifier()
+    if ident is None:
+        return None
+    codes = {_ID_CODE.get(c, c): c for c in candidates}
+    scores = [(c, p) for c, p in ident.rank(text) if c in codes]
+    total = sum(p for _c, p in scores)
+    if not scores or total <= 0:
+        return None
+    code, p = max(scores, key=lambda cp: cp[1])
+    return codes[code] if p / total >= MIN_CONFIDENCE else None
 
 
 def language_names() -> dict[str, str]:
-    """Names of the offered source languages in the app language (literals for the catalogs)."""
-    return {"zh": _("Chinese"), "ja": _("Japanese"), "ko": _("Korean"), "uk": _("Ukrainian"),
-            "ar": _("Arabic"), "el": _("Greek")}
+    """The offered source languages, each named in its own language ("Deutsch", "Español"), sorted."""
+    from PyQt6.QtCore import QLocale
+    names = {}
+    for code in LANGUAGES:
+        # Qt names the default country's variant ("American English", "简体中文"): plain names instead
+        name = _PLAIN_NAMES.get(code) or QLocale(code).nativeLanguageName() or code
+        names[code] = name[:1].upper() + name[1:]
+    return dict(sorted(names.items(), key=lambda kv: kv[1].casefold()))
 
 
 def base(lang: str) -> str:
@@ -64,11 +139,13 @@ def clean_languages(value) -> list[str] | None:
     return [c for c in LANGUAGES if c in value]
 
 
-def detect(text: str) -> str | None:
-    """Language of text if its script says so clearly, else None.
+def detect(text: str, app_lang: str | None = None) -> str | None:
+    """Language of text if it is clear, else None.
 
-    At least a third of the letters (and two of them) must be in the script, so an
-    English line with one Chinese name stays English."""
+    A script must hold at least a third of the letters (and two of them), so an English
+    line with one Chinese name stays English. Latin-script text is weighed against the
+    offered languages plus the app language, so a line in the viewer's own language is
+    recognised as such instead of as its closest offered neighbour."""
     letters = len(_LETTER.findall(text))
     if not letters:
         return None
@@ -81,20 +158,23 @@ def detect(text: str) -> str | None:
         return "ko"
     if _SCRIPTS["kana"].search(text) and enough("japanese"):
         return "ja"  # Japanese mixes kana and kanji; kanji alone read as Chinese
-    if enough("han"):
-        return "zh"
-    if enough("cyrillic"):
-        return "uk"
+    for script, lang in (("han", "zh"), ("cyrillic", "uk"), ("hebrew", "he"), ("devanagari", "hi"),
+                         ("bengali", "bn"), ("thai", "th"), ("greek", "el")):
+        if enough(script):
+            return lang
     if enough("arabic"):
-        return "ar"
-    if enough("greek"):
-        return "el"
+        return _identify(text, _ARABIC_SCRIPT) or "ar"
+    if enough("latin") and len(_WORD.findall(text)) >= MIN_WORDS:
+        candidates = set(LATIN_LANGUAGES)
+        if app_lang and base(app_lang) in candidates:
+            candidates.add(base(app_lang))
+        return _identify(text, candidates)
     return None
 
 
 def wanted(text: str, enabled, app_lang: str) -> str | None:
     """Source language if this message should be translated automatically."""
-    lang = detect(text)
+    lang = detect(text, app_lang)
     return lang if lang and lang in enabled and lang != base(app_lang) else None
 
 

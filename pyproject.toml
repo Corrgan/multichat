@@ -20,6 +20,7 @@ dependencies = [
     "yt-dlp[default]>=2025.11.12",
     "streamlink>=7.0",
     "keyring>=25",
+    "py3langid>=0.3",  # offline language identification for chat translation (chat/translate.py)
 ]
 
 [project.optional-dependencies]

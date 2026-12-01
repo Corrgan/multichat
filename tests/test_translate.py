@@ -24,7 +24,6 @@ def test_detects_clear_scripts(text, lang):
 
 
 @pytest.mark.parametrize("text", [
-    "hello chat, 你 is a nice stream today",  # one Chinese character in an English line
     "KEKW 123 !!!",
     "",
 ])
@@ -32,9 +31,65 @@ def test_unclear_text_is_not_detected(text):
     assert tr.detect(text) is None
 
 
+def test_one_foreign_character_does_not_decide():
+    assert tr.detect("hello chat, 你 is a nice stream today") in (None, "en")  # English line, one Chinese name
+
+
 def test_only_ukrainian_is_offered_for_cyrillic():
-    assert [c for c in tr.LANGUAGES if c not in ("zh", "ja", "ko", "ar", "el")] == ["uk"] and "uk" in tr.DEFAULT_ON
+    # Bulgarian/Kyrgyz etc. are not offered separately: all Cyrillic text falls under "Ukrainian"
+    assert not {"bg", "ky", "mk", "sr", "be", "kk"} & set(tr.LANGUAGES) and "uk" in tr.DEFAULT_ON
+    assert len(set(tr.LANGUAGES)) == len(tr.LANGUAGES) and "zt" not in tr.LANGUAGES
     assert "uk" not in tr.SOURCES  # the exact Cyrillic source language is left to DeepL
+
+
+@pytest.mark.parametrize("text, lang", [
+    ("שלום לכולם מה המשחק", "he"),
+    ("नमस्ते दोस्तों क्या हाल है", "hi"),
+    ("สวัสดีครับทุกคน", "th"),
+])
+def test_detects_more_scripts(text, lang):
+    assert tr.detect(text) == lang
+
+
+@pytest.fixture
+def identifier():
+    assert tr.load_identifier()
+
+
+@pytest.mark.parametrize("text, app, lang", [
+    ("que pasa amigos todo bien", "de", "es"),
+    ("c'est quoi ce jeu", "de", "fr"),
+    ("what game is this", "de", "en"),
+    ("jak się masz", "en", "pl"),
+    ("ich bin gerade beim zocken", "de", "de"),  # the viewer's own language is recognised as such
+    ("lol", "de", None),  # one word: never classified
+    ("gg wp", "de", None),  # not sure enough
+])
+def test_detects_latin_languages_offline(identifier, text, app, lang):
+    assert tr.detect(text, app) == lang
+
+
+def test_latin_languages_are_only_translated_when_enabled(identifier):
+    assert tr.wanted("what game is this", ["en"], "de") == "en"
+    assert tr.wanted("what game is this", ["es", "fr"], "de") is None  # English, not enabled
+    assert tr.wanted("what game is this", ["en"], "en") is None  # the app language itself
+
+
+def test_latin_detection_waits_for_the_identifier(monkeypatch):
+    started = []
+    monkeypatch.setattr(tr, "_identifier", None)
+    monkeypatch.setattr(tr, "_load_started", False)
+    monkeypatch.setattr(tr.threading, "Thread", lambda **kw: type("T", (), {"start": lambda s: started.append(kw)})())
+    assert tr.detect("what game is this", "de") is None  # not loaded yet: not classified
+    assert started and started[0]["target"] is tr.load_identifier
+    assert tr.detect("主播你好，今天玩什么？") == "zh"  # scripts need no identifier
+
+
+def test_language_names_are_native_and_cover_all():
+    names = tr.language_names()
+    assert set(names) == set(tr.LANGUAGES)
+    assert names["de"] == "Deutsch" and names["uk"] == "Українська" and names["es"] == "Español" and names["en"] == "English"
+    assert list(names.values()) == sorted(names.values(), key=str.casefold)
 
 
 def test_defaults_follow_the_app_language():

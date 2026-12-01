@@ -9,7 +9,7 @@ from PyQt6.QtCore import QT_VERSION_STR, Qt
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLayout, QLineEdit, QSpinBox, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLayout, QLineEdit, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from .. import __version__ as APP_VERSION
@@ -138,16 +138,23 @@ class TranslateDialog(QDialog):
         intro.setWordWrap(True)
         lay.addWidget(intro)
         box = QGroupBox(_("Translate into the app language"))
-        grid = QGridLayout(box)
+        box_lay = QVBoxLayout(box)
+        inner = QWidget()
+        grid = QGridLayout(inner)
         self.checks: dict[str, QCheckBox] = {}
         own = translate.base(i18n.current())
-        for i, (code, name) in enumerate(translate.language_names().items()):
-            if code == own:
-                continue
+        names = [(code, name) for code, name in translate.language_names().items() if code != own]
+        rows = (len(names) + 2) // 3  # three columns, filled top to bottom (alphabetical per column)
+        for i, (code, name) in enumerate(names):
             c = QCheckBox(name)
             c.setChecked(code in languages)
             self.checks[code] = c
-            grid.addWidget(c, i // 2, i % 2)
+            grid.addWidget(c, i % rows, i // rows)
+        scroll = QScrollArea()
+        scroll.setWidget(inner)
+        scroll.setWidgetResizable(True)
+        scroll.setMinimumHeight(260)
+        box_lay.addWidget(scroll)
         lay.addWidget(box)
         form = QFormLayout()
         self.key = QLineEdit(key)
