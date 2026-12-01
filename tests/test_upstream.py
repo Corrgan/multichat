@@ -182,11 +182,68 @@ def test_conflicting_architecture_versions_are_unknown(monkeypatch, capsys):
 
 def test_nested_monitored_duplicate_is_unknown(monkeypatch, capsys):
     module = checker()
-    remote = REMOTE.replace("  - name: luajit", "  - name: luajit", 1)
-    remote += "\n  - name: helper\n    modules:\n      - name: 'ffmpeg' # unexpected duplicate\n"
+    ffmpeg = re.search(r"  - name: ffmpeg\b.*?(?=\n  - )", REMOTE, re.S).group()
+    nested = "\n".join(("    " + line) if line else line for line in ffmpeg.splitlines())
+    remote = REMOTE + "\n  - name: helper\n    modules:\n" + nested + "\n"
     http(monkeypatch, module, remote)
     assert module.main() == 2
-    assert "Nested" in capsys.readouterr().err
+    assert "Duplicate monitored module: ffmpeg" in capsys.readouterr().err
+
+
+def module_file(block: str) -> str:
+    """A top-level modules entry as a standalone module file (column 0, like Flathub's modules/*.yaml)."""
+    lines = block.splitlines()
+    return "\n".join([lines[0][4:]] + [line[4:] for line in lines[1:]]) + "\n"
+
+
+def test_included_module_files_with_nested_modules_are_followed(monkeypatch, capsys):
+    """Flathub's layout since 11/2026: the manifest includes modules/mpv.yaml, which nests the
+    libraries (some of them nested again) and includes modules/ffmpeg.yaml and LuaJIT itself."""
+    module = checker()
+    blocks = {name: re.search(rf"  - name: {name}\b.*?(?=\n  - |\Z)", REMOTE, re.S).group().rstrip()
+              for name in module.MODULES}
+    luajit = blocks["luajit"]
+    tag = re.search(r"        tag: (\S+)", luajit).group(1)
+    commit = re.search(r"        commit: (\S+)", luajit).group(1)
+
+    def indent(text, by):
+        return "\n".join((" " * by + line) if line else line for line in text.splitlines())
+
+    hwdata = indent(blocks["hwdata"], 4)
+    display = blocks["libdisplay-info"] + "\n    modules:\n" + hwdata
+    mpv = module_file(blocks["mpv"] + "\n    modules:\n      - ../shared-modules/luajit/luajit.json\n"
+                      + "\n".join(indent(blocks[n], 4) for n in ("libass", "libplacebo"))
+                      + "\n      - ffmpeg.yaml\n" + indent(display, 4))
+    deno = module_file("  - name: yt-dlp-ejs\n    sources:\n      - type: file\n        path: x.whl\n"
+                       "    modules:\n" + indent(blocks["deno"], 4))
+    remote = re.sub(r"(?ms)^modules:\n.*", "modules:\n  - modules/mpv.yaml\n  - modules/yt-dlp.yaml\n", REMOTE)
+    files = {"modules/mpv.yaml": mpv, "modules/ffmpeg.yaml": module_file(blocks["ffmpeg"]),
+             "modules/yt-dlp.yaml": deno}
+    calls = http(monkeypatch, module, remote, included={
+        "name": "luajit", "sources": [{"type": "git", "url": "https://github.com/openresty/luajit2.git",
+                                       "tag": tag, "commit": commit}],
+    })
+    served = module.urllib.request.urlopen
+
+    def urlopen(request, timeout):
+        for path, text in files.items():
+            if request.full_url == f"{module.RAW}/{PARENT}/{path}":
+                calls.append(request.full_url)
+                return io.BytesIO(text.encode())
+        return served(request, timeout)
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", urlopen)
+    assert module.main() == 0, capsys.readouterr().err
+    assert "match" in capsys.readouterr().out
+    assert sum(PARENT in c and "/modules/" in c for c in calls) == 3
+
+
+@pytest.mark.parametrize("include", ["../etc/passwd.yaml", "/abs/mpv.yaml", "modules/x.sh", "other/mpv.yaml"])
+def test_include_outside_the_module_files_is_unknown(include, monkeypatch, capsys):
+    module = checker()
+    http(monkeypatch, module, REMOTE + f"\n  - {include}\n")
+    assert module.main() == 2
+    assert "UNKNOWN" in capsys.readouterr().err
 
 
 def workflow_script(step):
