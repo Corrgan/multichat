@@ -373,5 +373,16 @@
   "Translation failed: {error}": "Échec de la traduction : {error}",
   "Translation needs a DeepL key: View → Translation …": "La traduction nécessite une clé DeepL : Affichage → Traduction …",
   "Translation …": "Traduction …",
-  "e.g. 0123abcd-…:fx": "p. ex. 0123abcd-…:fx"
+  "e.g. 0123abcd-…:fx": "p. ex. 0123abcd-…:fx",
+  "Offline translation models are missing: View → Translation …": "Modèles de traduction hors ligne manquants : Affichage → Traduction …",
+  "Language not recognised – offline translation needs it": "Langue non reconnue – la traduction hors ligne en a besoin",
+  "offline translation failed": "échec de la traduction hors ligne",
+  "Offline translation (without a DeepL key)": "Traduction hors ligne (sans clé DeepL)",
+  "Download models": "Télécharger les modèles",
+  "Offline translation uses OPUS-MT models (CC BY 4.0) from Argos Translate. It runs on this computer and is less accurate than DeepL.": "La traduction hors ligne utilise des modèles OPUS-MT (CC BY 4.0) d’Argos Translate. Elle s’exécute sur cet ordinateur et est moins précise que DeepL.",
+  "Offline translation is not available in this build.": "La traduction hors ligne n’est pas disponible dans cette version.",
+  "Models for the ticked languages: {count} not downloaded yet ({size} MB).": "Modèles pour les langues cochées : {count} pas encore téléchargés ({size} Mo).",
+  "Offline models for the ticked languages are ready.": "Les modèles hors ligne pour les langues cochées sont prêts.",
+  "Downloading … {done} of {total} MB": "Téléchargement … {done} sur {total} Mo",
+  "Download failed: {error}": "Échec du téléchargement : {error}"
 }

@@ -373,5 +373,16 @@
   "Translation failed: {error}": "翻译失败：{error}",
   "Translation needs a DeepL key: View → Translation …": "翻译需要 DeepL 密钥：视图 → 翻译 …",
   "Translation …": "翻译 …",
-  "e.g. 0123abcd-…:fx": "例如 0123abcd-…:fx"
+  "e.g. 0123abcd-…:fx": "例如 0123abcd-…:fx",
+  "Offline translation models are missing: View → Translation …": "缺少离线翻译模型：视图 → 翻译 …",
+  "Language not recognised – offline translation needs it": "无法识别语言——离线翻译需要识别语言",
+  "offline translation failed": "离线翻译失败",
+  "Offline translation (without a DeepL key)": "离线翻译（无需 DeepL 密钥）",
+  "Download models": "下载模型",
+  "Offline translation uses OPUS-MT models (CC BY 4.0) from Argos Translate. It runs on this computer and is less accurate than DeepL.": "离线翻译使用 Argos Translate 的 OPUS-MT 模型（CC BY 4.0），在本机运行，准确度低于 DeepL。",
+  "Offline translation is not available in this build.": "此版本不支持离线翻译。",
+  "Models for the ticked languages: {count} not downloaded yet ({size} MB).": "所选语言的模型：{count} 个尚未下载（{size} MB）。",
+  "Offline models for the ticked languages are ready.": "所选语言的离线模型已就绪。",
+  "Downloading … {done} of {total} MB": "正在下载 … {done} / {total} MB",
+  "Download failed: {error}": "下载失败：{error}"
 }
