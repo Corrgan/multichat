@@ -36,7 +36,9 @@ NAMES = {"ctranslate2", "cpu_features", "ruy", "cpuinfo", "spdlog", "pybind11"}
 PLACES = {"cpu_features": "third_party/cpu_features", "spdlog": "third_party/spdlog", "ruy": "third_party/ruy",
           "cpuinfo": "third_party/ruy/third_party/cpuinfo"}
 CMAKE_FLAGS = ["-DCMAKE_BUILD_TYPE=Release", "-DWITH_MKL=OFF", "-DWITH_RUY=ON", "-DOPENMP_RUNTIME=NONE",
-               "-DBUILD_CLI=OFF", "-DBUILD_SHARED_LIBS=ON"]
+               "-DBUILD_CLI=OFF", "-DBUILD_SHARED_LIBS=ON",
+               # CMake 4 rejects cpu_features' cmake_minimum_required(3.0); older CMake ignores this
+               "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"]
 RPATH_LINES = ('    for path in library_rpaths:\n        ldflags.append("-Wl,-rpath,%s" % path)\n'
                '    ldflags.append("-Wl,-rpath,/usr/local/lib64:/usr/local/lib")\n')
 PACKAGE_DATA = "package_data = {}\n"

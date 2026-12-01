@@ -2,3 +2,4 @@
 pyinstaller
 pytest
 hypothesis
+cmake>=3.24  # CTranslate2 source build (build-ctranslate2.py); Ubuntu 22.04 ships 3.22
