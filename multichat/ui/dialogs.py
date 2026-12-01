@@ -176,6 +176,7 @@ class TranslateDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
+        self.ok_button = bb.button(QDialogButtonBox.StandardButton.Ok)
         lay.addWidget(bb)
         for c in self.checks.values():
             c.toggled.connect(self._offline_status)
@@ -202,6 +203,7 @@ class TranslateDialog(QDialog):
         v.addWidget(credit)
         self._cancel = threading.Event()
         self._job: dict = {}
+        self.download_cancelled = False  # closed during a download (it stops with the dialog)
         self._poll = QTimer(self)
         self._poll.setInterval(200)
         self._poll.timeout.connect(self._offline_progress)
@@ -246,6 +248,7 @@ class TranslateDialog(QDialog):
             self._job["finished"] = True
 
         self.offline_button.setEnabled(False)
+        self.ok_button.setEnabled(False)  # OK would close the dialog and with it stop the download
         self.offline_bar.setVisible(True)
         self.offline_bar.setRange(0, 1000)
         threading.Thread(target=work, name="model-download", daemon=True).start()
@@ -260,13 +263,17 @@ class TranslateDialog(QDialog):
             return
         self._poll.stop()
         self._job = {}
+        self.ok_button.setEnabled(True)
         self.offline_bar.setVisible(False)
         self._offline_status()
         if job["error"] and not self._cancel.is_set():
             self.offline_label.setText(_("Download failed: {error}").format(error=job["error"]))
 
     def done(self, result: int) -> None:
+        if self._job and not self._job["finished"]:
+            self.download_cancelled = True  # the window says so in its status bar
         self._cancel.set()  # closing the dialog stops a running download
+        self._poll.stop()
         super().done(result)
 
     def values(self) -> tuple[list[str], str]:

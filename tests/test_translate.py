@@ -16,7 +16,6 @@ from multichat.chat import translate as tr
     ("Слава Україні!", "uk"),
     ("Що це за гра?", "uk"),  # Ukrainian without its own letters
     ("Привет, как дела? Это стрим", "uk"),  # any Cyrillic chat text falls under the "Ukrainian" option
-    ("مرحبا كيف حالك", "ar"),
     ("Καλησπέρα σε όλους", "el"),
 ])
 def test_detects_clear_scripts(text, lang):
@@ -147,3 +146,29 @@ def test_deepl_request_and_answer():
 def test_deepl_errors_raise_a_readable_error(status, data):
     with pytest.raises(tr.TranslateError):
         asyncio.run(tr.deepl(FakeSession(status, data), "k", ["主播你好"], "de"))
+
+
+# Fable review of the offline translation (01.12.2026)
+def test_arabic_script_waits_for_the_identifier(monkeypatch):
+    monkeypatch.setattr(tr, "_identifier", None)
+    monkeypatch.setattr(tr, "_load_started", True)  # loading, not ready yet
+    assert tr.detect("سلام چطوری خوبی؟ این بازی چیه") is None  # not sent as Arabic before it is known
+    monkeypatch.setattr(tr, "_load_failed", True)
+    assert tr.detect("مرحبا كيف حالك") == "ar"  # a build without the identifier still translates it
+
+
+@pytest.mark.parametrize("text, lang", [
+    ("مرحبا كيف حالك", "ar"),
+    ("سلام چطوری خوبی؟ این بازی چیه", "fa"),
+])
+def test_arabic_script_languages(identifier, text, lang):
+    assert tr.detect(text) == lang
+
+
+@pytest.mark.parametrize("text", [
+    "kako si brate, šta radiš danas",  # Croatian/Serbian: not offered, used to count as Slovenian
+    "dobar dan svima, kako ste",
+    "hoe gaan dit met julle almal vandag",  # Afrikaans, used to count as Dutch
+])
+def test_languages_we_do_not_offer_are_not_taken_for_a_neighbour(identifier, text):
+    assert tr.detect(text, "de") is None

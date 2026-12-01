@@ -20,8 +20,10 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import urllib.request
 import zipfile
+from collections import OrderedDict
 from pathlib import Path
 
 log = logging.getLogger("multichat")
@@ -82,6 +84,7 @@ CATALOG: dict[tuple[str, str], tuple[str, int, str, str]] = {
 }
 APP_TARGETS = {"de": "de", "es": "es", "fr": "fr", "ja": "ja", "zh_CN": "zh"}  # app language -> model target
 MAX_CHARS = 500  # longer messages are cut before translating (chat lines; keeps the CPU time bounded)
+MAX_MODELS = 4  # models kept loaded (each a few hundred MB of RAM); the least recently used goes first
 
 _UK_LETTERS = re.compile("[іїєґІЇЄҐ]")
 _RU_LETTERS = re.compile("[ыэъёЫЭЪЁ]")
@@ -108,8 +111,10 @@ def cyrillic_source(text: str) -> str:
         return "uk"
     if _RU_LETTERS.search(text):
         return "ru"
+    # Ukrainian text almost always has one of its own letters; without them the line is far
+    # more likely Russian, unless typical Ukrainian words say otherwise
     words = set(re.findall(r"\w+", text.lower()))
-    return "ru" if len(words & _RU_WORDS) > len(words & _UK_WORDS) else "uk"
+    return "uk" if len(words & _UK_WORDS) > len(words & _RU_WORDS) else "ru"
 
 
 def route(source: str, app_lang: str) -> list[tuple[str, str]]:
@@ -155,6 +160,27 @@ class DownloadError(Exception):
     pass
 
 
+_download_lock = threading.Lock()  # one download at a time (also across dialogs opened again)
+_MODEL_DIR = re.compile(r"[a-z]{2,3}_[a-z]{2,3}-[\d.]+")
+
+
+def _cleanup(base: Path) -> None:
+    """Remove what earlier runs left behind: unfinished downloads (the app was closed or killed
+    during one) and models of older catalog versions. Call with _download_lock held."""
+    current = {_model_path(p).name for p in CATALOG}
+    now = time.time()
+    for d in base.iterdir():
+        if not d.is_dir() or d.is_symlink():
+            continue
+        if d.name.startswith(".download-"):
+            # untouched for an hour: not a download of a second instance (MULTICHAT_ALLOW_MULTIPLE)
+            leftover = now - max([d.stat().st_mtime] + [f.stat().st_mtime for f in d.iterdir()]) > 3600
+        else:
+            leftover = bool(_MODEL_DIR.fullmatch(d.name)) and d.name not in current
+        if leftover:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 _KEEP = re.compile(r"(model/[\w.-]+|sentencepiece\.model|bpe\.model|metadata\.json)")
 
 
@@ -176,18 +202,30 @@ def _unpack(archive: Path, dest: Path) -> None:
 def download(pair, progress=None, opener=None, cancel: threading.Event | None = None) -> None:
     """Fetch, verify and install one model (blocking; call it from a worker thread).
     progress(done_bytes, total_bytes) is called from this thread."""
+    with _download_lock:
+        if installed(pair):
+            return  # another download got it meanwhile
+        base = models_dir()
+        base.mkdir(parents=True, exist_ok=True)
+        _cleanup(base)
+        _download(pair, base, progress, opener, cancel)
+
+
+def _download(pair, base: Path, progress, opener, cancel: threading.Event | None) -> None:
     ver, size, sha, _tok = CATALOG[pair]
     url = URL.format(src=pair[0], tgt=pair[1], ver=ver.replace(".", "_"))
-    base = models_dir()
-    base.mkdir(parents=True, exist_ok=True)
+
+    def check_cancel() -> None:
+        if cancel is not None and cancel.is_set():
+            raise DownloadError("cancelled")
+
     with tempfile.TemporaryDirectory(dir=base, prefix=".download-") as tmp:
         archive = Path(tmp) / "model.zip"
         digest, done = hashlib.sha256(), 0
         request = urllib.request.Request(url, headers={"User-Agent": "MultiChat"})
         with (opener or urllib.request.urlopen)(request, timeout=60) as r, open(archive, "wb") as out:
-            while chunk := r.read(1 << 20):
-                if cancel is not None and cancel.is_set():
-                    raise DownloadError("cancelled")
+            while chunk := r.read(1 << 16):  # small reads: a cancel takes effect quickly
+                check_cancel()
                 done += len(chunk)
                 if done > size:
                     raise DownloadError("larger than expected")
@@ -197,6 +235,7 @@ def download(pair, progress=None, opener=None, cancel: threading.Event | None = 
                     progress(done, size)
         if digest.hexdigest() != sha:
             raise DownloadError("checksum mismatch")
+        check_cancel()
         unpacked = Path(tmp) / "unpacked"
         _unpack(archive, unpacked)
         if not (unpacked / "model" / "model.bin").is_file():
@@ -253,12 +292,11 @@ class BPE:
 
 
 class _Model:
-    def __init__(self, pair) -> None:
+    def __init__(self, path: Path, tokenizer: str) -> None:
         import ctranslate2
-        path = _model_path(pair)
         self.translator = ctranslate2.Translator(str(path / "model"), device="cpu", inter_threads=1,
                                                  intra_threads=max(1, min(4, (os.cpu_count() or 2) // 2)))
-        if CATALOG[pair][3] == "bpe":
+        if tokenizer == "bpe":
             bpe = BPE(path / "bpe.model")
             self.encode, self.decode = bpe.encode, BPE.decode
         else:
@@ -274,16 +312,21 @@ class _Model:
 
 
 class Translator:
-    """Loaded models (lazily, kept for the session). Thread-safe; meant for a worker thread."""
+    """Loaded models (lazily; the MAX_MODELS most recently used stay loaded). Thread-safe;
+    meant for a worker thread."""
 
     def __init__(self) -> None:
-        self._models: dict[tuple[str, str], _Model] = {}
+        self._models: OrderedDict[tuple[str, str], _Model] = OrderedDict()
         self._lock = threading.Lock()
 
     def _model(self, pair) -> _Model:
         with self._lock:
-            if pair not in self._models:
-                self._models[pair] = _Model(pair)
+            if pair in self._models:
+                self._models.move_to_end(pair)
+            else:
+                self._models[pair] = _Model(_model_path(pair), CATALOG[pair][3])
+                while len(self._models) > MAX_MODELS:
+                    self._models.popitem(last=False)  # freed once no running translation uses it
             return self._models[pair]
 
     def translate(self, texts: list[str], source: str, app_lang: str) -> list[str]:
@@ -294,3 +337,74 @@ class Translator:
                 raise DownloadError(f"model {pair[0]}→{pair[1]} not installed")
             out = self._model(pair).translate(out)
         return out
+
+
+def probe() -> str:
+    """Build a tiny random model (a few KB) and translate with it through the real engine path
+    (CTranslate2 + SentencePiece + this module's _Model). For --selftest and the tests: catches a
+    bundle that imports the engine but cannot translate. Returns the (meaningless) output."""
+    import io
+
+    import numpy as np
+    import sentencepiece
+    from ctranslate2 import specs
+
+    with tempfile.TemporaryDirectory(prefix="multichat-probe-") as tmp:
+        path = Path(tmp)
+        buf = io.BytesIO()
+        sentencepiece.SentencePieceTrainer.train(
+            sentence_iterator=iter(["hallo welt wie geht es", "привет мир как дела", "hello world"] * 5),
+            model_writer=buf, vocab_size=30, model_type="char", minloglevel=2)
+        (path / "sentencepiece.model").write_bytes(buf.getvalue())
+        sp = sentencepiece.SentencePieceProcessor(model_proto=buf.getvalue())
+        _tiny_model(path / "model", [sp.id_to_piece(i) for i in range(sp.get_piece_size())], np, specs)
+        out = _Model(path, "spm").translate(["hallo welt"])
+    if len(out) != 1 or not isinstance(out[0], str):
+        raise RuntimeError(f"unexpected probe output {out!r}")
+    return out[0]
+
+
+def _tiny_model(path: Path, vocab: list[str], np, specs) -> None:
+    """A one-layer Transformer with random weights over vocab, saved in CTranslate2's format."""
+    d, ff, n = 8, 16, len(vocab)
+    spec = specs.TransformerSpec.from_config(num_layers=1, num_heads=1)
+    rng = np.random.default_rng(0)
+
+    def shape(name: str) -> tuple:
+        if name.endswith(("gamma", "beta")):
+            return (d,)
+        if "embeddings" in name or "projection" in name:
+            return (n, d)
+        if "ffn/linear_0" in name:
+            return (ff, d)
+        if "ffn/linear_1" in name:
+            return (d, ff)
+        if "self_attention/linear_0" in name:
+            return (3 * d, d)  # query, key and value in one
+        if "/attention/linear_1" in name:
+            return (2 * d, d)  # key and value of the encoder output
+        return (d, d)
+
+    for name, value in spec.variables().items():
+        if value is not None:
+            continue
+        obj, parts = spec, name.split("/")
+        for part in parts[:-1]:
+            if hasattr(obj, part):
+                obj = getattr(obj, part)
+            else:  # "layer_0" -> layer[0]
+                attr, index = part.rsplit("_", 1)
+                obj = getattr(obj, attr)[int(index)]
+        if name.endswith("gamma"):
+            array = np.ones(shape(name), np.float32)
+        elif name.endswith("beta"):
+            array = np.zeros(shape(name), np.float32)
+        else:
+            array = (rng.standard_normal(shape(name)) * 0.1).astype(np.float32)
+        setattr(obj, parts[-1], array)
+    spec.register_source_vocabulary(vocab)
+    spec.register_target_vocabulary(vocab)
+    spec.validate()
+    spec.optimize(quantization=None)
+    path.mkdir(parents=True)
+    spec.save(str(path))

@@ -384,5 +384,6 @@
   "Models for the ticked languages: {count} not downloaded yet ({size} MB).": "チェックした言語のモデル: {count} 個が未ダウンロード（{size} MB）。",
   "Offline models for the ticked languages are ready.": "チェックした言語のオフラインモデルは準備完了です。",
   "Downloading … {done} of {total} MB": "ダウンロード中 … {total} MB 中 {done} MB",
-  "Download failed: {error}": "ダウンロードに失敗しました: {error}"
+  "Download failed: {error}": "ダウンロードに失敗しました: {error}",
+  "Model download cancelled": "モデルのダウンロードを中止しました"
 }

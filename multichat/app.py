@@ -79,7 +79,12 @@ def selftest() -> None:
     # offline translation engine (CTranslate2 built without MKL, sentencepiece)
     if offline.engine_available():
         import ctranslate2
-        print(f"OK      offline translation engine (CTranslate2 {ctranslate2.__version__})")
+        try:  # a tiny generated model through the real path: an engine that imports but cannot translate
+            offline.probe()
+            print(f"OK      offline translation engine (CTranslate2 {ctranslate2.__version__}, test translation)")
+        except Exception as e:  # noqa: BLE001 – reported like a missing part
+            ok = False
+            print(f"BROKEN  offline translation engine: {e}")
     else:
         ok = False
         print("MISSING offline translation engine (ctranslate2/sentencepiece)")

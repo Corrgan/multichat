@@ -653,7 +653,11 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
     def edit_translation(self) -> None:
         t = self.translations
         dlg = TranslateDialog(self, t.languages(), t.key)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        t.hinted = False  # models or key may still be missing: say so again at the next message
+        if dlg.download_cancelled:
+            self.statusBar().showMessage(_("Model download cancelled"), 10000)
+        if accepted:
             languages, key = dlg.values()
             self.config["translate_languages"] = languages
             self.save_config()
@@ -707,6 +711,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         if hasattr(self, "_save_timer"):
             self._save_timer.stop()
         self.emote_complete.shutdown()
+        self.translations.shutdown()
         self.save_config()
         self.mod.notes.save()
         for t in self.readers.values():
