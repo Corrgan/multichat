@@ -74,6 +74,15 @@ def selftest() -> None:
     else:
         ok = False
         print("MISSING language identifier (py3langid model)")
+    from .chat import offline
+
+    # offline translation engine (CTranslate2 built without MKL, sentencepiece)
+    if offline.engine_available():
+        import ctranslate2
+        print(f"OK      offline translation engine (CTranslate2 {ctranslate2.__version__})")
+    else:
+        ok = False
+        print("MISSING offline translation engine (ctranslate2/sentencepiece)")
     try:
         import ssl
     except ImportError as e:

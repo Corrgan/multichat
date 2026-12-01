@@ -272,6 +272,43 @@ modules:
         url: https://files.pythonhosted.org/packages/23/ad/28ecd7cb894d172f3c9c80a075eeeb2017ac62e3632cee05a5f9493547eb/lxml-6.1.3.tar.gz
         sha256: 45222d94ddd511536f3b2f7d9deae3b2339b4ce0f075f1ca25703b07cad9dd21
 
+  # Offline translation engine: CTranslate2 without Intel MKL (Ruy backend), see build-ctranslate2.py.
+  - name: ctranslate2
+    buildsystem: simple
+    build-commands:
+      - python3 build-ctranslate2.py --offline --source-cache . --work native-build --output native-wheels --install-prefix=${FLATPAK_DEST}
+    sources:
+      - type: file
+        path: ../build-ctranslate2.py
+      - type: file
+        path: ../build-secure-lxml.py
+      - type: file
+        path: ../ctranslate2-sources.json
+      - type: file
+        url: https://codeload.github.com/OpenNMT/CTranslate2/tar.gz/v4.9.1
+        sha256: 91e4b3b6625fb5319e43f909680f697f1e59c5623e07f70d4e86bff0e41aef78
+        dest-filename: CTranslate2-4.9.1.tar.gz
+      - type: file
+        url: https://codeload.github.com/google/cpu_features/tar.gz/8a494eb1e158ec2050e5f699a504fbc9b896a43b
+        sha256: 9b2019dae7608630ab985129a5c3263fc788e4f82e26965a8d8c33b8c035802e
+        dest-filename: cpu_features-8a494eb.tar.gz
+      - type: file
+        url: https://codeload.github.com/google/ruy/tar.gz/363f252289fb7a1fba1703d99196524698cb884d
+        sha256: 3c2181c9134896784d5d0494e2638c43127de4da2ddf81b3a64c06311fb17432
+        dest-filename: ruy-363f252.tar.gz
+      - type: file
+        url: https://codeload.github.com/pytorch/cpuinfo/tar.gz/082deffc80ce517f81dc2f3aebe6ba671fcd09c9
+        sha256: 4379348ec3127b37e854a0a66f85ea1d3c606e5f3a6dce235dc9c69ce663c026
+        dest-filename: cpuinfo-082deff.tar.gz
+      - type: file
+        url: https://codeload.github.com/gabime/spdlog/tar.gz/76fb40d95455f249bd70824ecfcae7a8f0930fa3
+        sha256: 4530d53b86d45228a5b8982a8f4fe7d95d3ba8e1944858d3f663732c7e949cb7
+        dest-filename: spdlog-76fb40d.tar.gz
+      - type: file
+        url: https://files.pythonhosted.org/packages/d2/c1/72b9622fcb32ff98b054f724e213c7f70d6898baa714f4516288456ceaba/pybind11-2.13.6.tar.gz
+        sha256: ba6af10348c12b24e92fa086b39cfba0eff619b61ac77c406167d813b096d39a
+        dest-filename: pybind11-2.13.6.tar.gz
+
   - python-deps.json
 
   # ---- MultiChat ------------------------------------------------------------ #

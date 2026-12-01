@@ -21,6 +21,7 @@ dependencies = [
     "streamlink>=7.0",
     "keyring>=25",
     "py3langid>=0.3",  # offline language identification for chat translation (chat/translate.py)
+    "sentencepiece>=0.2",  # tokenizer of the offline translation models (chat/offline.py); CTranslate2 is built from source
 ]
 
 [project.optional-dependencies]

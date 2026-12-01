@@ -61,6 +61,9 @@ pip install -q --require-hashes -r packaging/requirements-lock.txt
 # The published lxml wheel contains older static libxml2; replace it with our
 # verified source build, keeping its source/version/license evidence in the wheel.
 python3 packaging/build-secure-lxml.py --work "$BUILD/secure-lxml" --output "$BUILD/secure-lxml/wheels" --install --reuse-verified-wheel
+# Offline translation engine: the PyPI ctranslate2 wheels contain Intel MKL (proprietary), so build it
+# from pinned sources with the Ruy backend (packaging/build-ctranslate2.py, needs cmake + g++).
+python3 packaging/build-ctranslate2.py --work "$BUILD/ctranslate2" --output "$BUILD/ctranslate2/wheels" --install
 
 echo "==> PyInstaller"
 # python-mpv is NOT analysed (otherwise PyInstaller would bundle the build machine's
@@ -68,7 +71,7 @@ echo "==> PyInstaller"
 MPV_PY="$(python3 -c 'import mpv; print(mpv.__file__)')"
 pyinstaller --noconfirm --clean --windowed --name multichat \
   --distpath "$BUILD/dist" --workpath "$BUILD/work" --specpath "$BUILD" \
-  --collect-all pytchat --collect-all curl_cffi --collect-submodules yt_dlp --collect-all yt_dlp_ejs --collect-all streamlink --collect-all keyring --collect-data py3langid \
+  --collect-all pytchat --collect-all curl_cffi --collect-submodules yt_dlp --collect-all yt_dlp_ejs --collect-all streamlink --collect-all keyring --collect-data py3langid --collect-submodules ctranslate2 --collect-binaries ctranslate2 --hidden-import sentencepiece \
   --hidden-import PyQt6.QtNetwork --hidden-import PyQt6.QtOpenGLWidgets \
   --exclude-module mpv --add-data "$MPV_PY:." \
   --paths "$PWD" --add-data "$PWD/multichat/resources:multichat/resources" \

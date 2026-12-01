@@ -60,6 +60,12 @@ The AppImage contains the license texts of all bundled Python packages under
 | lxml | BSD-3-Clause | https://lxml.de/ |
 | py3langid (language identification, with its model) | BSD-3-Clause | https://github.com/adbar/py3langid |
 | NumPy (with bundled OpenBLAS) | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0; OpenBLAS BSD-3-Clause | https://numpy.org |
+| CTranslate2 4.9.1 (built from source without Intel MKL; Ruy backend, statically linked) | MIT | https://github.com/OpenNMT/CTranslate2 |
+| ruy (in CTranslate2) | Apache-2.0 | https://github.com/google/ruy |
+| cpuinfo (in ruy) | BSD-2-Clause | https://github.com/pytorch/cpuinfo |
+| cpu_features (in CTranslate2) | Apache-2.0 | https://github.com/google/cpu_features |
+| spdlog with bundled fmt (in CTranslate2) | MIT | https://github.com/gabime/spdlog |
+| SentencePiece (its wheel bundles libgomp, GPL-3.0-or-later WITH GCC-exception-3.1) | Apache-2.0 | https://github.com/google/sentencepiece |
 | pycountry | LGPL-2.1-only | https://github.com/pycountry/pycountry |
 | pycryptodome | BSD-2-Clause AND Unlicense AND MIT | https://www.pycryptodome.org |
 | PySocks | BSD-3-Clause | https://github.com/Anorov/PySocks |
@@ -140,3 +146,7 @@ to identify the supported services.
   repository or the AppImage and remain trademarks of their owners.
 - **Login:** login and moderation use the user's own developer apps on the platforms.
   MultiChat does not ship any credentials.
+
+## Offline translation models (downloaded on request, not included)
+
+The offline chat translation downloads OPUS-MT models by the Helsinki-NLP / University of Helsinki language technology group, packaged by Argos Translate, only when a language is ticked. They are licensed under **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/); the translation dialog names the source.
