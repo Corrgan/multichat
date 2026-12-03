@@ -24,6 +24,9 @@ MPV_BUNDLE=1 packaging/build-appimage.sh        # bundle libmpv + FFmpeg (~270 M
 bash packaging/build-flatpak-builder.sh         # builds the pinned flatpak-builder host tool (build.yml then runs
                                                 # flatpak-builder on packaging/flatpak/io.github.Corrgan.MultiChat.yml)
 ./MultiChat-x86_64.AppImage --selftest          # also --selftest-net, --selftest-video FILE, --component-probe
+# Windows ZIP (MultiChat-windows-x86_64.zip; no offline translation engine yet – PyPI CTranslate2 has MKL):
+packaging/build-windows-mpv.sh OUT              # MSYS2 UCRT64 shell: FFmpeg n9.0.2 + backports, mpv → libmpv-2.dll + DLLs
+MPV_DIR=OUT packaging/build-windows.sh          # Git Bash with Python 3.12, CMake, VS Build Tools (lxml from source)
 ```
 
 Env switches (also honored by the app, not only tests): `MULTICHAT_SECRETS=file|keyring`,

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Builds the AppImage and the Flatpak on GitHub.
+# Builds the AppImage, the Flatpak and the Windows ZIP on GitHub.
 #
 # - Manual (Actions → Build → "Run workflow"): both as downloadable artifacts.
 # - Pushing a tag (e.g. `git tag v0.20 && git push origin v0.20`): additionally a GitHub release
@@ -309,6 +309,114 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  windows-mpv:
+    # libmpv for the Windows ZIP: FFmpeg and mpv from the Flatpak's pinned sources (FFmpeg with the
+    # reviewed backports), the other libraries from the signed MSYS2 repository
+    name: libmpv for Windows
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # Windows runners convert line endings on checkout; the build scripts and FFmpeg patches need LF
+      - name: Keep LF line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c  # v2.34.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git make diffutils
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-libass mingw-w64-ucrt-x86_64-libplacebo mingw-w64-ucrt-x86_64-luajit
+            mingw-w64-ucrt-x86_64-ntldd
+
+      - name: Build FFmpeg + libmpv
+        run: packaging/build-windows-mpv.sh libmpv-windows
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: libmpv-windows-x86_64
+          path: libmpv-windows
+          if-no-files-found: error
+          retention-days: 3
+
+  windows:
+    name: Windows ZIP
+    needs: windows-mpv
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Windows runners convert line endings on checkout; the build scripts and FFmpeg patches need LF
+      - name: Keep LF line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Check tag against __version__
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          V=$(python -c 'import re; print(re.search(r"__version__ = \"(.+?)\"", open("multichat/__init__.py").read()).group(1))')
+          if [ "v$V" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match __version__ $V in multichat/__init__.py"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: libmpv-windows-x86_64
+          path: libmpv-windows
+
+      - name: Build the ZIP
+        run: MPV_DIR=libmpv-windows packaging/build-windows.sh
+
+      # The exe is a GUI program (no console); its exit code is the result, output goes to a file
+      - name: Self-tests of the unpacked ZIP
+        run: |
+          rm -rf unpacked && mkdir unpacked
+          python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' MultiChat-windows-x86_64.zip unpacked
+          EXE=unpacked/MultiChat/multichat.exe
+          status=0
+          for args in "--selftest" "--selftest-net" "--selftest-video tests/data/testclip.webm"; do
+            echo "== multichat $args"
+            # shellcheck disable=SC2086
+            "$EXE" $args > selftest.log 2>&1 || status=$?
+            cat selftest.log
+          done
+          exit $status
+
+      - name: Checksum
+        run: sha256sum MultiChat-windows-x86_64.zip | tee MultiChat-windows-x86_64.zip.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: MultiChat-windows-x86_64
+          path: |
+            MultiChat-windows-x86_64.zip
+            MultiChat-windows-x86_64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   inventory-policy:
     name: Artifact coverage and license policy
     needs: [appimage, flatpak]
@@ -345,7 +453,7 @@ jobs:
 
   release:
     name: Release
-    needs: [appimage, appimage-distros, flatpak, inventory-policy]
+    needs: [appimage, appimage-distros, flatpak, inventory-policy, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -366,6 +474,7 @@ jobs:
             MultiChat-Flatpak-inventory.cdx.json
             MultiChat-AppImage-inventory.tar.gz
             MultiChat-Flatpak-inventory.tar.gz
+            MultiChat-windows-x86_64.zip
 
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
@@ -378,5 +487,7 @@ jobs:
             MultiChat-Flatpak-inventory.cdx.json
             MultiChat-AppImage-inventory.tar.gz
             MultiChat-Flatpak-inventory.tar.gz
+            MultiChat-windows-x86_64.zip
+            MultiChat-windows-x86_64.zip.sha256
           fail_on_unmatched_files: true
           generate_release_notes: true

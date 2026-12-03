@@ -85,6 +85,10 @@ def selftest() -> None:
         except Exception as e:  # noqa: BLE001 – reported like a missing part
             ok = False
             print(f"BROKEN  offline translation engine: {e}")
+    elif sys.platform == "win32":
+        # not bundled on Windows yet: the PyPI CTranslate2 wheels contain Intel MKL (not GPL-compatible),
+        # and the MKL-free source build (packaging/build-ctranslate2.py) is Linux-only so far
+        print("SKIPPED offline translation engine (not part of the Windows build yet)")
     else:
         ok = False
         print("MISSING offline translation engine (ctranslate2/sentencepiece)")
