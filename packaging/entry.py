@@ -25,7 +25,18 @@ def _openssl() -> None:
         os.environ["MULTICHAT_OPENSSL"] = f"none: {e}"
 
 
-_openssl()
+def _utf8_output() -> None:
+    """Windows: redirected output (self-tests, --component-probe) defaults to the ANSI code page,
+    which cannot encode characters like "→" – write UTF-8 instead of failing."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+if sys.platform.startswith("linux"):
+    _openssl()  # Python on Windows ships its own OpenSSL DLLs
+elif sys.platform == "win32":
+    _utf8_output()
 
 from multichat.core.tls import ensure_ca_certificates  # noqa: E402
 

@@ -121,7 +121,9 @@ def selected_distributions(packages, inputs: dict | None = None):
                 for item in inputs.get(str(path), []):
                     if path.is_file():
                         record = {**item, "source": str(entry), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-                        if item["kind"] == "BOOTLOADER" and shutil.which("readelf"):
+                        # Build IDs exist only in ELF bootloaders (Linux); the Windows bootloader is a PE file
+                        if (item["kind"] == "BOOTLOADER" and shutil.which("readelf")
+                                and path.read_bytes()[:4] == b"\x7fELF"):
                             result = subprocess.run(["readelf", "-n", str(path)], capture_output=True, text=True, check=True)
                             match = re.search(r"Build ID:\s*([0-9a-fA-F]+)", result.stdout)
                             if match:
@@ -255,16 +257,18 @@ if __name__ == "__main__":
     parser.add_argument("--metadata-root", type=Path, action="append", help="discover metadata only under these shipped site paths")
     parser.add_argument("--relocated-licenses", type=Path, help="explicit version/path/hash bindings for downstream license layouts")
     parser.add_argument("--artifact-root", type=Path, help="root containing the mapped downstream license files")
-    parser.add_argument("--pyinstaller-bootloader", action="store_true", help="include the actually used Linux PyInstaller bootloader's license")
+    parser.add_argument("--pyinstaller-bootloader", action="store_true", help="include the actually used PyInstaller bootloader's license")
     options = parser.parse_args()
     packages = list(distributions(path=[str(path) for path in options.metadata_root])) if options.metadata_root else None
     inputs = toc_inputs(options.toc) if options.toc else None
     if options.pyinstaller_bootloader:
         import PyInstaller
 
-        bootloader = Path(PyInstaller.__file__).parent / "bootloader" / PyInstaller.PLATFORM / "run"
+        # the windowed bootloader on Windows (build-windows.sh builds with --windowed), the console one on Linux
+        name = "runw.exe" if sys.platform == "win32" else "run"
+        bootloader = Path(PyInstaller.__file__).parent / "bootloader" / PyInstaller.PLATFORM / name
         if inputs is None or not bootloader.is_file():
-            raise SystemExit("An actual Linux PyInstaller analysis/bootloader is required")
+            raise SystemExit("An actual PyInstaller analysis/bootloader is required")
         inputs.setdefault(str(bootloader.resolve()), []).append({"target": "multichat:bootloader", "kind": "BOOTLOADER"})
     relocated = json.loads(options.relocated_licenses.read_text(encoding="utf-8")) if options.relocated_licenses else None
     print(f"    {len(collect_licenses(options.output, packages, inputs, relocated, options.artifact_root))} license/notice/SBOM files copied")
