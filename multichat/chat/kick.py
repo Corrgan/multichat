@@ -279,19 +279,14 @@ async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> Non
             rejected += 1
             status("kick", "key rejected – trying the next one …")
             await asyncio.sleep(_rejected_delay(rejected, backoff))
-        except websockets.exceptions.ConnectionClosedError as e:
-            if e.rcvd and e.rcvd.code == 4001:  # server closes right away with 4001
-                _kick_pusher_bad.add(key)
+        except Exception as e:  # noqa: BLE001
+            if isinstance(e, websockets.exceptions.ConnectionClosedError) and e.rcvd and e.rcvd.code == 4001:
+                _kick_pusher_bad.add(key)  # the server closes right away with 4001
                 log.warning("Kick: key %s rejected (4001)", key)
                 rejected += 1
                 status("kick", "key rejected – trying the next one …")
                 await asyncio.sleep(_rejected_delay(rejected, backoff))
                 continue
-            log.warning("Kick chat %s: %s", slug, e, exc_info=not isinstance(e, ValueError))
-            delay = backoff.next()
-            status("kick", "error: {error} – retrying in {seconds} s", error=e, seconds=delay)
-            await asyncio.sleep(delay)
-        except Exception as e:  # noqa: BLE001
             log.warning("Kick chat %s: %s", slug, e, exc_info=not isinstance(e, ValueError))
             delay = backoff.next()
             status("kick", "error: {error} – retrying in {seconds} s", error=e, seconds=delay)
