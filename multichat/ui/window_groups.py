@@ -146,6 +146,10 @@ class GroupsMixin:
         panel.rows_changed.connect(lambda _p: self._rows_changed())
         if video is not None and hasattr(self, "video_action"):
             video.setVisible(self.video_action.isChecked())
+        return self._append_panel(panel)
+
+    def _append_panel(self, panel: GroupPanel) -> GroupPanel:
+        """Last group: in the splitter (re-adding only moves it to the end), as a tab, titles updated."""
         self.panels.append(panel)
         self.side.addWidget(panel)
         panel.setVisible(self.side_by_side)
@@ -167,13 +171,7 @@ class GroupsMixin:
         panel.view.own = first.own
         if panel.video is not None:
             panel.video.setVisible(self.video_action.isChecked())
-        self.panels.append(panel)
-        self.side.addWidget(panel)  # already in the splitter: only moves to the end (same parent)
-        panel.setVisible(self.side_by_side)
-        self._add_tab(panel)
-        self._rows_changed()
-        self._update_titles()
-        return panel
+        return self._append_panel(panel)  # already in the splitter: only moves to the end (same parent)
 
     def _split_moved(self, panel: GroupPanel) -> None:
         """Chat/video width: the same for all groups (side by side each keeps its own until

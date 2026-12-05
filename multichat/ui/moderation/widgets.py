@@ -32,6 +32,17 @@ def _button(icon_name: str, tip: str) -> QToolButton:
     return b
 
 
+def _sync_mod_buttons(owner, m: ChatMessage) -> None:
+    """Moderation buttons of the action bar and the user card: hidden where we know we are no mod,
+    usable where we can moderate this user; delete only with a deletable message."""
+    known_no = owner.mod.known_not_mod(m)
+    can = owner.mod.can_moderate(m)
+    for b in owner.mod_buttons:
+        b.setVisible(not known_no)
+        b.setEnabled(can and bool(m.user_id))
+    owner.delete.setEnabled(can and owner.mod.last_deletable(m) is not None)
+
+
 class ActionBar(QWidget):
     """Row above a group's chat: works on the selected user. `shows(msg)` tells whether the
     selection belongs to this bar's group (the other groups' bars stay empty)."""
@@ -85,12 +96,7 @@ class ActionBar(QWidget):
         self.label.setToolTip(self.mod.mod_hint(m))
         for b in (self.card, self.mention, self.clear):
             b.setEnabled(True)
-        known_no = self.mod.known_not_mod(m)
-        can = self.mod.can_moderate(m)
-        for b in self.mod_buttons:
-            b.setVisible(not known_no)
-            b.setEnabled(can and bool(m.user_id))
-        self.delete.setEnabled(can and self.mod.last_deletable(m) is not None)
+        _sync_mod_buttons(self, m)
 
 
 class UserCard(QDockWidget):
@@ -282,12 +288,7 @@ class UserCard(QDockWidget):
         m = self.msg
         if not m:
             return
-        known_no = self.mod.known_not_mod(m)
-        can = self.mod.can_moderate(m)
-        for b in self.mod_buttons:
-            b.setVisible(not known_no)
-            b.setEnabled(can and bool(m.user_id))
-        self.delete.setEnabled(can and self.mod.last_deletable(m) is not None)
+        _sync_mod_buttons(self, m)
         self.profile.setEnabled(profile_url(m) is not None)
         hint = self.mod.mod_hint(m)
         self.hint.setText(hint)
