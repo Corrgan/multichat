@@ -8,13 +8,15 @@ libstdc++, freetype, ncurses, X11 or OpenSSL must come from the host instead:
   versions – an older bundled libstdc++/freetype makes loading libmpv fail;
 - the host's OpenSSL knows where the host keeps its CA certificates.
 This follows the AppImage "excludelist" idea. The Qt GTK3 theme plugin is removed as
-well, so the GTK stack doesn't have to be bundled.
+well, so the GTK stack doesn't have to be bundled, and so are Qt plugins, Qt translations and
+package data the app never loads.
 
     python3 packaging/prune-bundle.py <dist>/multichat/_internal
 """
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +37,20 @@ KEEP = [
 FALLBACK = ["libssl.so.3", "libcrypto.so.3"]
 FALLBACK_DIR = "fallback-libs"
 PLUGINS = ["PyQt6/Qt6/plugins/platformthemes/libqgtk3.so"]
+# Qt plugins a desktop app never loads (embedded/framebuffer/VNC platforms and their input drivers) and image
+# formats no chat service sends; emotes are PNG/GIF/WebP/JPEG, icons SVG/ICO. Kept platforms: xcb, wayland,
+# offscreen and minimal (tests, --selftest).
+UNUSED_QT = [
+    *(f"PyQt6/Qt6/plugins/platforms/libq{p}.so" for p in ("linuxfb", "vnc", "vkkhrdisplay", "eglfs", "minimalegl")),
+    "PyQt6/Qt6/plugins/egldeviceintegrations", "PyQt6/Qt6/plugins/generic",
+    *(f"PyQt6/Qt6/plugins/imageformats/libq{f}.so" for f in ("tiff", "icns", "tga", "wbmp")),
+]
+# pycountry's gettext catalogs (19.5 MB); Streamlink only reads its databases/
+UNUSED_DATA = ["pycountry/locales"]
+
+
+def size(root: Path) -> int:
+    return sum(f.stat().st_size for f in root.rglob("*") if f.is_file() and not f.is_symlink())
 
 
 def main(root: Path) -> None:
@@ -55,6 +71,17 @@ def main(root: Path) -> None:
     for rel in PLUGINS:
         (root / rel).unlink(missing_ok=True)
     print(f"removed {len(removed)} host libraries: {' '.join(removed)}")
+
+    before = size(root)
+    for rel in UNUSED_QT + UNUSED_DATA:
+        path = root / rel
+        shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+    # Qt's own dialog texts: only qtbase for the languages MultiChat has (core/i18n.py loads nothing else)
+    langs = {f.stem for f in (root / "multichat/resources/locales").glob("*.json")}
+    for qm in (root / "PyQt6/Qt6/translations").glob("*.qm"):
+        if not any(qm.name == f"qtbase_{lang}.qm" for lang in langs):
+            qm.unlink()
+    print(f"removed unused Qt plugins, Qt translations and data: {(before - size(root)) / 1e6:.1f} MB")
 
     # every remaining ELF file must find its libraries in the bundle or on a normal host
     bundled = {f.name for f in root.rglob("*.so*")}
