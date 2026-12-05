@@ -18,6 +18,10 @@ def test_messages_are_clamped_and_cleaned():
     assert ok.user == "Zoë 日本" and ok.parts == [("text", "héllo ", ""), ("emote", "https://e/w.png", ":wave:")]
     event = ChatMessage("twitch", "c", "u", "", event="raid", event_value=5, event_text="x" * 1000)
     assert event.parts == [] and len(event.event_text) == 300
+    # an emote src from the platform data must be a web image – a local file would be read by the chat view
+    local = ChatMessage("youtube", "c", "u", "t", parts=[("emote", "file:///etc/passwd", ":x:"), ("emote", "/tmp/a.png", ""),
+                                                          ("emote", "HTTPS://e/ok.png", "ok")])
+    assert local.parts == [("text", ":x:", ""), ("emote", "HTTPS://e/ok.png", "ok")]
 
 
 def test_ttl_cache_loads_once_for_parallel_askers():

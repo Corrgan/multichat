@@ -102,7 +102,11 @@ def _clean_parts(parts) -> list:
         elif kind == "emote" and isinstance(value, str) and len(value) <= 2048:
             alt = _clean_text(alt)[:100]
             room -= len(alt)
-            out.append(("emote", value, alt))
+            # only web images: any other src (file://, a bare path) would make the chat view read a local file
+            if value.lower().startswith(("https://", "http://")):
+                out.append(("emote", value, alt))
+            elif alt:
+                out.append(("text", alt, ""))
         if room <= 0:
             break
     return out
