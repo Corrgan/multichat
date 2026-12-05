@@ -24,6 +24,8 @@ from PyQt6.QtWidgets import (
     QSizePolicy, QWidget,
 )
 
+from ..core.constants import BROWSER_UA
+
 log = logging.getLogger("multichat.video")
 
 # mpv/ffmpeg messages that look like errors but are expected: probing hardware decoders the
@@ -35,7 +37,7 @@ _HARMLESS = (
     "no frame!", "Missing reference picture", "has unknown duration",
 )
 
-DEFAULT_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+DEFAULT_UA = BROWSER_UA
 
 mpv = None
 

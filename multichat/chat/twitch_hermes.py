@@ -205,27 +205,25 @@ class HermesClient:
                 self.unnamed.add(room_id)
                 log.info("Twitch Hermes: no channel name for %s (%s)", room_id, e)
 
-    async def _lookup_name(self, room_id: str) -> str:
-        body = {"query": GQL_CHANNEL_NAME, "variables": {"id": room_id}}
+    async def _gql_user(self, query: str, variables: dict) -> dict:
+        """The "user" object of one GQL query to the Twitch website's API ({} if there is none)."""
+        body = {"query": query, "variables": variables}
         async with self.session().post(GQL_URL, json=body, headers={"Client-Id": WEB_CLIENT_ID},
                                        timeout=aiohttp.ClientTimeout(total=10)) as r:
             if r.status != 200:
                 raise ValueError(f"HTTP {r.status}")
             data = await r.json(content_type=None)
-        user = (((data or {}).get("data") or {}).get("user") or {})
+        return ((data or {}).get("data") or {}).get("user") or {}
+
+    async def _lookup_name(self, room_id: str) -> str:
+        user = await self._gql_user(GQL_CHANNEL_NAME, {"id": room_id})
         name = user.get("displayName") or user.get("login")
         if not isinstance(name, str) or not name.strip():
             raise ValueError("unknown channel")
         return name
 
     async def _lookup(self, login: str) -> str:
-        body = {"query": GQL_CHANNEL_ID, "variables": {"login": login}}
-        async with self.session().post(GQL_URL, json=body, headers={"Client-Id": WEB_CLIENT_ID},
-                                       timeout=aiohttp.ClientTimeout(total=10)) as r:
-            if r.status != 200:
-                raise ValueError(f"HTTP {r.status}")
-            data = await r.json(content_type=None)
-        cid = str((((data or {}).get("data") or {}).get("user") or {}).get("id") or "")
+        cid = str((await self._gql_user(GQL_CHANNEL_ID, {"login": login})).get("id") or "")
         if not cid.isascii() or not cid.isdigit():
             raise ValueError("unknown channel")
         return cid
