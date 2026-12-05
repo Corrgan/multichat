@@ -176,17 +176,6 @@ def _ytdlp(url: str, max_h: int) -> Stream:
     return Stream(info["url"], title, None, info.get("http_headers") or {})
 
 
-def _http_get(url: str, **kw):
-    try:
-        from curl_cffi import requests as cf  # type: ignore
-
-        return cf.get(url, impersonate="chrome", timeout=15, **kw)
-    except ImportError:
-        import requests
-
-        return requests.get(url, timeout=15, **kw)
-
-
 def ytdl_format(max_h: int) -> str:
     """Format selection for mpv's ytdl_hook: separate tracks allowed (YouTube live often only offers DASH)."""
     if max_h:
@@ -243,14 +232,9 @@ def _kick(slug: str, max_h: int) -> Stream:
         log.debug("Kick %s: offline (livestream=%s, playback_url=%s)", slug, bool(live), bool(url))
         raise Offline("offline")
     _https_only(str(url), "Kick playlist")  # fetched below
-    try:
-        from curl_cffi import requests as cf  # type: ignore
+    from curl_cffi import requests as cf  # type: ignore
 
-        r = cf.get(url, impersonate="chrome", timeout=15)
-    except ImportError:
-        import requests
-
-        r = requests.get(url, timeout=15)
+    r = cf.get(url, impersonate="chrome", timeout=15)
     if r.status_code != 200:
         log.warning("Kick playlist HTTP %s: %s", r.status_code, r.text[:200])
         raise RuntimeError(f"Kick playlist HTTP {r.status_code}")

@@ -73,14 +73,9 @@ LIVE_CACHE = TTLCache(30)
 
 
 def _get(url: str):
-    try:
-        from curl_cffi import requests as cf  # type: ignore
+    from curl_cffi import requests as cf  # type: ignore
 
-        return cf.get(url, impersonate="chrome", timeout=20, headers=YT_HEADERS, cookies=YT_COOKIES)
-    except ImportError:
-        import requests
-
-        return requests.get(url, timeout=20, headers=YT_HEADERS, cookies=YT_COOKIES)
+    return cf.get(url, impersonate="chrome", timeout=20, headers=YT_HEADERS, cookies=YT_COOKIES)
 
 
 _YT_VIEWERS_RE = re.compile(r'"originalViewCount"\s*:\s*"(\d{1,9})"')

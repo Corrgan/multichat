@@ -61,16 +61,9 @@ def _fetch_kick_pusher_creds() -> tuple[str, str]:
         "capabilities": {"accepted_providers": [{"provider": "pusher"}]},
     }
     try:
-        try:
-            from curl_cffi import requests as cf  # type: ignore
+        from curl_cffi import requests as cf  # type: ignore
 
-            r = cf.post(KICK_REALTIME_URL, json=body, impersonate="chrome", timeout=15,
-                        headers={"Accept": "application/json"})
-        except ImportError:
-            import requests
-
-            r = requests.post(KICK_REALTIME_URL, json=body, timeout=15,
-                              headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+        r = cf.post(KICK_REALTIME_URL, json=body, impersonate="chrome", timeout=15, headers={"Accept": "application/json"})
         log.debug("Kick realtime → HTTP %s: %s", r.status_code, r.text[:400])
         if r.status_code == 200:
             found = _find_pusher_creds(r.json())
@@ -156,26 +149,19 @@ def fetch_kick_user(slug: str, username: str) -> dict:
 
 
 def _kick_get(url: str, slug: str) -> dict:
-    try:
-        from curl_cffi import requests as cf  # type: ignore
+    from curl_cffi import requests as cf  # type: ignore
 
-        lib = "curl_cffi"
-        r = cf.get(url, impersonate="chrome", timeout=15)
-    except ImportError:
-        import requests
-
-        lib = "requests (curl_cffi missing!)"
-        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+    r = cf.get(url, impersonate="chrome", timeout=15)
     ctype = r.headers.get("content-type", "")
-    log.debug("Kick %s → HTTP %s, %s, %d Bytes, via %s", url, r.status_code, ctype, len(r.content), lib)
+    log.debug("Kick %s → HTTP %s, %s, %d Bytes", url, r.status_code, ctype, len(r.content))
     if r.status_code == 404:
         raise ValueError(f"Kick channel “{slug}” not found")
     if r.status_code != 200 or "json" not in ctype:
         body = re.sub(r"\s+", " ", r.text[:300])
         cloudflare = "cloudflare" in r.text[:5000].lower() or "just a moment" in r.text[:5000].lower()
         log.warning(
-            "Kick API error: HTTP %s, content type %r, via %s, Cloudflare=%s, response: %s",
-            r.status_code, ctype, lib, cloudflare, body,
+            "Kick API error: HTTP %s, content type %r, Cloudflare=%s, response: %s",
+            r.status_code, ctype, cloudflare, body,
         )
         hint = " (blocked by Cloudflare)" if cloudflare else ""
         raise RuntimeError(f"Kick API HTTP {r.status_code}{hint}")
