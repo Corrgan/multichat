@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Emote images: scaled once, animated GIFs play, bounded cache, size limit."""
 import pytest
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPoint, QUrl
+from PyQt6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QPoint, QPointF, Qt, QUrl
 from PyQt6.QtGui import QColor, QImage, QTextCursor
 from PyQt6.QtNetwork import QNetworkReply
 from PyQt6.QtWidgets import QApplication
@@ -351,6 +351,19 @@ def test_emote_tooltip_shows_what_you_type(app):
     assert pos is not None
     assert v.emote_tip_at(pos) == "KEKW\n7TV"
     assert v.emote_tip_at(QPoint(590, 290)) is None  # empty space: no tooltip
+    # the tooltip comes on the mouse move itself (no Qt wake-up delay) and goes as soon as the mouse leaves the emote
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtWidgets import QToolTip
+
+    def move(p):
+        g = v.viewport().mapToGlobal(p)
+        app.sendEvent(v.viewport(), QMouseEvent(QEvent.Type.MouseMove, QPointF(p), QPointF(g), Qt.MouseButton.NoButton,
+                                                Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+
+    move(pos)
+    assert QToolTip.isVisible() and QToolTip.text() == "KEKW\n7TV"
+    move(QPoint(590, 290))
+    assert not QToolTip.isVisible()
     v.close()
 
 

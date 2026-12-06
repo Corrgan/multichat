@@ -15,7 +15,7 @@ from collections import OrderedDict
 
 from PyQt6.QtCore import QBuffer, QByteArray, QEvent, QObject, QPoint, QPointF, QSize, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QImage, QMovie, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument
-from PyQt6.QtWidgets import QTextBrowser, QToolButton, QToolTip
+from PyQt6.QtWidgets import QApplication, QTextBrowser, QToolButton, QToolTip
 
 from ..chat import alerts
 from ..chat.models import ChatMessage, user_key
@@ -98,6 +98,13 @@ def emote_source(url: str) -> str:
     return ""
 
 
+def hide_tooltip_now() -> None:
+    """Hide the tooltip at once: QToolTip.hideText() only starts Qt's 300 ms hide timer."""
+    for w in QApplication.topLevelWidgets():
+        if w.objectName() == "qtooltip_label" and w.isVisible():
+            w.hide()
+
+
 class ChatView(QTextBrowser):
     """Chat view that loads emote images asynchronously."""
 
@@ -141,6 +148,8 @@ class ChatView(QTextBrowser):
         self.failed: OrderedDict[str, float] = OrderedDict()  # URL → time of the next attempt
         # image URL → what you type for this emote (tooltip); bounded like the image cache
         self.emote_codes: OrderedDict[str, str] = OrderedDict()
+        self._shown_tip: str | None = None  # emote tooltip on screen now (shown on mouse move, without Qt's delay)
+        self.viewport().setMouseTracking(True)  # mouse moves without a pressed button reach viewportEvent
         self._attempts: dict[str, int] = {}  # failed attempts in a row, for the URLs in `failed`
         self._failure_notifications: OrderedDict[str, None] = OrderedDict()
         self._failure_timer = QTimer(self, singleShot=True, interval=0)
@@ -846,15 +855,26 @@ class ChatView(QTextBrowser):
                     return f"{code}\n{src}" if src else code
         return None
 
+    def _show_emote_tip(self, pos, global_pos) -> None:
+        """Show the emote tooltip right away when the mouse is over an emote, hide it as soon as it leaves."""
+        tip = self.emote_tip_at(pos)
+        if tip == self._shown_tip:
+            return
+        self._shown_tip = tip
+        if tip:
+            QToolTip.showText(global_pos, tip, self.viewport())
+        else:
+            hide_tooltip_now()
+
     def viewportEvent(self, event) -> bool:  # noqa: N802
-        if event.type() == QEvent.Type.ToolTip:
-            tip = self.emote_tip_at(event.pos())
-            if tip:
-                QToolTip.showText(event.globalPos(), tip, self.viewport())
-            else:
-                QToolTip.hideText()
-                event.ignore()
-            return True
+        kind = event.type()
+        if kind == QEvent.Type.MouseMove:
+            self._show_emote_tip(event.position().toPoint(), event.globalPosition().toPoint())
+        elif kind == QEvent.Type.Leave and self._shown_tip:
+            self._shown_tip = None
+            hide_tooltip_now()
+        elif kind == QEvent.Type.ToolTip:
+            return True  # Qt's delayed tooltip: the emote tip is already shown on mouse move
         return super().viewportEvent(event)
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
