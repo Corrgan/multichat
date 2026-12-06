@@ -116,20 +116,21 @@ class MessagesMixin:
             for msg in batch:
                 self.chat_log.write(msg)
             self.chat_log.flush()
-        switched = self.quiet.feed(time.monotonic(), len(batch))
-        if switched is True:
-            self.statusBar().showMessage(_("Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts "
-                                           "and mentions are shown"), 10000)
-        elif switched is False:
-            self.statusBar().showMessage(_("Quiet mode ended ({n} lines were not shown)").format(n=self.quiet.hidden),
-                                         10000)
         self.count_votes(batch)
         visible = self._visible_panels()
         for panel in self.panels:
             shown = [m for m in batch if self.filters[m.platform].isChecked() and panel in self.panels_for(m)]
-            if self.quiet.active:
-                keep = [m for m in shown if self.quiet.keeps(m) or panel.view.wants_attention(m)]
-                self.quiet.hidden += len(shown) - len(keep)
+            q = panel.quiet  # per group: a big channel's pace says nothing about your own
+            switched = q.feed(time.monotonic(), len(shown))
+            if switched is True:
+                self.statusBar().showMessage(_("Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, "
+                                               "alerts and mentions are shown").format(group=panel.title()), 10000)
+            elif switched is False:
+                self.statusBar().showMessage(_("Quiet mode in {group} ended ({n} lines were not shown)").format(
+                    group=panel.title(), n=q.hidden), 10000)
+            if q.active:
+                keep = [m for m in shown if q.keeps(m) or panel.view.wants_attention(m)]
+                q.hidden += len(shown) - len(keep)
                 shown = keep
             if not shown:
                 continue

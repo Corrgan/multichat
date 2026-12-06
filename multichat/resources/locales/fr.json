@@ -426,11 +426,14 @@
   "Low resources": "Économie de ressources",
   "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "Pour streamer et chatter sur un seul PC : emotes non animées, vidéos en 360p.",
   "Quiet mode during raids/spam": "Mode calme pendant les raids/le spam",
-  "When the chat runs faster than one can read (15 lines per second), only mods, VIPs, subs, alerts and mentions are shown until it calms down.": "Quand le chat défile plus vite qu’on ne peut lire (15 lignes par seconde), seuls les modos, VIP, abonnés, alertes et mentions sont affichés jusqu’au retour au calme.",
-  "Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "Mode calme : le chat est très rapide – seuls les modos, VIP, abonnés, alertes et mentions sont affichés",
-  "Quiet mode ended ({n} lines were not shown)": "Mode calme terminé ({n} lignes non affichées)",
   "Save chat log on this computer": "Enregistrer le journal du chat sur cet ordinateur",
   "Writes every chat line to a file per channel and day, readable only by you, deleted after {days} days. Nothing is uploaded.": "Écrit chaque ligne du chat dans un fichier par chaîne et par jour, lisible par vous seul, supprimé après {days} jours. Rien n’est envoyé.",
   "Open chat log folder": "Ouvrir le dossier des journaux du chat",
-  "Chat log on: {folder}": "Journal du chat activé : {folder}"
+  "Chat log on: {folder}": "Journal du chat activé : {folder}",
+  "Quiet mode during raids/spam …": "Mode calme pendant les raids/le spam …",
+  "When a group's chat runs faster than this, it only shows mods, VIPs, subs, alerts and mentions until it has calmed down for 30 seconds. Leave groups with big channels you only watch unticked – their normal pace would switch it on all the time.": "Quand le chat d’un groupe défile plus vite, il n’affiche que les modos, VIP, abonnés, alertes et mentions jusqu’à 30 secondes de calme. Ne cochez pas les groupes de grandes chaînes que vous regardez seulement – leur rythme normal l’activerait en permanence.",
+  "lines/s": "lignes/s",
+  "Switch on from": "Activer à partir de",
+  "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "Mode calme dans {group} : le chat est très rapide – seuls les modos, VIP, abonnés, alertes et mentions sont affichés",
+  "Quiet mode in {group} ended ({n} lines were not shown)": "Mode calme dans {group} terminé ({n} lignes non affichées)"
 }

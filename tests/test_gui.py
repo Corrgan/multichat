@@ -326,7 +326,7 @@ def test_old_settings_become_the_first_group(tmp_path):
     assert groups == [{"name": "", "channels": [
         {"platform": "twitch", "channel": "a", "video": True},
         {"platform": "kick", "channel": "", "video": True},
-        {"platform": "youtube", "channel": "@b", "video": True}], "side": True}]
+        {"platform": "youtube", "channel": "@b", "video": True}], "side": True, "quiet": False}]
     bad = clean_groups([{"name": 5, "channels": [{"platform": "twitch", "channel": f"c{i}"} for i in range(9)]
                          + [{"platform": "nope"}, "junk"]}, "junk"], {})
     assert len(bad) == 1 and len(bad[0]["channels"]) == 1 and bad[0]["name"] == ""  # one per platform

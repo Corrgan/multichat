@@ -17,8 +17,11 @@ KEEP_ROLES = {"broadcaster", "moderator", "vip", "subscriber"}
 
 
 class QuietMode:
-    def __init__(self) -> None:
-        self.enabled = False  # View → Quiet mode during raids/spam
+    """One per channel group (the rate of a big channel says nothing about your own)."""
+
+    def __init__(self, on_rate: float = ON_RATE) -> None:
+        self.enabled = False  # View → Quiet mode …: switched on for this group
+        self.on_rate = on_rate
         self.active = False
         self.hidden = 0  # lines not shown since it switched on
         self._arrivals: deque[tuple[float, int]] = deque()
@@ -37,10 +40,10 @@ class QuietMode:
                 self.active = False
                 return False
             return None
-        if not self.active and self._rate(now, ON_WINDOW) >= ON_RATE:
+        if not self.active and self._rate(now, ON_WINDOW) >= self.on_rate:
             self.active, self._since, self.hidden = True, now, 0
             return True
-        if self.active and now - self._since >= OFF_WINDOW and self._rate(now, OFF_WINDOW) < OFF_RATE:
+        if self.active and now - self._since >= OFF_WINDOW and self._rate(now, OFF_WINDOW) < min(OFF_RATE, self.on_rate / 3):
             self.active = False
             return False
         return None

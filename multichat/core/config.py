@@ -92,7 +92,7 @@ def load_config() -> dict:
         "translate_languages": None,
         # own highlight words (View → Highlight words): lines containing one get a colour and count on the tab
         "highlight_words": [],
-        "quiet_mode": False,  # View → Quiet mode during raids/spam (chat/quiet.py)
+        "quiet_rate": 15,  # View → Quiet mode …: lines per second that switch it on (per group, chat/quiet.py)
         "chat_log": False,  # View → Save chat log on this computer (chat/chat_log.py)
         "_warnings": [],
     }
@@ -125,7 +125,7 @@ def load_config() -> dict:
     cfg["groups"] = clean_groups(data.get("groups"), cfg["channels"])
     cfg["active_group"] = max(0, min(len(cfg["groups"]) - 1, pick(data.get("active_group"), 0)))
     cfg["side_by_side"] = pick(data.get("side_by_side"), False)
-    for key in ("on_top", "extra_emotes", "debug_log", "check_updates", "web_vote", "quiet_mode", "chat_log"):
+    for key in ("on_top", "extra_emotes", "debug_log", "check_updates", "web_vote", "chat_log"):
         cfg[key] = pick(data.get(key), cfg[key])
     cfg["language"] = pick(data.get("language"), "auto") or "auto"
     cfg["chat_font"] = max(9, min(40, pick(data.get("chat_font"), 14)))
@@ -134,6 +134,7 @@ def load_config() -> dict:
     for k, default in DEFAULT_ALERTS.items():
         value = pick(al.get(k), default)
         cfg["alerts"][k] = max(0, min(1_000_000, value)) if k.startswith("min_") else value
+    cfg["quiet_rate"] = max(3, min(500, pick(data.get("quiet_rate"), 15)))
     words = data.get("highlight_words")
     if isinstance(words, list):
         cfg["highlight_words"] = clean_words(words)
@@ -201,13 +202,15 @@ def clean_groups(raw, old_channels: dict) -> list[dict]:
             channels.append({"platform": c["platform"], "channel": value,
                              "video": c.get("video") if isinstance(c.get("video"), bool) else True})
         side = g.get("side") if isinstance(g.get("side"), bool) else True  # shown side by side
-        groups.append({"name": name.strip()[:40], "channels": channels, "side": side})  # "" → "Group N" in the UI language
+        quiet = g.get("quiet") is True  # quiet mode during raids/spam (off unless chosen for the group)
+        groups.append({"name": name.strip()[:40], "channels": channels, "side": side, "quiet": quiet})  # "" → "Group N" in the UI language
     if not groups:  # first start or settings from before groups existed
         groups.append({
             "name": "",
             "channels": [{"platform": p, "channel": (old_channels.get(p) or "").strip()[:MAX_CHANNEL_LEN], "video": True}
                          for p in PLATFORMS],
             "side": True,
+            "quiet": False,
         })
     return groups
 

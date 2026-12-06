@@ -426,11 +426,14 @@
   "Low resources": "低资源模式",
   "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "在同一台电脑上直播和聊天时使用：表情不播放动画，视频以 360p 播放。",
   "Quiet mode during raids/spam": "突袭/刷屏时的安静模式",
-  "When the chat runs faster than one can read (15 lines per second), only mods, VIPs, subs, alerts and mentions are shown until it calms down.": "当聊天快到来不及阅读（每秒 15 行）时，在恢复平静前只显示管理员、VIP、订阅者、提醒和提及。",
-  "Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "安静模式：聊天非常快 – 只显示管理员、VIP、订阅者、提醒和提及",
-  "Quiet mode ended ({n} lines were not shown)": "安静模式已结束（{n} 行未显示）",
   "Save chat log on this computer": "在本机保存聊天记录",
   "Writes every chat line to a file per channel and day, readable only by you, deleted after {days} days. Nothing is uploaded.": "将每行聊天写入按频道和日期分的文件，仅你可读，{days} 天后删除。不会上传任何内容。",
   "Open chat log folder": "打开聊天记录文件夹",
-  "Chat log on: {folder}": "聊天记录已开启：{folder}"
+  "Chat log on: {folder}": "聊天记录已开启：{folder}",
+  "Quiet mode during raids/spam …": "突袭/刷屏时的安静模式 …",
+  "When a group's chat runs faster than this, it only shows mods, VIPs, subs, alerts and mentions until it has calmed down for 30 seconds. Leave groups with big channels you only watch unticked – their normal pace would switch it on all the time.": "当某个分组的聊天比这更快时，在平静 30 秒之前只显示管理员、VIP、订阅者、提醒和提及。只观看的大频道分组请不要勾选——它们的正常速度会让此模式一直开启。",
+  "lines/s": "行/秒",
+  "Switch on from": "开启阈值",
+  "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "{group} 的安静模式：聊天非常快 – 只显示管理员、VIP、订阅者、提醒和提及",
+  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} 的安静模式已结束（{n} 行未显示）"
 }

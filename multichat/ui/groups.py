@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..chat.models import kick_channel, source_key, twitch_channel
+from ..chat.quiet import QuietMode
 from ..core.config import MAX_CHANNEL_LEN
 from ..core.constants import BADGES, NAMES, PLATFORMS
 from ..core.i18n import _
@@ -36,16 +37,13 @@ def normalize_channel(platform: str, value: str) -> str | None:
     except ValueError:
         return None
 
-
 def default_group_name(index: int) -> str:
     return _("Group {n}").format(n=index + 1)
-
 
 def uptime_text(seconds: float) -> str:
     """7 min → "0:07", 83 min → "1:23"."""
     minutes = max(0, int(seconds // 60))
     return f"{minutes // 60}:{minutes % 60:02d}"
-
 
 def viewers_text(n: int) -> str:
     """980 → "980", 1234 → "1.2k", 45678 → "46k", 1234567 → "1.2M" (short enough for a tab)."""
@@ -56,7 +54,6 @@ def viewers_text(n: int) -> str:
             value = n / size
             return (f"{value:.1f}".rstrip("0").rstrip(".") if value < 10 else f"{value:.0f}") + unit
     return str(n)
-
 
 class ChannelRow(QWidget):
     """One channel: name field, status, video checkbox, connect button."""
@@ -111,7 +108,6 @@ class ChannelRow(QWidget):
     def to_config(self) -> dict:
         return {"platform": self.platform, "channel": self.edit.text().strip(), "video": self.video.isChecked()}
 
-
 class GroupPanel(QWidget):
     """Header (name, connect, remove), the channel rows and the group's chat view on the
     left, the group's video tiles (if any) on the right."""
@@ -128,6 +124,8 @@ class GroupPanel(QWidget):
         super().__init__()
         self.index = index
         self.side = bool(config.get("side", True))  # one of the groups shown side by side (tick on its tab)
+        self.quiet = QuietMode()  # View → Quiet mode …: only for the groups ticked there
+        self.quiet.enabled = bool(config.get("quiet"))
         self.unread = 0
         self.mentions = 0
         self.stats = None  # SessionStats from the first message until the group is disconnected
@@ -253,6 +251,9 @@ class GroupPanel(QWidget):
         self.unread = self.mentions = 0
         self.fold.setChecked(True)
         self.side = True
+        rate = self.quiet.on_rate
+        self.quiet = QuietMode(rate)  # a new group starts without quiet mode
+        self.stats = None
         self.set_index(index)
 
     def set_index(self, index: int) -> None:
@@ -261,4 +262,4 @@ class GroupPanel(QWidget):
 
     def to_config(self) -> dict:
         return {"name": self.name.text().strip(), "channels": [r.to_config() for r in self.all_rows() if r.edit.text().strip()],
-                "side": self.side}
+                "side": self.side, "quiet": self.quiet.enabled}
