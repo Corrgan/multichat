@@ -121,6 +121,40 @@ class OverlayLinkDialog(QDialog):
         self.accept()
 
 
+class QuietDialog(QDialog):
+    """Quiet mode during raids/spam: for which groups, and from how many lines per second."""
+
+    def __init__(self, parent: QWidget, rate: int, groups: list[tuple[str, bool]]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(_("Quiet mode during raids/spam"))
+        lay = QVBoxLayout(self)
+        intro = QLabel(_("When a group's chat runs faster than this, it only shows mods, VIPs, subs, alerts and "
+                         "mentions until it has calmed down for 30 seconds. Leave groups with big channels you "
+                         "only watch unticked – their normal pace would switch it on all the time."))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        form = QFormLayout()
+        self.rate = QSpinBox()
+        self.rate.setRange(3, 500)
+        self.rate.setValue(rate)
+        self.rate.setSuffix(" " + _("lines/s"))
+        form.addRow(_("Switch on from"), self.rate)
+        lay.addLayout(form)
+        self.groups: list[QCheckBox] = []
+        for name, on in groups:
+            cb = QCheckBox(name)
+            cb.setChecked(on)
+            self.groups.append(cb)
+            lay.addWidget(cb)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def values(self) -> tuple[int, list[bool]]:
+        return self.rate.value(), [cb.isChecked() for cb in self.groups]
+
+
 class SummaryDialog(QDialog):
     """Stream summary after disconnecting: read-only text with a copy button."""
 

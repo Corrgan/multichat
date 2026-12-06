@@ -30,3 +30,17 @@ def test_keeps_team_supporters_and_alerts():
     assert keep(ChatMessage("youtube", "v", "Member", "hi", badges=("subscriber",)))
     assert keep(ChatMessage("twitch", "c", "Raider", "", event="raid", event_value=300))
     assert not keep(ChatMessage("twitch", "c", "Raider1", "HYPE"))
+
+
+def test_threshold_is_configurable():
+    q = QuietMode(on_rate=100)  # a big channel: its normal 40/s doesn't count as a flood
+    q.enabled = True
+    assert not any(q.feed(float(i), 40) for i in range(10)) and not q.active
+    assert any(q.feed(10.0 + i, 150) for i in range(5)) and q.active
+
+
+def test_groups_keep_their_quiet_flag():
+    from multichat.core.config import clean_groups
+
+    groups = clean_groups([{"name": "Own", "channels": [], "quiet": True}, {"name": "Big", "channels": []}], {})
+    assert [g["quiet"] for g in groups] == [True, False]

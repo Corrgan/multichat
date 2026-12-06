@@ -117,6 +117,7 @@ class GroupsMixin:
             video = VideoPanel(self.run, self.config["video"], self.audio)
             video.changed.connect(self._schedule_save)
         panel = GroupPanel(cfg, len(self.panels), video)
+        panel.quiet.on_rate = self.config["quiet_rate"]
         panel.set_action_bar(ActionBar(self.mod, lambda m, pn=panel: pn in self.panels_for(m)))
         sizes = self.config["video"].get("sizes") or [440, 860]
         panel.split.setSizes([int(x) for x in sizes[:2]])

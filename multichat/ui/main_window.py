@@ -29,7 +29,6 @@ from ..chat import EmoteStore
 from ..chat.first_chatters import FirstChatters
 from ..chat.chat_log import CHATLOG_DIR, KEEP_DAYS, ChatLog
 from ..chat.message_log import MessageLog
-from ..chat.quiet import QuietMode
 from ..core import i18n
 from ..core.config import CONF_DIR, OVERLAY_PORT, clean_groups, clean_words, load_config, load_config_apps, save_config
 from .. import __version__ as APP_VERSION
@@ -44,7 +43,7 @@ from .chat_view import DEFAULT_FONT, own_pattern
 from .emote_complete import EmoteCompleter
 from .groups import GroupPanel
 from .incoming import IncomingEvents
-from .dialogs import AboutDialog, AlertsDialog, AppsDialog, OverlayLinkDialog, TranslateDialog
+from .dialogs import AboutDialog, AlertsDialog, AppsDialog, OverlayLinkDialog, QuietDialog, TranslateDialog
 from .moderation import ModActions, ModNotes
 from .live_watch import LiveWatch
 from .translation import Translations
@@ -159,7 +158,6 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             )
         self._msg_count = 0
         self.first_chatters = FirstChatters()  # first message of Kick/YouTube chatters this session
-        self.quiet = QuietMode()  # View → Quiet mode during raids/spam
         self.chat_log = ChatLog()  # View → Save chat log (off unless switched on)
         self.watchdog = Watchdog(self, self._perf_stats)
         self.live_watch = LiveWatch(self)  # which entered channels are live – dots on rows and tabs
@@ -200,7 +198,6 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             v.set_font_px(self.config["chat_font"])
             v.alerts_cfg = self.config["alerts"]
             v.set_keywords(self.config["highlight_words"])
-        self.quiet_action.setChecked(bool(self.config.get("quiet_mode")))
         self.chatlog_action.setChecked(bool(self.config.get("chat_log")))
         if self.config["video"].get("low_resources"):
             self.low_action.setChecked(True)  # applies it to the views (the video panels read the setting)
@@ -342,11 +339,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                                          "and catches up after waits. Turn it off if the videos stall often."))
         view.setToolTipsVisible(True)
         self.latency_action.toggled.connect(self.toggle_low_latency)
-        self.quiet_action = view.addAction(_("Quiet mode during raids/spam"))
-        self.quiet_action.setCheckable(True)
-        self.quiet_action.setToolTip(_("When the chat runs faster than one can read (15 lines per second), only "
-                                       "mods, VIPs, subs, alerts and mentions are shown until it calms down."))
-        self.quiet_action.toggled.connect(self.toggle_quiet)
+        view.addAction(_("Quiet mode during raids/spam …")).triggered.connect(self.edit_quiet)
         self.chatlog_action = view.addAction(_("Save chat log on this computer"))
         self.chatlog_action.setCheckable(True)
         self.chatlog_action.setToolTip(_("Writes every chat line to a file per channel and day, readable only by "
@@ -706,10 +699,16 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         if on:
             self.statusBar().showMessage(_("Chat log on: {folder}").format(folder=CHATLOG_DIR), 8000)
 
-    def toggle_quiet(self, on: bool) -> None:
-        self.quiet.enabled = on
-        self.config["quiet_mode"] = on
-        self.save_config()
+    def edit_quiet(self) -> None:
+        dlg = QuietDialog(self, self.config["quiet_rate"], [(p.title(), p.quiet.enabled) for p in self.panels])
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        rate, chosen = dlg.values()
+        self.config["quiet_rate"] = rate
+        for panel, on in zip(self.panels, chosen):
+            panel.quiet.on_rate = rate
+            panel.quiet.enabled = on
+        self.save_config()  # the group flags are saved with the groups (GroupPanel.to_config)
 
     def edit_keywords(self) -> None:
         text, ok = QInputDialog.getText(
