@@ -41,7 +41,7 @@ from .chat_view import DEFAULT_FONT, own_pattern
 from .emote_complete import EmoteCompleter
 from .groups import GroupPanel
 from .incoming import IncomingEvents
-from .dialogs import AboutDialog, AlertsDialog, AppsDialog, TranslateDialog
+from .dialogs import AboutDialog, AlertsDialog, AppsDialog, OverlayLinkDialog, TranslateDialog
 from .moderation import ModActions, ModNotes
 from .live_watch import LiveWatch
 from .translation import Translations
@@ -382,6 +382,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.overlay_action.setCheckable(True)
         self.overlay_action.toggled.connect(self.toggle_overlay)
         ov.addAction(_("Copy overlay URL")).triggered.connect(self.copy_overlay_url)
+        ov.addAction(_("Overlay link with options …")).triggered.connect(self.overlay_link_dialog)
         ov.addAction(_("Copy overlay URL for the active group")).triggered.connect(
             lambda: self.copy_overlay_url(self.panels.index(self.active_panel()) + 1))
 
@@ -723,6 +724,13 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             )
         else:
             self.run(self.overlay.stop())
+
+    def overlay_link_dialog(self) -> None:
+        dlg = OverlayLinkDialog(self, int(self.config["overlay"].get("port", OVERLAY_PORT)),
+                                [p.title() for p in self.panels])
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            hint = "" if self.overlay.running else " " + _("(overlay is still off – enable it under “Overlay”)")
+            self.statusBar().showMessage(_("Copied: {url}").format(url=dlg.link()) + hint, 8000)
 
     def copy_overlay_url(self, group: int = 0) -> None:
         url = self.overlay_url(group)

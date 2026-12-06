@@ -397,5 +397,17 @@
   "Chat resumed": "Chat läuft weiter",
   "Select a user first (click the name)": "Erst einen Nutzer auswählen (auf den Namen klicken)",
   "No message of {user} to delete": "Keine Nachricht von {user} zum Löschen",
-  "Timeout is not possible for {user}": "Timeout für {user} nicht möglich"
+  "Timeout is not possible for {user}": "Timeout für {user} nicht möglich",
+  "Overlay link": "Overlay-Link",
+  "Overlay link with options …": "Overlay-Link mit Optionen …",
+  "never": "nie",
+  "Hide messages after": "Nachrichten ausblenden nach",
+  "Messages at most": "Höchstens Nachrichten",
+  "Text size": "Textgröße",
+  "Platforms": "Plattformen",
+  "All groups": "Alle Gruppen",
+  "Group": "Gruppe",
+  "Platform icons": "Plattform-Symbole",
+  "Highlight alerts (subs, raids …)": "Alerts hervorheben (Subs, Raids …)",
+  "Copy": "Kopieren"
 }
