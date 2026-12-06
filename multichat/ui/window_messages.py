@@ -25,9 +25,6 @@ class MessagesMixin:
     """Message part of MainWindow (expects messages, panels, filters, overlay, mod, _incoming
     and the flush/render timers from it)."""
 
-    def msg_html(self, m: ChatMessage) -> str:
-        return self.view.message_html(m)
-
     def known_messages(self):
         """Bounded union of live history and passages still displayed in paused groups."""
         seen = set()

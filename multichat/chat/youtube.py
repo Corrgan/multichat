@@ -14,6 +14,7 @@ import os
 import re
 import time
 
+from ..core.constants import BROWSER_UA
 from .models import Backoff, ChatMessage, Emit, Part, Status, TTLCache, roles, with_extra_emotes as _extra
 from .youtube_innertube import ChatEnded, InnertubeChat, InnertubeError
 
@@ -22,7 +23,7 @@ log = logging.getLogger("multichat.chat")
 
 YT_POLL = 60  # seconds between "is the channel live?" checks
 YT_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+    "User-Agent": BROWSER_UA,
     "Accept-Language": "en-US,en;q=0.8",
 }
 # skips the EU cookie consent page (consent.youtube.com)
@@ -73,14 +74,9 @@ LIVE_CACHE = TTLCache(30)
 
 
 def _get(url: str):
-    try:
-        from curl_cffi import requests as cf  # type: ignore
+    from curl_cffi import requests as cf  # type: ignore
 
-        return cf.get(url, impersonate="chrome", timeout=20, headers=YT_HEADERS, cookies=YT_COOKIES)
-    except ImportError:
-        import requests
-
-        return requests.get(url, timeout=20, headers=YT_HEADERS, cookies=YT_COOKIES)
+    return cf.get(url, impersonate="chrome", timeout=20, headers=YT_HEADERS, cookies=YT_COOKIES)
 
 
 _YT_VIEWERS_RE = re.compile(r'"originalViewCount"\s*:\s*"(\d{1,9})"')

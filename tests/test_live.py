@@ -15,11 +15,11 @@ class FakeTwitch:
         self.logged_in, self.fail, self.asked = logged_in, fail, []
         self._live = live if isinstance(live, dict) else {name: "" for name in live}
 
-    async def live_streams(self, logins):
+    async def live_info(self, logins):
         self.asked.append(list(logins))
         if self.fail:
             raise RuntimeError("Helix down")
-        return self._live
+        return {k: (v, None) for k, v in self._live.items()}
 
 
 def test_check_asks_each_platform_its_own_way(monkeypatch):
@@ -72,7 +72,7 @@ def test_twitch_live_channels_is_one_request_per_hundred(tmp_path):
 
     acc.request = fake_request
     names = [f"Chan{i}" for i in range(150)] + ["chan7"]  # upper/lower case and a duplicate
-    result = asyncio.run(acc.live_channels(names))
+    result = set(asyncio.run(acc.live_info(names)))
     assert [len(c) for c in calls] == [100, 50] and all(n == n.lower() for c in calls for n in c)
     assert result == {f"chan{i}" for i in range(150) if str(i).endswith("7")}
 
@@ -213,9 +213,8 @@ def test_twitch_live_streams_carry_the_start(tmp_path):
                          {"user_login": "nostart", "type": "live"}, "junk", {"type": "live"}]}
 
     acc.request = fake_request
-    assert asyncio.run(acc.live_streams(["examplechan", "nostart", "quiet"])) == {
-        "examplechan": "2026-11-10T21:04:11Z", "nostart": ""}
-    assert asyncio.run(acc.live_channels(["examplechan", "nostart"])) == {"examplechan", "nostart"}
+    assert asyncio.run(acc.live_info(["examplechan", "nostart", "quiet"])) == {
+        "examplechan": ("2026-11-10T21:04:11Z", None), "nostart": ("", None)}
 
 
 def test_tab_shows_how_long_the_streamer_has_been_live(window, app, monkeypatch):  # noqa: F811

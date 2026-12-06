@@ -63,10 +63,7 @@ async def check(targets: list[tuple[str, str, str]], twitch) -> Result:
         if twitch is not None and twitch.logged_in:
             logins = [twitch_channel(value) for _key, value in tw]
             try:
-                if hasattr(twitch, "live_info"):
-                    live = dict(await asyncio.wait_for(twitch.live_info(logins), TIMEOUT))
-                else:
-                    live = {k: (v, None) for k, v in (await asyncio.wait_for(twitch.live_streams(logins), TIMEOUT)).items()}
+                live = dict(await asyncio.wait_for(twitch.live_info(logins), TIMEOUT))
             except Exception as e:  # noqa: BLE001
                 log.debug("Live check Twitch failed: %s", e)
         for key, value in tw:

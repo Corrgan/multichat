@@ -94,3 +94,23 @@ def test_overlay_keeps_order():
             await ov.stop()
 
     asyncio.run(run())
+
+
+def test_kick_api_error_is_reported_without_the_network(monkeypatch):
+    """A Cloudflare page instead of JSON ends in a clear error (this path once logged an undefined name)."""
+    import pytest
+    from curl_cffi import requests as cf
+
+    from multichat.chat import kick
+
+    class Page:
+        status_code, headers = 403, {"content-type": "text/html"}
+        text = "<html><title>Just a moment...</title> cloudflare </html>"
+        content = text.encode()
+
+    monkeypatch.setattr(cf, "get", lambda *a, **k: Page())
+    with pytest.raises(RuntimeError, match="Cloudflare"):
+        kick._kick_get("https://kick.com/api/v2/channels/example", "example")
+    Page.status_code = 404
+    with pytest.raises(ValueError, match="not found"):
+        kick._kick_get("https://kick.com/api/v2/channels/example", "example")

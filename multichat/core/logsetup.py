@@ -153,10 +153,16 @@ def log_system_info() -> None:
     log.info("System: %s | Kernel %s | Python %s", distro, platform.release(), platform.python_version())
     log.info("Qt %s | platform: %s | session: %s", QT_VERSION_STR, QGuiApplication.platformName(),
              os.environ.get("XDG_SESSION_TYPE", "?"))
-    log.info("Modules: websockets %s, aiohttp %s, curl_cffi %s, pytchat %s, yt-dlp %s",
-             ver("websockets"), ver("aiohttp"), ver("curl_cffi"), ver("pytchat"), ver("yt_dlp"))
-    log.info("JavaScript runtimes (for YouTube video): %s", _js_runtimes())
     log.info("Log: %s", LOG_FILE)
+
+    def details() -> None:
+        # importing yt-dlp/pytchat/curl_cffi only for their version and asking up to four JS runtimes for theirs
+        # took ~0.7 s on the Qt thread at every start; the same lines now arrive a moment later from a thread
+        log.info("Modules: websockets %s, aiohttp %s, curl_cffi %s, pytchat %s, yt-dlp %s",
+                 ver("websockets"), ver("aiohttp"), ver("curl_cffi"), ver("pytchat"), ver("yt_dlp"))
+        log.info("JavaScript runtimes (for YouTube video): %s", _js_runtimes())
+
+    threading.Thread(target=details, name="log-versions", daemon=True).start()
 
 
 def _js_runtimes() -> str:

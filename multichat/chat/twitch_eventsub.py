@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import contextlib
 import functools
 import json
 import logging
@@ -24,7 +23,7 @@ from ..accounts.oauth import ApiError
 from .models import Backoff, ChatMessage
 from .poll_state import twitch_eventsub_state
 from .twitch_eventsub_events import SUBSCRIPTIONS, eventsub_text
-from .twitch_hermes import HermesClient
+from .twitch_hermes import HermesClient, _close, _num
 
 log = logging.getLogger("multichat.chat")
 
@@ -211,18 +210,6 @@ class EventSubClient:
                         log.warning("Twitch EventSub: %s for %s: %s – retrying", sub_type, login, e)
                     else:
                         log.debug("Twitch EventSub: %s for %s still failing: %s", sub_type, login, e)
-
-
-def _num(value) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-async def _close(ws) -> None:
-    with contextlib.suppress(Exception):  # already gone
-        await ws.close()
 
 
 async def run_twitch_eventsub(account, channels: Callable[[], dict[str, str]], emit: Callable,

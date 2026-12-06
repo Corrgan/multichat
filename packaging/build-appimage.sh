@@ -69,7 +69,10 @@ echo "==> PyInstaller"
 # python-mpv is NOT analysed (otherwise PyInstaller would bundle the build machine's
 # libmpv with ~200 dependencies) but added as a plain source file.
 MPV_PY="$(python3 -c 'import mpv; print(mpv.__file__)')"
-pyinstaller --noconfirm --clean --windowed --name multichat \
+# --strip: the wheels' native libraries carry symbol tables (curl_cffi alone 41 → 7 MB)
+# test-only packages from the lock (hypothesis, pytest) are never imported by the app
+pyinstaller --noconfirm --clean --windowed --strip --name multichat \
+  --exclude-module hypothesis --exclude-module pytest --exclude-module _pytest --exclude-module pluggy \
   --distpath "$BUILD/dist" --workpath "$BUILD/work" --specpath "$BUILD" \
   --collect-all pytchat --collect-all curl_cffi --collect-submodules yt_dlp --collect-all yt_dlp_ejs --collect-all streamlink --collect-all keyring --collect-data py3langid --collect-submodules ctranslate2 --collect-binaries ctranslate2 --hidden-import sentencepiece \
   --hidden-import PyQt6.QtNetwork --hidden-import PyQt6.QtOpenGLWidgets \

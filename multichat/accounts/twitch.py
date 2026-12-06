@@ -67,13 +67,6 @@ class TwitchAccount(Account):
                     live[str(s["user_login"]).lower()] = (str(s.get("started_at") or ""), viewer_count(s.get("viewer_count")))
         return live
 
-    async def live_streams(self, logins: list[str]) -> dict[str, str]:
-        """{login: start of the stream ("" if unknown)} of the live ones (see live_info)."""
-        return {login: at for login, (at, _viewers) in (await self.live_info(logins)).items()}
-
-    async def live_channels(self, logins: list[str]) -> set[str]:
-        return set(await self.live_streams(logins))
-
     async def send(self, channel: str, text: str) -> None:
         bid = await self.broadcaster_id(channel)
         res = await self.request(

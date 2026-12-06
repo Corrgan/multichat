@@ -61,16 +61,9 @@ def _fetch_kick_pusher_creds() -> tuple[str, str]:
         "capabilities": {"accepted_providers": [{"provider": "pusher"}]},
     }
     try:
-        try:
-            from curl_cffi import requests as cf  # type: ignore
+        from curl_cffi import requests as cf  # type: ignore
 
-            r = cf.post(KICK_REALTIME_URL, json=body, impersonate="chrome", timeout=15,
-                        headers={"Accept": "application/json"})
-        except ImportError:
-            import requests
-
-            r = requests.post(KICK_REALTIME_URL, json=body, timeout=15,
-                              headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+        r = cf.post(KICK_REALTIME_URL, json=body, impersonate="chrome", timeout=15, headers={"Accept": "application/json"})
         log.debug("Kick realtime → HTTP %s: %s", r.status_code, r.text[:400])
         if r.status_code == 200:
             found = _find_pusher_creds(r.json())
@@ -156,26 +149,19 @@ def fetch_kick_user(slug: str, username: str) -> dict:
 
 
 def _kick_get(url: str, slug: str) -> dict:
-    try:
-        from curl_cffi import requests as cf  # type: ignore
+    from curl_cffi import requests as cf  # type: ignore
 
-        lib = "curl_cffi"
-        r = cf.get(url, impersonate="chrome", timeout=15)
-    except ImportError:
-        import requests
-
-        lib = "requests (curl_cffi missing!)"
-        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+    r = cf.get(url, impersonate="chrome", timeout=15)
     ctype = r.headers.get("content-type", "")
-    log.debug("Kick %s → HTTP %s, %s, %d Bytes, via %s", url, r.status_code, ctype, len(r.content), lib)
+    log.debug("Kick %s → HTTP %s, %s, %d Bytes", url, r.status_code, ctype, len(r.content))
     if r.status_code == 404:
         raise ValueError(f"Kick channel “{slug}” not found")
     if r.status_code != 200 or "json" not in ctype:
         body = re.sub(r"\s+", " ", r.text[:300])
         cloudflare = "cloudflare" in r.text[:5000].lower() or "just a moment" in r.text[:5000].lower()
         log.warning(
-            "Kick API error: HTTP %s, content type %r, via %s, Cloudflare=%s, response: %s",
-            r.status_code, ctype, lib, cloudflare, body,
+            "Kick API error: HTTP %s, content type %r, Cloudflare=%s, response: %s",
+            r.status_code, ctype, cloudflare, body,
         )
         hint = " (blocked by Cloudflare)" if cloudflare else ""
         raise RuntimeError(f"Kick API HTTP {r.status_code}{hint}")
@@ -293,19 +279,14 @@ async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> Non
             rejected += 1
             status("kick", "key rejected – trying the next one …")
             await asyncio.sleep(_rejected_delay(rejected, backoff))
-        except websockets.exceptions.ConnectionClosedError as e:
-            if e.rcvd and e.rcvd.code == 4001:  # server closes right away with 4001
-                _kick_pusher_bad.add(key)
+        except Exception as e:  # noqa: BLE001
+            if isinstance(e, websockets.exceptions.ConnectionClosedError) and e.rcvd and e.rcvd.code == 4001:
+                _kick_pusher_bad.add(key)  # the server closes right away with 4001
                 log.warning("Kick: key %s rejected (4001)", key)
                 rejected += 1
                 status("kick", "key rejected – trying the next one …")
                 await asyncio.sleep(_rejected_delay(rejected, backoff))
                 continue
-            log.warning("Kick chat %s: %s", slug, e, exc_info=not isinstance(e, ValueError))
-            delay = backoff.next()
-            status("kick", "error: {error} – retrying in {seconds} s", error=e, seconds=delay)
-            await asyncio.sleep(delay)
-        except Exception as e:  # noqa: BLE001
             log.warning("Kick chat %s: %s", slug, e, exc_info=not isinstance(e, ValueError))
             delay = backoff.next()
             status("kick", "error: {error} – retrying in {seconds} s", error=e, seconds=delay)
