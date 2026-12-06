@@ -33,8 +33,8 @@ class SessionStats:
         return len(self._chatters)
 
     def add(self, m: ChatMessage) -> None:
-        if m.event == "notice":
-            return
+        if m.event == "notice" and not m.parts:  # a platform notice (slow mode …), not a chat line;
+            return                               # first messages, replies etc. are notices with text
         if m.parts or m.text:
             self.messages += 1
             self.by_platform[m.platform] = self.by_platform.get(m.platform, 0) + 1

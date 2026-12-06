@@ -11,6 +11,8 @@ def test_counts_messages_chatters_and_events():
     s.add(ChatMessage("twitch", "c", "a", "again", user_id="1"))
     s.add(ChatMessage("kick", "c", "B", "yo"))
     s.add(ChatMessage("twitch", "c", "Twitch", "", event="notice", event_text="slow mode"))  # not counted
+    s.add(ChatMessage("twitch", "c", "New", "hello", user_id="9", parts=[("text", "hello", "")],
+                      event="notice", event_text="First message"))  # a chat line with a note: counted
     s.add(ChatMessage("twitch", "c", "C", "", event="sub", event_value=3))
     s.add(ChatMessage("twitch", "c", "D", "", event="gift", event_value=5))
     s.add(ChatMessage("twitch", "c", "E", "Cheer100", event="bits", event_value=100))
@@ -19,9 +21,9 @@ def test_counts_messages_chatters_and_events():
     s.add(ChatMessage("youtube", "v", "H", "", event="superchat", event_text="€5.00"))
     s.see_viewers(120)
     s.see_viewers(80)
-    assert (s.messages, s.chatters, s.subs, s.gifted, s.bits, s.kicks) == (4, 3, 1, 5, 100, 50)
+    assert (s.messages, s.chatters, s.subs, s.gifted, s.bits, s.kicks) == (5, 4, 1, 5, 100, 50)
     assert (s.raids, s.raiders, s.superchats, s.peak_viewers) == (1, 42, 1, 120)
     text = s.text("Main", end=1_000_000.0 + 2 * 3600 + 5 * 60)
-    assert "Main" in text and "Messages: 4 (Kick 1, Twitch 3)" in text and "(2 h 05 min)" in text
+    assert "Main" in text and "Messages: 5 (Kick 1, Twitch 4)" in text and "(2 h 05 min)" in text
     assert "Raids: 1 (42 viewers)" in text and "Most viewers at once: 120" in text
     assert not s.empty()
