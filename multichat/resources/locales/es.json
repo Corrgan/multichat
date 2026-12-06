@@ -428,5 +428,9 @@
   "Quiet mode during raids/spam": "Modo tranquilo en raids/spam",
   "When the chat runs faster than one can read (15 lines per second), only mods, VIPs, subs, alerts and mentions are shown until it calms down.": "Cuando el chat va más rápido de lo que se puede leer (15 líneas por segundo), solo se muestran mods, VIP, suscriptores, alertas y menciones hasta que se calme.",
   "Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "Modo tranquilo: el chat va muy rápido – solo se muestran mods, VIP, suscriptores, alertas y menciones",
-  "Quiet mode ended ({n} lines were not shown)": "Modo tranquilo terminado ({n} líneas no se mostraron)"
+  "Quiet mode ended ({n} lines were not shown)": "Modo tranquilo terminado ({n} líneas no se mostraron)",
+  "Save chat log on this computer": "Guardar el registro del chat en este equipo",
+  "Writes every chat line to a file per channel and day, readable only by you, deleted after {days} days. Nothing is uploaded.": "Escribe cada línea del chat en un archivo por canal y día, legible solo por ti, borrado tras {days} días. No se sube nada.",
+  "Open chat log folder": "Abrir la carpeta de registros del chat",
+  "Chat log on: {folder}": "Registro del chat activado: {folder}"
 }

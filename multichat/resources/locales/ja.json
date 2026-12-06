@@ -428,5 +428,9 @@
   "Quiet mode during raids/spam": "レイド/スパム時の静音モード",
   "When the chat runs faster than one can read (15 lines per second), only mods, VIPs, subs, alerts and mentions are shown until it calms down.": "チャットが読めないほど速いとき（毎秒15行）、落ち着くまでモデレーター・VIP・サブスク・アラート・メンションだけを表示します。",
   "Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "静音モード: チャットが非常に速いため、モデレーター・VIP・サブスク・アラート・メンションのみ表示",
-  "Quiet mode ended ({n} lines were not shown)": "静音モード終了（{n}行を非表示にしました）"
+  "Quiet mode ended ({n} lines were not shown)": "静音モード終了（{n}行を非表示にしました）",
+  "Save chat log on this computer": "チャットログをこのPCに保存",
+  "Writes every chat line to a file per channel and day, readable only by you, deleted after {days} days. Nothing is uploaded.": "チャットの各行をチャンネル・日ごとのファイルに保存します（あなただけが読め、{days}日後に削除）。アップロードはしません。",
+  "Open chat log folder": "チャットログのフォルダーを開く",
+  "Chat log on: {folder}": "チャットログ有効: {folder}"
 }

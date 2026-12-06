@@ -428,5 +428,9 @@
   "Quiet mode during raids/spam": "Ruhemodus bei Raids/Spam",
   "When the chat runs faster than one can read (15 lines per second), only mods, VIPs, subs, alerts and mentions are shown until it calms down.": "Läuft der Chat schneller, als man lesen kann (15 Zeilen pro Sekunde), werden nur Mods, VIPs, Subs, Alerts und Erwähnungen gezeigt, bis es ruhiger wird.",
   "Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "Ruhemodus: Der Chat ist sehr schnell – nur Mods, VIPs, Subs, Alerts und Erwähnungen werden gezeigt",
-  "Quiet mode ended ({n} lines were not shown)": "Ruhemodus beendet ({n} Zeilen wurden nicht gezeigt)"
+  "Quiet mode ended ({n} lines were not shown)": "Ruhemodus beendet ({n} Zeilen wurden nicht gezeigt)",
+  "Save chat log on this computer": "Chat-Protokoll auf diesem PC speichern",
+  "Writes every chat line to a file per channel and day, readable only by you, deleted after {days} days. Nothing is uploaded.": "Schreibt jede Chatzeile in eine Datei je Kanal und Tag, nur für dich lesbar, nach {days} Tagen gelöscht. Es wird nichts hochgeladen.",
+  "Open chat log folder": "Ordner der Chat-Protokolle öffnen",
+  "Chat log on: {folder}": "Chat-Protokoll an: {folder}"
 }

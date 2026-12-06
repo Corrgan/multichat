@@ -27,6 +27,7 @@ from ..accounts.store import choose_backend
 from ..accounts.web import WebLogins
 from ..chat import EmoteStore
 from ..chat.first_chatters import FirstChatters
+from ..chat.chat_log import CHATLOG_DIR, KEEP_DAYS, ChatLog
 from ..chat.message_log import MessageLog
 from ..chat.quiet import QuietMode
 from ..core import i18n
@@ -159,6 +160,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self._msg_count = 0
         self.first_chatters = FirstChatters()  # first message of Kick/YouTube chatters this session
         self.quiet = QuietMode()  # View → Quiet mode during raids/spam
+        self.chat_log = ChatLog()  # View → Save chat log (off unless switched on)
         self.watchdog = Watchdog(self, self._perf_stats)
         self.live_watch = LiveWatch(self)  # which entered channels are live – dots on rows and tabs
         self.live_watch.changed.connect(self._live_changed)
@@ -199,6 +201,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             v.alerts_cfg = self.config["alerts"]
             v.set_keywords(self.config["highlight_words"])
         self.quiet_action.setChecked(bool(self.config.get("quiet_mode")))
+        self.chatlog_action.setChecked(bool(self.config.get("chat_log")))
         if self.config["video"].get("low_resources"):
             self.low_action.setChecked(True)  # applies it to the views (the video panels read the setting)
         self.latency_action.blockSignals(True)  # the panels read the setting themselves
@@ -344,6 +347,14 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.quiet_action.setToolTip(_("When the chat runs faster than one can read (15 lines per second), only "
                                        "mods, VIPs, subs, alerts and mentions are shown until it calms down."))
         self.quiet_action.toggled.connect(self.toggle_quiet)
+        self.chatlog_action = view.addAction(_("Save chat log on this computer"))
+        self.chatlog_action.setCheckable(True)
+        self.chatlog_action.setToolTip(_("Writes every chat line to a file per channel and day, readable only by "
+                                         "you, deleted after {days} days. Nothing is uploaded.").format(days=KEEP_DAYS))
+        self.chatlog_action.toggled.connect(self.toggle_chat_log)
+        view.addAction(_("Open chat log folder")).triggered.connect(
+            lambda: (CHATLOG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700),
+                     QDesktopServices.openUrl(QUrl.fromLocalFile(str(CHATLOG_DIR)))))
         self.low_action = view.addAction(_("Low resources"))
         self.low_action.setCheckable(True)
         self.low_action.setToolTip(_("For streaming and chatting on one PC: emotes are not animated and "
@@ -688,6 +699,13 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             self.save_config()
             self.render_all()
 
+    def toggle_chat_log(self, on: bool) -> None:
+        self.chat_log.set_enabled(on)
+        self.config["chat_log"] = on
+        self.save_config()
+        if on:
+            self.statusBar().showMessage(_("Chat log on: {folder}").format(folder=CHATLOG_DIR), 8000)
+
     def toggle_quiet(self, on: bool) -> None:
         self.quiet.enabled = on
         self.config["quiet_mode"] = on
@@ -768,6 +786,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self._closing = True
         release_active()  # a start from now on opens a new window (also restart_app)
         self.live_watch.stop()
+        self.chat_log.close()
         self._flush_timer.stop()
         self._render_timer.stop()
         self._render_step_timer.stop()

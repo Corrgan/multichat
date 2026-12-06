@@ -93,6 +93,7 @@ def load_config() -> dict:
         # own highlight words (View → Highlight words): lines containing one get a colour and count on the tab
         "highlight_words": [],
         "quiet_mode": False,  # View → Quiet mode during raids/spam (chat/quiet.py)
+        "chat_log": False,  # View → Save chat log on this computer (chat/chat_log.py)
         "_warnings": [],
     }
     if not CONFIG.exists():
@@ -124,7 +125,7 @@ def load_config() -> dict:
     cfg["groups"] = clean_groups(data.get("groups"), cfg["channels"])
     cfg["active_group"] = max(0, min(len(cfg["groups"]) - 1, pick(data.get("active_group"), 0)))
     cfg["side_by_side"] = pick(data.get("side_by_side"), False)
-    for key in ("on_top", "extra_emotes", "debug_log", "check_updates", "web_vote", "quiet_mode"):
+    for key in ("on_top", "extra_emotes", "debug_log", "check_updates", "web_vote", "quiet_mode", "chat_log"):
         cfg[key] = pick(data.get(key), cfg[key])
     cfg["language"] = pick(data.get("language"), "auto") or "auto"
     cfg["chat_font"] = max(9, min(40, pick(data.get("chat_font"), 14)))
