@@ -62,6 +62,7 @@ FAILURE_NOTIFY_BATCH = 8
 # rebuilt once (needs_compaction), which empties that list.
 COMPACT_AFTER = 8000
 MENTION_BG = "#4d1b26"  # lines that name you (the account you are logged in with)
+KEYWORD_BG = "#173a47"  # lines with one of your highlight words (View → Highlight words)
 
 
 def own_pattern(name: str):
@@ -117,6 +118,7 @@ class ChatView(QTextBrowser):
         self.alerts_cfg: dict = dict(alerts.DEFAULT_ALERTS)  # which events are highlighted
         # platform → (pattern, user ID, lower-case name) of the account you are logged in with
         self.own: dict[str, tuple] = {}
+        self.keywords: re.Pattern | None = None  # highlight words, see set_keywords()
         self._icons: dict = {}
         self._apply_style()
         self._images = ImageTransfers(self, max_active=MAX_IMAGE_ACTIVE, max_waiting=MAX_IMAGE_WAITING,
@@ -738,16 +740,34 @@ class ChatView(QTextBrowser):
             self.scroll_to_bottom()
         return done
 
+    def _written_by_me(self, m: ChatMessage) -> bool:
+        own = self.own.get(m.platform)
+        if not own:
+            return False
+        _pattern, user_id, name = own
+        return bool(user_id and m.user_id == user_id) or m.user.lower() == name
+
     def mentions_me(self, m: ChatMessage) -> bool:
         """The message names the account you are logged in with on its platform (your own
         messages don't count)."""
         own = self.own.get(m.platform)
-        if not own or not m.text:
+        if not own or not m.text or self._written_by_me(m):
             return False
-        pattern, user_id, name = own
-        if (user_id and m.user_id == user_id) or m.user.lower() == name:
-            return False
-        return bool(pattern.search(m.text))
+        return bool(own[0].search(m.text))
+
+    def set_keywords(self, words: list[str]) -> None:
+        """Highlight words: whole words, any case (\"clip\" matches \"Clip!\" but not \"clipboard\")."""
+        words = [w for w in words if w]
+        self.keywords = (re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, words)) + r")(?!\w)", re.IGNORECASE)
+                         if words else None)
+
+    def keyword_hit(self, m: ChatMessage) -> bool:
+        """The message contains one of your highlight words (your own messages don't count)."""
+        return bool(self.keywords and m.text and not self._written_by_me(m) and self.keywords.search(m.text))
+
+    def wants_attention(self, m: ChatMessage) -> bool:
+        """Counted on a hidden group's tab: mentions and highlight words."""
+        return self.mentions_me(m) or self.keyword_hit(m)
 
     def items(self, msgs) -> list:
         """Messages → (uid, html, background) for append_many/rebuild/update_messages."""
@@ -756,6 +776,8 @@ class ChatView(QTextBrowser):
             bg = alerts.COLORS[m.event][0] if m.event and alerts.is_alert(m, self.alerts_cfg) else None
             if bg is None and self.mentions_me(m):
                 bg = MENTION_BG
+            elif bg is None and self.keyword_hit(m):
+                bg = KEYWORD_BG
             out.append((m.uid, self.message_html(m), bg))
         return out
 

@@ -137,6 +137,7 @@ class GroupsMixin:
             v.alerts_cfg = self.panels[0].view.alerts_cfg
             v.selected = self.panels[0].view.selected
             v.own = self.panels[0].view.own
+            v.keywords = self.panels[0].view.keywords
         panel.toggle_row.connect(self.toggle_row)
         panel.connect_group.connect(self.connect_group)
         panel.disconnect_group.connect(self.disconnect_group)
@@ -169,6 +170,7 @@ class GroupsMixin:
         panel.view.alerts_cfg = first.alerts_cfg
         panel.view.selected = first.selected
         panel.view.own = first.own
+        panel.view.keywords = first.keywords
         if panel.video is not None:
             panel.video.setVisible(self.video_action.isChecked())
         return self._append_panel(panel)  # already in the splitter: only moves to the end (same parent)
