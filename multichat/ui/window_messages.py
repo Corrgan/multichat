@@ -112,6 +112,10 @@ class MessagesMixin:
                 self.overlay.publish(message_payload(msg, self.view.alerts_cfg, groups))
             self.mod.observe(msg)
         self._msg_count += len(batch)
+        if self.chat_log.enabled:  # View → Save chat log (local, opt-in)
+            for msg in batch:
+                self.chat_log.write(msg)
+            self.chat_log.flush()
         switched = self.quiet.feed(time.monotonic(), len(batch))
         if switched is True:
             self.statusBar().showMessage(_("Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts "
