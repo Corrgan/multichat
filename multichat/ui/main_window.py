@@ -28,6 +28,7 @@ from ..accounts.web import WebLogins
 from ..chat import EmoteStore
 from ..chat.first_chatters import FirstChatters
 from ..chat.message_log import MessageLog
+from ..chat.quiet import QuietMode
 from ..core import i18n
 from ..core.config import CONF_DIR, OVERLAY_PORT, clean_groups, clean_words, load_config, load_config_apps, save_config
 from .. import __version__ as APP_VERSION
@@ -157,6 +158,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             )
         self._msg_count = 0
         self.first_chatters = FirstChatters()  # first message of Kick/YouTube chatters this session
+        self.quiet = QuietMode()  # View → Quiet mode during raids/spam
         self.watchdog = Watchdog(self, self._perf_stats)
         self.live_watch = LiveWatch(self)  # which entered channels are live – dots on rows and tabs
         self.live_watch.changed.connect(self._live_changed)
@@ -196,6 +198,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             v.set_font_px(self.config["chat_font"])
             v.alerts_cfg = self.config["alerts"]
             v.set_keywords(self.config["highlight_words"])
+        self.quiet_action.setChecked(bool(self.config.get("quiet_mode")))
         if self.config["video"].get("low_resources"):
             self.low_action.setChecked(True)  # applies it to the views (the video panels read the setting)
         self.latency_action.blockSignals(True)  # the panels read the setting themselves
@@ -336,6 +339,11 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                                          "and catches up after waits. Turn it off if the videos stall often."))
         view.setToolTipsVisible(True)
         self.latency_action.toggled.connect(self.toggle_low_latency)
+        self.quiet_action = view.addAction(_("Quiet mode during raids/spam"))
+        self.quiet_action.setCheckable(True)
+        self.quiet_action.setToolTip(_("When the chat runs faster than one can read (15 lines per second), only "
+                                       "mods, VIPs, subs, alerts and mentions are shown until it calms down."))
+        self.quiet_action.toggled.connect(self.toggle_quiet)
         self.low_action = view.addAction(_("Low resources"))
         self.low_action.setCheckable(True)
         self.low_action.setToolTip(_("For streaming and chatting on one PC: emotes are not animated and "
@@ -679,6 +687,11 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                 v.alerts_cfg = self.config["alerts"]
             self.save_config()
             self.render_all()
+
+    def toggle_quiet(self, on: bool) -> None:
+        self.quiet.enabled = on
+        self.config["quiet_mode"] = on
+        self.save_config()
 
     def edit_keywords(self) -> None:
         text, ok = QInputDialog.getText(
