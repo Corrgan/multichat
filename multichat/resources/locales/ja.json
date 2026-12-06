@@ -385,5 +385,14 @@
   "Offline models for the ticked languages are ready.": "チェックした言語のオフラインモデルは準備完了です。",
   "Downloading … {done} of {total} MB": "ダウンロード中 … {total} MB 中 {done} MB",
   "Download failed: {error}": "ダウンロードに失敗しました: {error}",
-  "Model download cancelled": "モデルのダウンロードを中止しました"
+  "Model download cancelled": "モデルのダウンロードを中止しました",
+  "Moderation": "モデレーション",
+  "Delete last message of the selected user": "選択したユーザーの最後のメッセージを削除",
+  "Timeout selected user (10 min)": "選択したユーザーをタイムアウト (10分)",
+  "Pause chat (stop scrolling)": "チャットを一時停止 (スクロール停止)",
+  "Chat paused – Ctrl+Shift+P resumes": "チャット一時停止中 – Ctrl+Shift+P で再開",
+  "Chat resumed": "チャットを再開しました",
+  "Select a user first (click the name)": "先にユーザーを選択してください (名前をクリック)",
+  "No message of {user} to delete": "{user} の削除できるメッセージはありません",
+  "Timeout is not possible for {user}": "{user} はタイムアウトできません"
 }

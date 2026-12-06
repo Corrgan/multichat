@@ -362,6 +362,19 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.accounts_menu.aboutToShow.connect(self._fill_accounts_menu)
         self._fill_accounts_menu()
 
+        mod = mb.addMenu(_("Moderation"))
+        for label, key, slot in (
+            (_("Delete last message of the selected user"), "Ctrl+Shift+D", self.mod.shortcut_delete),
+            (_("Timeout selected user (10 min)"), "Ctrl+Shift+T", self.mod.shortcut_timeout),
+        ):
+            a = mod.addAction(label)
+            a.setShortcut(QKeySequence(key))
+            a.triggered.connect(lambda _checked=False, f=slot: f())
+        self.pause_action = mod.addAction(_("Pause chat (stop scrolling)"))
+        self.pause_action.setCheckable(True)
+        self.pause_action.setShortcut(QKeySequence("Ctrl+Shift+P"))
+        self.pause_action.toggled.connect(self.pause_chat)
+
         ov = mb.addMenu(_("Overlay"))
         self.overlay_action = ov.addAction(_("OBS overlay active"))
         self.overlay_action.setCheckable(True)
@@ -449,6 +462,11 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.statusBar().showMessage(
             _("Log copied (tokens/secrets redacted) – file: {path}").format(path=LOG_FILE), 10000
         )
+
+    def pause_chat(self, on: bool) -> None:
+        for v in self.views():
+            v.set_paused(on)
+        self.statusBar().showMessage(_("Chat paused – Ctrl+Shift+P resumes") if on else _("Chat resumed"), 5000)
 
     def change_font(self, step: int) -> None:
         px = self.view.font_px + step if step else DEFAULT_FONT

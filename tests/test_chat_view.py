@@ -317,3 +317,13 @@ def test_negative_image_cache_and_each_retry_batch_are_bounded(app, monkeypatch)
     assert len(v.failed) == 5 and not changed
     assert [k for k, d in v.failed.items() if d == chat_view.RETRYING] == requested
     v.close()
+
+
+def test_pause_keeps_the_view_until_resumed(app):
+    v = ChatView()
+    v.set_paused(True)
+    v._set_follow(True)  # scrolling to the bottom while paused does not follow again
+    assert v.follow is False
+    v.set_paused(False)
+    assert v.follow is True
+    v.close()

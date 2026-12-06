@@ -268,3 +268,34 @@ def test_old_user_info_reply_cannot_restore_previous_account_card(window, app, m
     deliver_result(app, old)
     assert card.info_labels["created"].text().startswith("2025")
     assert w.mod._info and all(info.get("created", "").startswith("2025") for _, info in w.mod._info.values())
+
+
+def test_shortcuts_need_a_selection_and_moderator_rights(monkeypatch):
+    """Ctrl+Shift+D/T act on the selected user only, with a hint instead of a silent no-op."""
+    from types import SimpleNamespace
+
+    from multichat.chat.models import ChatMessage
+    from multichat.ui.moderation.actions import ModActions
+
+    shown, done = [], []
+    status = SimpleNamespace(showMessage=lambda text, _ms=0: shown.append(text))
+    win = SimpleNamespace(statusBar=lambda: status)
+    mod = ModActions.__new__(ModActions)  # no Qt object needed for these checks
+    mod.win, mod.selected = win, None
+    monkeypatch.setattr(ModActions, "moderate", lambda self, m, action, seconds=0: done.append((m.user, action, seconds)))
+    mod.shortcut_timeout()
+    assert done == [] and shown and "Select" in shown[-1]
+
+    m = ChatMessage("twitch", "chan", "Spammer", "x", user_id="42", msg_id="a")
+    mod.selected = m
+    monkeypatch.setattr(ModActions, "can_moderate", lambda self, msg: False)
+    monkeypatch.setattr(ModActions, "mod_hint", lambda self, msg: "not a mod")
+    mod.shortcut_timeout()
+    assert done == [] and shown[-1] == "not a mod"
+
+    monkeypatch.setattr(ModActions, "can_moderate", lambda self, msg: True)
+    mod.shortcut_timeout()
+    assert done == [("Spammer", "timeout", 600)]
+    monkeypatch.setattr(ModActions, "last_deletable", lambda self, msg: msg)
+    mod.shortcut_delete()
+    assert done[-1] == ("Spammer", "delete", 0)
