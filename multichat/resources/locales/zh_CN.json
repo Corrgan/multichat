@@ -385,5 +385,8 @@
   "Offline models for the ticked languages are ready.": "所选语言的离线模型已就绪。",
   "Downloading … {done} of {total} MB": "正在下载 … {done} / {total} MB",
   "Download failed: {error}": "下载失败：{error}",
-  "Model download cancelled": "已取消模型下载"
+  "Model download cancelled": "已取消模型下载",
+  "Highlight words …": "高亮关键词 …",
+  "Highlight words": "高亮关键词",
+  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "要高亮的词，用逗号分隔（例如：游戏名, clip, bug）。\n包含其中任一词的行会被着色，并在分组标签上计数。"
 }

@@ -385,5 +385,8 @@
   "Offline models for the ticked languages are ready.": "Offline-Modelle für die angehakten Sprachen sind bereit.",
   "Downloading … {done} of {total} MB": "Lade herunter … {done} von {total} MB",
   "Download failed: {error}": "Herunterladen fehlgeschlagen: {error}",
-  "Model download cancelled": "Herunterladen der Modelle abgebrochen"
+  "Model download cancelled": "Herunterladen der Modelle abgebrochen",
+  "Highlight words …": "Hervorgehobene Wörter …",
+  "Highlight words": "Hervorgehobene Wörter",
+  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "Wörter zum Hervorheben, durch Kommas getrennt (z. B. das Spiel, clip, bug).\nZeilen mit einem davon werden eingefärbt und am Tab der Gruppe gezählt."
 }

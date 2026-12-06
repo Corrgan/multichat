@@ -351,3 +351,24 @@ def test_emote_source_labels():
     assert chat_view.emote_source("https://static-cdn.jtvnw.net/emoticons/v2/1/default/dark/2.0") == "Twitch"
     assert chat_view.emote_source("https://files.kick.com/emotes/1/fullsize") == "Kick"
     assert chat_view.emote_source("https://example.invalid/x.png") == ""
+
+
+def test_highlight_words_match_whole_words_not_own_lines(app):
+    import re as _re
+
+    from multichat.chat.models import ChatMessage
+
+    v = ChatView()
+    v.set_keywords(["clip", "Elden Ring"])
+    hit = ChatMessage("twitch", "c", "Viewer", "CLIP that!")
+    part = ChatMessage("twitch", "c", "Viewer", "copy to clipboard")
+    game = ChatMessage("twitch", "c", "Viewer", "is this elden ring?")
+    assert v.keyword_hit(hit) and v.keyword_hit(game) and not v.keyword_hit(part)
+    v.own["twitch"] = (_re.compile("nobody"), "1", "me")
+    mine = ChatMessage("twitch", "c", "Me", "clip it", user_id="1")
+    assert not v.keyword_hit(mine)
+    assert v.wants_attention(hit) and not v.wants_attention(part)
+    assert v.items([hit])[0][2] == chat_view.KEYWORD_BG
+    v.set_keywords([])
+    assert not v.keyword_hit(hit)
+    v.close()

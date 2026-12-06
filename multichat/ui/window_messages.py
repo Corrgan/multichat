@@ -112,7 +112,7 @@ class MessagesMixin:
                 continue
             if panel not in visible:  # counter on the tab
                 panel.unread += len(shown)
-                panel.mentions += sum(panel.view.mentions_me(m) for m in shown)
+                panel.mentions += sum(panel.view.wants_attention(m) for m in shown)
             v = panel.view
             if not v.follow:
                 # scrolled up: the view stays as it is (appending would also drop lines at the top and

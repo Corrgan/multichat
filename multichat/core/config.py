@@ -51,6 +51,20 @@ def _backup_broken(reason: str) -> str:
     return f"{CONFIG} was unreadable ({reason}) – kept as {dest.name}, starting with defaults"
 
 
+MAX_HIGHLIGHT_WORDS = 30
+
+
+def clean_words(words) -> list[str]:
+    """Highlight words: strings only, trimmed, no empty ones or duplicates, at most 30 of 40 characters."""
+    out: list[str] = []
+    for w in words:
+        if isinstance(w, str):
+            w = w.strip()[:40]
+            if w and w.lower() not in (x.lower() for x in out):
+                out.append(w)
+    return out[:MAX_HIGHLIGHT_WORDS]
+
+
 def load_config() -> dict:
     """Settings with defaults. Unknown or wrongly typed values are ignored, so a damaged or
     hand-edited file never stops the app; a file that isn't JSON at all is kept as a backup.
@@ -76,6 +90,8 @@ def load_config() -> dict:
         # source languages translated automatically (chat/translate.py); None = not chosen yet, the
         # defaults then follow the app language
         "translate_languages": None,
+        # own highlight words (View → Highlight words): lines containing one get a colour and count on the tab
+        "highlight_words": [],
         "_warnings": [],
     }
     if not CONFIG.exists():
@@ -116,6 +132,9 @@ def load_config() -> dict:
     for k, default in DEFAULT_ALERTS.items():
         value = pick(al.get(k), default)
         cfg["alerts"][k] = max(0, min(1_000_000, value)) if k.startswith("min_") else value
+    words = data.get("highlight_words")
+    if isinstance(words, list):
+        cfg["highlight_words"] = clean_words(words)
     langs = data.get("translate_languages")
     if isinstance(langs, list):
         cfg["translate_languages"] = [c for c in langs if isinstance(c, str)][:20]

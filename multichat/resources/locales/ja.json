@@ -385,5 +385,8 @@
   "Offline models for the ticked languages are ready.": "チェックした言語のオフラインモデルは準備完了です。",
   "Downloading … {done} of {total} MB": "ダウンロード中 … {total} MB 中 {done} MB",
   "Download failed: {error}": "ダウンロードに失敗しました: {error}",
-  "Model download cancelled": "モデルのダウンロードを中止しました"
+  "Model download cancelled": "モデルのダウンロードを中止しました",
+  "Highlight words …": "強調する単語 …",
+  "Highlight words": "強調する単語",
+  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "強調する単語をカンマ区切りで入力（例: ゲーム名, clip, bug）。\nいずれかを含む行は色付けされ、グループのタブで数えられます。"
 }

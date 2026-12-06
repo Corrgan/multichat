@@ -18,7 +18,7 @@ from PyQt6.QtCore import QEvent, QObject, QProcess, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QImageReader, QKeySequence
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPushButton, QSplitter, QStyle, QTabBar, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -28,7 +28,7 @@ from ..accounts.web import WebLogins
 from ..chat import EmoteStore
 from ..chat.message_log import MessageLog
 from ..core import i18n
-from ..core.config import CONF_DIR, OVERLAY_PORT, clean_groups, load_config, load_config_apps, save_config
+from ..core.config import CONF_DIR, OVERLAY_PORT, clean_groups, clean_words, load_config, load_config_apps, save_config
 from .. import __version__ as APP_VERSION
 from ..core.constants import LOGIN_DOCS, NAMES, PLATFORMS, REPO_SLUG, REPO_URL, version_tuple
 from ..core.i18n import _
@@ -193,6 +193,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         for v in self.views():
             v.set_font_px(self.config["chat_font"])
             v.alerts_cfg = self.config["alerts"]
+            v.set_keywords(self.config["highlight_words"])
         self.latency_action.blockSignals(True)  # the panels read the setting themselves
         self.latency_action.setChecked(bool(self.config["video"].get("low_latency", True)))
         self.latency_action.blockSignals(False)
@@ -332,6 +333,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         view.setToolTipsVisible(True)
         self.latency_action.toggled.connect(self.toggle_low_latency)
         view.addAction(_("Alerts …")).triggered.connect(self.edit_alerts)
+        view.addAction(_("Highlight words …")).triggered.connect(self.edit_keywords)
         view.addAction(_("Translation …")).triggered.connect(self.edit_translation)
         poll = view.addAction(_("Chat poll …"))
         poll.setShortcut(QKeySequence("Ctrl+P"))
@@ -649,6 +651,20 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                 v.alerts_cfg = self.config["alerts"]
             self.save_config()
             self.render_all()
+
+    def edit_keywords(self) -> None:
+        text, ok = QInputDialog.getText(
+            self, _("Highlight words"),
+            _("Words to highlight, separated by commas (e.g. the game, clip, bug).\n"
+              "Lines with one of them get a colour and count on the group's tab."),
+            text=", ".join(self.config["highlight_words"]))
+        if not ok:
+            return
+        self.config["highlight_words"] = clean_words(text.split(","))
+        for v in self.views():
+            v.set_keywords(self.config["highlight_words"])
+        self.save_config()
+        self.render_all()
 
     def edit_translation(self) -> None:
         t = self.translations

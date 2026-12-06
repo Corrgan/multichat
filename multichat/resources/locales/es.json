@@ -385,5 +385,8 @@
   "Offline models for the ticked languages are ready.": "Los modelos sin conexión para los idiomas marcados están listos.",
   "Downloading … {done} of {total} MB": "Descargando … {done} de {total} MB",
   "Download failed: {error}": "La descarga falló: {error}",
-  "Model download cancelled": "Descarga de modelos cancelada"
+  "Model download cancelled": "Descarga de modelos cancelada",
+  "Highlight words …": "Palabras resaltadas …",
+  "Highlight words": "Palabras resaltadas",
+  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "Palabras para resaltar, separadas por comas (p. ej. el juego, clip, bug).\nLas líneas que contengan una se colorean y cuentan en la pestaña del grupo."
 }

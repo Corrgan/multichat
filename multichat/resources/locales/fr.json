@@ -385,5 +385,8 @@
   "Offline models for the ticked languages are ready.": "Les modèles hors ligne pour les langues cochées sont prêts.",
   "Downloading … {done} of {total} MB": "Téléchargement … {done} sur {total} Mo",
   "Download failed: {error}": "Échec du téléchargement : {error}",
-  "Model download cancelled": "Téléchargement des modèles annulé"
+  "Model download cancelled": "Téléchargement des modèles annulé",
+  "Highlight words …": "Mots à surligner …",
+  "Highlight words": "Mots à surligner",
+  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "Mots à surligner, séparés par des virgules (p. ex. le jeu, clip, bug).\nLes lignes qui en contiennent un sont colorées et comptées sur l’onglet du groupe."
 }
