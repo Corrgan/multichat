@@ -422,5 +422,7 @@
   "Kicks: {n}": "Kicks: {n}",
   "Raids: {n} ({viewers} viewers)": "レイド: {n}（{viewers}人）",
   "Super Chats: {n}": "スーパーチャット: {n}",
-  "First message in this session": "このセッションで初めてのメッセージ"
+  "First message in this session": "このセッションで初めてのメッセージ",
+  "Low resources": "省リソース",
+  "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "1台のPCで配信とチャットをする場合に: エモートのアニメーションを止め、動画を360pで再生します。"
 }

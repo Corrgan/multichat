@@ -196,6 +196,8 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             v.set_font_px(self.config["chat_font"])
             v.alerts_cfg = self.config["alerts"]
             v.set_keywords(self.config["highlight_words"])
+        if self.config["video"].get("low_resources"):
+            self.low_action.setChecked(True)  # applies it to the views (the video panels read the setting)
         self.latency_action.blockSignals(True)  # the panels read the setting themselves
         self.latency_action.setChecked(bool(self.config["video"].get("low_latency", True)))
         self.latency_action.blockSignals(False)
@@ -334,6 +336,11 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                                          "and catches up after waits. Turn it off if the videos stall often."))
         view.setToolTipsVisible(True)
         self.latency_action.toggled.connect(self.toggle_low_latency)
+        self.low_action = view.addAction(_("Low resources"))
+        self.low_action.setCheckable(True)
+        self.low_action.setToolTip(_("For streaming and chatting on one PC: emotes are not animated and "
+                                     "videos play in 360p."))
+        self.low_action.toggled.connect(self.toggle_low_resources)
         view.addAction(_("Alerts …")).triggered.connect(self.edit_alerts)
         view.addAction(_("Highlight words …")).triggered.connect(self.edit_keywords)
         view.addAction(_("Translation …")).triggered.connect(self.edit_translation)

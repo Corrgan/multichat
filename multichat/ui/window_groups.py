@@ -14,7 +14,7 @@ from ..core.config import MAX_GROUPS
 from ..core.constants import NAMES
 from ..core.i18n import _
 from ..video.tiles import VideoPanel
-from .chat_view import ChatView
+from .chat_view import MAX_ANIMATED, ChatView
 from .groups import GroupPanel, normalize_channel, uptime_text, viewers_text
 from .moderation import ActionBar
 from .poll_box import PollBox
@@ -138,6 +138,7 @@ class GroupsMixin:
             v.selected = self.panels[0].view.selected
             v.own = self.panels[0].view.own
             v.keywords = self.panels[0].view.keywords
+            v.max_animated = self.panels[0].view.max_animated
         panel.toggle_row.connect(self.toggle_row)
         panel.connect_group.connect(self.connect_group)
         panel.disconnect_group.connect(self.disconnect_group)
@@ -171,6 +172,7 @@ class GroupsMixin:
         panel.view.selected = first.selected
         panel.view.own = first.own
         panel.view.keywords = first.keywords
+        panel.view.max_animated = first.max_animated
         if panel.video is not None:
             panel.video.setVisible(self.video_action.isChecked())
         return self._append_panel(panel)  # already in the splitter: only moves to the end (same parent)
@@ -406,6 +408,17 @@ class GroupsMixin:
                 seen[msg.shared_id] = msg.uid
                 while len(seen) > MAX_SHARED_SEEN:
                     seen.popitem(last=False)
+
+    def toggle_low_resources(self, on: bool) -> None:
+        """View → Low resources: emotes not animated, videos in 360p – for streaming and chatting on one PC."""
+        self.config["video"]["low_resources"] = on
+        for v in self.views():
+            v.max_animated = 0 if on else MAX_ANIMATED
+            v.update_animations()
+        for panel in self.panels:
+            if panel.video is not None:
+                panel.video.set_low_resources(on)
+        self.save_config()
 
     def toggle_low_latency(self, on: bool) -> None:
         """View → Low video delay: running streams are opened again with the new setting."""
