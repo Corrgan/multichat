@@ -13,9 +13,9 @@ import re
 import time
 from collections import OrderedDict
 
-from PyQt6.QtCore import QBuffer, QByteArray, QObject, QPoint, QSize, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QBuffer, QByteArray, QEvent, QObject, QPoint, QPointF, QSize, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QImage, QMovie, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument
-from PyQt6.QtWidgets import QTextBrowser, QToolButton
+from PyQt6.QtWidgets import QTextBrowser, QToolButton, QToolTip
 
 from ..chat import alerts
 from ..chat.models import ChatMessage, user_key
@@ -34,6 +34,7 @@ MAX_CACHED = 1500  # distinct images kept in memory
 MAX_CACHE_BYTES = 32 * 1024 * 1024
 MAX_IMAGE_ACTIVE = 8
 MAX_IMAGE_WAITING = 96
+MAX_EMOTE_CODES = 4000  # remembered emote names for tooltips (a few hundred bytes each)
 MAX_MOVIES = 128
 MAX_MOVIE_BYTES = 16 * 1024 * 1024  # encoded animation buffers across the view
 MAX_MOVIE_WORKING_BYTES = 32 * 1024 * 1024  # charge source/scratch/scaled surfaces before creating QMovie
@@ -76,6 +77,26 @@ def _allowed_url(url: QUrl) -> bool:
     return image_io.allowed_image_url(url)
 
 
+# Where an emote comes from, by its image address – shown in the tooltip next to what you type
+EMOTE_SOURCES = (
+    ("cdn.7tv.app", "7TV"),
+    ("cdn.betterttv.net", "BTTV"),
+    ("cdn.frankerfacez.com", "FFZ"),
+    ("static-cdn.jtvnw.net/bits", "Twitch Cheer"),
+    ("static-cdn.jtvnw.net", "Twitch"),
+    ("files.kick.com", "Kick"),
+    ("yt3.ggpht.com", "YouTube"),
+    ("googleusercontent.com", "YouTube"),
+)
+
+
+def emote_source(url: str) -> str:
+    for part, label in EMOTE_SOURCES:
+        if part in url:
+            return label
+    return ""
+
+
 class ChatView(QTextBrowser):
     """Chat view that loads emote images asynchronously."""
 
@@ -115,6 +136,8 @@ class ChatView(QTextBrowser):
         self._playing: set[str] = set()
         self.pending: set[str] = set()
         self.failed: OrderedDict[str, float] = OrderedDict()  # URL → time of the next attempt
+        # image URL → what you type for this emote (tooltip); bounded like the image cache
+        self.emote_codes: OrderedDict[str, str] = OrderedDict()
         self._attempts: dict[str, int] = {}  # failed attempts in a row, for the URLs in `failed`
         self._failure_notifications: OrderedDict[str, None] = OrderedDict()
         self._failure_timer = QTimer(self, singleShot=True, interval=0)
@@ -768,6 +791,37 @@ class ChatView(QTextBrowser):
         if target is not None:
             self.name_clicked.emit(target)
 
+    def emote_tip_at(self, pos) -> str | None:
+        """Tooltip for the emote at this viewport position: what you type (and where it comes from)."""
+        doc_pos = QPointF(pos.x() + self.horizontalScrollBar().value(), pos.y() + self.verticalScrollBar().value())
+        i = self.document().documentLayout().hitTest(doc_pos, Qt.HitTestAccuracy.ExactHit)
+        if i < 0:
+            return None
+        cur = QTextCursor(self.document())
+        for p in (i + 1, i):  # the character right of the hit, then left of it
+            if not 0 < p < self.document().characterCount():
+                continue
+            cur.setPosition(p)
+            fmt = cur.charFormat()
+            if fmt.isImageFormat():
+                url = fmt.toImageFormat().name()
+                code = self.emote_codes.get(url)
+                if code:
+                    src = emote_source(url)
+                    return f"{code}\n{src}" if src else code
+        return None
+
+    def viewportEvent(self, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.ToolTip:
+            tip = self.emote_tip_at(event.pos())
+            if tip:
+                QToolTip.showText(event.globalPos(), tip, self.viewport())
+            else:
+                QToolTip.hideText()
+                event.ignore()
+            return True
+        return super().viewportEvent(event)
+
     def contextMenuEvent(self, event) -> None:  # noqa: N802
         target = self.message_at(event.pos())
         if target is not None:
@@ -780,6 +834,11 @@ class ChatView(QTextBrowser):
         kind, value, alt = part
         if kind == "emote" and value not in self.failed:
             self.touch(value)
+            if alt:
+                self.emote_codes[value] = alt
+                self.emote_codes.move_to_end(value)
+                if len(self.emote_codes) > MAX_EMOTE_CODES:
+                    self.emote_codes.popitem(last=False)
             return f"<img src='{html.escape(value, quote=True)}' height='{self.emote_h}' align='middle'>"
         return html.escape(alt if kind == "emote" else value)
 
