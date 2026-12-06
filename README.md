@@ -151,6 +151,15 @@ docs/                 additional documentation
 - **Moderation context:** the selected user and card retain their channel even when that user writes in another channel. The card, action bar and ban confirmation show the target channel; opening a different channel's message changes it explicitly. Cross-channel history labels each message's channel.
 - **Moderator check:** MultiChat asks Twitch which channels you moderate; on Kick and YouTube it knows your own channel. In addition, the badge on your own chat messages counts. Where you are known **not** to be a moderator, the moderation actions are hidden.
 - **Alerts:** subs, resubs, gifted subs, raids/hosts, bits/Kicks, Super Chats and memberships are shown with a headline and highlighted in the chat and in the OBS overlay. **View → Alerts …** turns each kind on or off and sets minimum values (e.g. bits from 100). The alert settings of the streamer (StreamElements, Streamlabs …) can't be read by other apps, so set values that match them. Events below the minimum are still shown, without highlight. Follows aren't part of the chat and are not shown.
+- **Viewer counts:** a live group's tab also shows how many people are watching over all platforms that say (e.g. `Main · 1:23 · 👥 1.2k`); the tooltip lists it per channel. Twitch and Kick report it with the live check, YouTube from the “… watching now” counter of the live page.
+- **Emote tooltip:** hovering an emote shows what you type to use it (e.g. `KEKW`) and where it comes from (7TV, BTTV, FFZ, Twitch, Kick, YouTube).
+- **First message in this session:** Twitch marks a chatter's first message itself; for Kick and YouTube MultiChat adds the same note to a chatter's first line – after a 15-minute warm-up per channel, so not everyone counts as new right after connecting.
+- **View → Highlight words …:** a comma-separated list of your own words (game name, clip, bug …). Lines that contain one – as a whole word, any case, not your own messages – get their own background and count like mentions on a hidden group's tab.
+- **View → Quiet mode during raids/spam …** (off by default): choose the groups it applies to and the pace that switches it on (default 15 lines per second over 5 s, settable from 3 to 500). While it is on, only the broadcaster, moderators, VIPs, subscribers/members, alerts and lines with mentions or highlight words are shown; it ends after 30 s below 5 lines per second and says how many lines were not shown. Each group measures its own pace; the OBS overlay and the history keep everything.
+- **Moderation menu** (shortcuts): **Ctrl+Shift+D** deletes the selected user's last message, **Ctrl+Shift+T** times them out for 10 minutes, **Ctrl+Shift+P** pauses the chat (no scrolling) until pressed again. Without a selected user or moderator rights the status bar says why.
+- **View → Low resources:** for streaming and chatting on the same PC – emotes stay still (first frame only) and all video tiles play in 360p whatever quality is chosen; running streams are reopened. Saved with the video settings.
+- **View → Save chat log on this computer** (off by default): one JSON-lines file per channel and day in `~/.local/state/multichat/chatlog/`, readable only by you and deleted after 30 days – e.g. to find a clip moment or keep a moderation record. Nothing is uploaded. **View → Open chat log folder** opens it.
+- **Stream summary:** disconnecting a group shows what happened since its first message, as copyable text – messages per platform, different chatters, subs/members, gifted subs, bits, Kicks, raids, Super Chats, lines with a note (first message, reply …) and the most viewers at once. An empty session shows nothing.
 - **View → Chat font size** (Ctrl + / Ctrl − / Ctrl 0) makes the chat text and emotes larger, e.g. to read it from further away. Only the chat changes, not the rest of the window.
 - **Input line at the bottom:** send to one platform or to all you're logged in to.
 - Settings: `~/.config/multichat/config.json` (readable only by you).
@@ -183,6 +192,15 @@ Chat on the left, one video tile per configured channel on the right. They start
 - **Twitch** plays through [Streamlink](https://streamlink.github.io/) with ad filtering: ad breaks are skipped (the tile then shows *skipping ad break* and the picture pauses briefly) instead of corrupting the picture mid-stream.
 - **YouTube** is loaded via `yt-dlp`, **Kick** directly via the Kick API. If a platform changes something, `pip install -U yt-dlp streamlink` (or rebuilding the AppImage) often helps.
 
+### Chat translation
+
+**View → Translation …** sets which languages are translated into the app language. Matching messages are translated automatically; the translation is shown in normal size with the original small and grey below it – in the chat and in the OBS overlay. Any message can also be translated with a right-click → **Translate**.
+
+- **Which lines:** 45 source languages can be chosen. Languages with their own script (Chinese, Japanese, Korean, Cyrillic – offered as “Ukrainian”, Arabic/Persian/Urdu, Hebrew, Hindi, Bengali, Thai, Greek) are recognised by their letters; Latin-script lines are classified on this computer (py3langid) and need at least two words and a clear result, so short chat (“lol”, “gg wp”) and your own language are left alone.
+- **Insults:** short abusive lines are translated even when the language is unsure or not chosen, so moderators understand them; with DeepL a glossary keeps them from being toned down (German and English).
+- **With a DeepL key** (entered in the same dialog, stored in the system keyring) DeepL translates. Equal texts share one request and a cache, so spam costs the quota once; after a failure automatic requests pause for a minute.
+- **Without a key** MultiChat translates on this computer: OPUS-MT models (Argos Translate, CC BY 4.0) run on the CPU via English. The dialog shows which models are missing and their size and downloads them on request (checked by SHA-256) into `~/.local/share/multichat/translate`; at most 4 models are kept in memory. Not part of the Windows build yet.
+
 ## Login setup (one-time)
 
 To send and moderate you need your own free developer app per platform (client ID + secret).
@@ -203,7 +221,7 @@ Then in MultiChat: **Accounts → Set up developer apps …** → enter client I
 ## OBS overlay
 
 1. Tick **Overlay → OBS overlay active**
-2. **Overlay → Copy overlay URL**
+2. **Overlay → Copy overlay URL** – or **Overlay → Overlay link with options …** to put the options below together in a dialog and copy the finished URL
 3. In OBS: add source → **Browser** → paste the URL, width/height e.g. 500 × 800
 
 The URL can be customised:
