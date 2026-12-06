@@ -10,6 +10,7 @@ import logging
 from ..chat import run_kick, run_twitch, run_twitch_eventsub, run_youtube
 from ..chat.models import source_key, twitch_channel
 from ..core.i18n import _
+from .dialogs import SummaryDialog
 from .groups import GroupPanel
 
 log = logging.getLogger("multichat")
@@ -94,6 +95,7 @@ class ConnectionsMixin:
         for key in panel.keys() - others:
             self.disconnect_key(key)
         self._after_connection_change()
+        self.show_summary([panel])
 
     def connect_all(self) -> None:
         self.save_config()
@@ -113,6 +115,15 @@ class ConnectionsMixin:
         self._update_conn_buttons()
         log.info("All connections closed")
         self.statusBar().showMessage(_("Disconnected – chats and videos stopped"), 5000)
+        self.show_summary(self.panels)
+
+    def show_summary(self, panels) -> None:
+        """Stream summary of the disconnected groups as copyable text (nothing for an empty session)."""
+        texts = [pn.stats.text(pn.title()) for pn in panels if pn.stats is not None and not pn.stats.empty()]
+        for pn in panels:
+            pn.stats = None
+        if texts and not getattr(self, "_closing", False):
+            SummaryDialog(self, "\n\n".join(texts)).show()
 
     def _after_connection_change(self) -> None:
         self._update_video()

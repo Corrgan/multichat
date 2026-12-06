@@ -409,5 +409,17 @@
   "Group": "グループ",
   "Platform icons": "プラットフォームのアイコン",
   "Highlight alerts (subs, raids …)": "アラートを強調 (サブ、レイド …)",
-  "Copy": "コピー"
+  "Copy": "コピー",
+  "Stream summary": "配信のまとめ",
+  "Stream summary: {group}": "配信のまとめ: {group}",
+  "{start} – {end} ({h} h {m:02d} min)": "{start} – {end}（{h}時間{m:02d}分）",
+  "Messages: {n}": "メッセージ: {n}",
+  "Different chatters: {n}": "チャット参加者数: {n}",
+  "Most viewers at once: {n}": "最大同時視聴者数: {n}",
+  "New subs / members: {n}": "新規サブスク / メンバー: {n}",
+  "Gifted subs: {n}": "ギフトサブ: {n}",
+  "Bits: {n}": "ビッツ: {n}",
+  "Kicks: {n}": "Kicks: {n}",
+  "Raids: {n} ({viewers} viewers)": "レイド: {n}（{viewers}人）",
+  "Super Chats: {n}": "スーパーチャット: {n}"
 }

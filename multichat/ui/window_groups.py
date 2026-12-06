@@ -304,6 +304,8 @@ class GroupsMixin:
             counts = [n for r, _up in live if (n := self._viewers(r.key())) is not None]
             if counts:  # the streamer's audience over all platforms that say
                 text += f" · 👥 {viewers_text(sum(counts))}"
+                if panel.stats is not None:
+                    panel.stats.see_viewers(sum(counts))
             if panel.unread:
                 text += f" ({'@' if panel.mentions else ''}{min(panel.unread, 999)})"
             if i < self.tabs.count():

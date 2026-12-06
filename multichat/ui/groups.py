@@ -130,6 +130,7 @@ class GroupPanel(QWidget):
         self.side = bool(config.get("side", True))  # one of the groups shown side by side (tick on its tab)
         self.unread = 0
         self.mentions = 0
+        self.stats = None  # SessionStats from the first message until the group is disconnected
         # Twitch shared chat: shared_id → uid of the copy this group shows (see panels_for)
         self.shared_seen: OrderedDict[str, int] = OrderedDict()
 

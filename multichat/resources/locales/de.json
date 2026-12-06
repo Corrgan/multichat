@@ -409,5 +409,17 @@
   "Group": "Gruppe",
   "Platform icons": "Plattform-Symbole",
   "Highlight alerts (subs, raids …)": "Alerts hervorheben (Subs, Raids …)",
-  "Copy": "Kopieren"
+  "Copy": "Kopieren",
+  "Stream summary": "Stream-Zusammenfassung",
+  "Stream summary: {group}": "Stream-Zusammenfassung: {group}",
+  "{start} – {end} ({h} h {m:02d} min)": "{start} – {end} ({h} Std. {m:02d} Min.)",
+  "Messages: {n}": "Nachrichten: {n}",
+  "Different chatters: {n}": "Verschiedene Chatter: {n}",
+  "Most viewers at once: {n}": "Höchste Zuschauerzahl: {n}",
+  "New subs / members: {n}": "Neue Subs / Mitglieder: {n}",
+  "Gifted subs: {n}": "Verschenkte Subs: {n}",
+  "Bits: {n}": "Bits: {n}",
+  "Kicks: {n}": "Kicks: {n}",
+  "Raids: {n} ({viewers} viewers)": "Raids: {n} ({viewers} Zuschauer)",
+  "Super Chats: {n}": "Super Chats: {n}"
 }

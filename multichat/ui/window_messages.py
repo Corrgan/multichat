@@ -10,6 +10,7 @@ import time
 
 from ..chat import ChatMessage, Deletion
 from ..chat.models import PollState
+from ..chat.session_stats import SessionStats
 from ..core.constants import FAVICONS
 from ..core.i18n import _
 from ..overlay.server import deletion_payload, message_payload
@@ -98,6 +99,10 @@ class MessagesMixin:
             batch.append(msg)
             self.translations.prepare(msg)  # a cached translation is shown at once, also in the overlay
             panels = self.panels_for(msg)
+            for pn in panels:  # stream summary when the group is disconnected
+                if pn.stats is None:
+                    pn.stats = SessionStats(msg.timestamp)
+                pn.stats.add(msg)
             self.message_log.add(msg, panels)  # also drops what no group counts among its newest
             if self.overlay.running:
                 groups = [i + 1 for i, pn in enumerate(self.panels) if pn in panels]
