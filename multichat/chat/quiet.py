@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Corrgan
+"""Quiet mode during raids and spam waves: while the chat runs faster than one can read,
+only lines from the channel's team and supporters (broadcaster, mods, VIPs, subs/members),
+alerts and lines that name you are shown. Switches itself off when it calms down."""
+from __future__ import annotations
+
+from collections import deque
+
+from .models import ChatMessage
+
+ON_RATE = 15.0  # messages per second over ON_WINDOW that switch it on
+ON_WINDOW = 5.0
+OFF_RATE = 5.0  # it ends when the last OFF_WINDOW seconds stayed below this …
+OFF_WINDOW = 30.0
+KEEP_ROLES = {"broadcaster", "moderator", "vip", "subscriber"}
+
+
+class QuietMode:
+    def __init__(self) -> None:
+        self.enabled = False  # View → Quiet mode during raids/spam
+        self.active = False
+        self.hidden = 0  # lines not shown since it switched on
+        self._arrivals: deque[tuple[float, int]] = deque()
+        self._since = 0.0
+
+    def _rate(self, now: float, window: float) -> float:
+        return sum(n for t, n in self._arrivals if t > now - window) / window
+
+    def feed(self, now: float, n: int) -> bool | None:
+        """Counts n arriving messages; returns True/False when the mode switched on/off, else None."""
+        self._arrivals.append((now, n))
+        while self._arrivals and self._arrivals[0][0] < now - OFF_WINDOW:
+            self._arrivals.popleft()
+        if not self.enabled:
+            if self.active:
+                self.active = False
+                return False
+            return None
+        if not self.active and self._rate(now, ON_WINDOW) >= ON_RATE:
+            self.active, self._since, self.hidden = True, now, 0
+            return True
+        if self.active and now - self._since >= OFF_WINDOW and self._rate(now, OFF_WINDOW) < OFF_RATE:
+            self.active = False
+            return False
+        return None
+
+    @staticmethod
+    def keeps(m: ChatMessage) -> bool:
+        """Shown even in quiet mode: alerts/notices and the team's and supporters' lines."""
+        return bool(m.event) or bool(KEEP_ROLES & set(m.badges))

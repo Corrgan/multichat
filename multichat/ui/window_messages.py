@@ -112,10 +112,21 @@ class MessagesMixin:
                 self.overlay.publish(message_payload(msg, self.view.alerts_cfg, groups))
             self.mod.observe(msg)
         self._msg_count += len(batch)
+        switched = self.quiet.feed(time.monotonic(), len(batch))
+        if switched is True:
+            self.statusBar().showMessage(_("Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts "
+                                           "and mentions are shown"), 10000)
+        elif switched is False:
+            self.statusBar().showMessage(_("Quiet mode ended ({n} lines were not shown)").format(n=self.quiet.hidden),
+                                         10000)
         self.count_votes(batch)
         visible = self._visible_panels()
         for panel in self.panels:
             shown = [m for m in batch if self.filters[m.platform].isChecked() and panel in self.panels_for(m)]
+            if self.quiet.active:
+                keep = [m for m in shown if self.quiet.keeps(m) or panel.view.wants_attention(m)]
+                self.quiet.hidden += len(shown) - len(keep)
+                shown = keep
             if not shown:
                 continue
             if panel not in visible:  # counter on the tab

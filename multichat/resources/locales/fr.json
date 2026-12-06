@@ -424,5 +424,9 @@
   "Super Chats: {n}": "Super Chats : {n}",
   "First message in this session": "Premier message de cette session",
   "Low resources": "Économie de ressources",
-  "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "Pour streamer et chatter sur un seul PC : emotes non animées, vidéos en 360p."
+  "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "Pour streamer et chatter sur un seul PC : emotes non animées, vidéos en 360p.",
+  "Quiet mode during raids/spam": "Mode calme pendant les raids/le spam",
+  "When the chat runs faster than one can read (15 lines per second), only mods, VIPs, subs, alerts and mentions are shown until it calms down.": "Quand le chat défile plus vite qu’on ne peut lire (15 lignes par seconde), seuls les modos, VIP, abonnés, alertes et mentions sont affichés jusqu’au retour au calme.",
+  "Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "Mode calme : le chat est très rapide – seuls les modos, VIP, abonnés, alertes et mentions sont affichés",
+  "Quiet mode ended ({n} lines were not shown)": "Mode calme terminé ({n} lignes non affichées)"
 }

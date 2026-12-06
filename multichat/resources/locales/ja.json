@@ -424,5 +424,9 @@
   "Super Chats: {n}": "スーパーチャット: {n}",
   "First message in this session": "このセッションで初めてのメッセージ",
   "Low resources": "省リソース",
-  "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "1台のPCで配信とチャットをする場合に: エモートのアニメーションを止め、動画を360pで再生します。"
+  "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "1台のPCで配信とチャットをする場合に: エモートのアニメーションを止め、動画を360pで再生します。",
+  "Quiet mode during raids/spam": "レイド/スパム時の静音モード",
+  "When the chat runs faster than one can read (15 lines per second), only mods, VIPs, subs, alerts and mentions are shown until it calms down.": "チャットが読めないほど速いとき（毎秒15行）、落ち着くまでモデレーター・VIP・サブスク・アラート・メンションだけを表示します。",
+  "Quiet mode: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "静音モード: チャットが非常に速いため、モデレーター・VIP・サブスク・アラート・メンションのみ表示",
+  "Quiet mode ended ({n} lines were not shown)": "静音モード終了（{n}行を非表示にしました）"
 }
