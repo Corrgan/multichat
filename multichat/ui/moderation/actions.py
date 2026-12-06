@@ -226,6 +226,39 @@ class ModActions(QObject):
         if last:
             self.moderate(last, "delete")
 
+    # ---- keyboard shortcuts (act on the selected user) --------------------- #
+    def _shortcut_target(self) -> ChatMessage | None:
+        m = self.selected
+        status = self.win.statusBar()
+        if m is None:
+            status.showMessage(_("Select a user first (click the name)"), 5000)
+            return None
+        if not self.can_moderate(m):
+            status.showMessage(self.mod_hint(m) or _("You are not a moderator in this channel"), 5000)
+            return None
+        return m
+
+    def shortcut_delete(self) -> None:
+        """Deletes the selected user's last message (keyboard shortcut)."""
+        m = self._shortcut_target()
+        if m is None:
+            return
+        last = self.last_deletable(m)
+        if last is None:
+            self.win.statusBar().showMessage(_("No message of {user} to delete").format(user=m.user), 5000)
+            return
+        self.moderate(last, "delete")
+
+    def shortcut_timeout(self, seconds: int = 600) -> None:
+        """Times out the selected user (keyboard shortcut, 10 minutes by default)."""
+        m = self._shortcut_target()
+        if m is None:
+            return
+        if not m.user_id:
+            self.win.statusBar().showMessage(_("Timeout is not possible for {user}").format(user=m.user), 5000)
+            return
+        self.moderate(m, "timeout", seconds)
+
     def timeout_menu(self, parent, msg_getter) -> QMenu:
         menu = QMenu(parent)
         for secs, label in TIMEOUTS:

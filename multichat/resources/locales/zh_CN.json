@@ -385,5 +385,14 @@
   "Offline models for the ticked languages are ready.": "所选语言的离线模型已就绪。",
   "Downloading … {done} of {total} MB": "正在下载 … {done} / {total} MB",
   "Download failed: {error}": "下载失败：{error}",
-  "Model download cancelled": "已取消模型下载"
+  "Model download cancelled": "已取消模型下载",
+  "Moderation": "管理",
+  "Delete last message of the selected user": "删除所选用户的最后一条消息",
+  "Timeout selected user (10 min)": "禁言所选用户 (10 分钟)",
+  "Pause chat (stop scrolling)": "暂停聊天（停止滚动）",
+  "Chat paused – Ctrl+Shift+P resumes": "聊天已暂停 – 按 Ctrl+Shift+P 继续",
+  "Chat resumed": "聊天已继续",
+  "Select a user first (click the name)": "请先选择用户（点击名字）",
+  "No message of {user} to delete": "没有可删除的 {user} 的消息",
+  "Timeout is not possible for {user}": "无法禁言 {user}"
 }

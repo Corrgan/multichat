@@ -385,5 +385,14 @@
   "Offline models for the ticked languages are ready.": "Los modelos sin conexión para los idiomas marcados están listos.",
   "Downloading … {done} of {total} MB": "Descargando … {done} de {total} MB",
   "Download failed: {error}": "La descarga falló: {error}",
-  "Model download cancelled": "Descarga de modelos cancelada"
+  "Model download cancelled": "Descarga de modelos cancelada",
+  "Moderation": "Moderación",
+  "Delete last message of the selected user": "Borrar el último mensaje del usuario seleccionado",
+  "Timeout selected user (10 min)": "Expulsar temporalmente al usuario seleccionado (10 min)",
+  "Pause chat (stop scrolling)": "Pausar el chat (detener el desplazamiento)",
+  "Chat paused – Ctrl+Shift+P resumes": "Chat en pausa – Ctrl+Mayús+P para reanudar",
+  "Chat resumed": "Chat reanudado",
+  "Select a user first (click the name)": "Primero selecciona un usuario (haz clic en el nombre)",
+  "No message of {user} to delete": "No hay ningún mensaje de {user} para borrar",
+  "Timeout is not possible for {user}": "No se puede expulsar temporalmente a {user}"
 }
