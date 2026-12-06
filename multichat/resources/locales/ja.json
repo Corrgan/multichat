@@ -421,5 +421,6 @@
   "Bits: {n}": "ビッツ: {n}",
   "Kicks: {n}": "Kicks: {n}",
   "Raids: {n} ({viewers} viewers)": "レイド: {n}（{viewers}人）",
-  "Super Chats: {n}": "スーパーチャット: {n}"
+  "Super Chats: {n}": "スーパーチャット: {n}",
+  "First message in this session": "このセッションで初めてのメッセージ"
 }

@@ -98,6 +98,9 @@ class MessagesMixin:
                 continue  # a copy of a shared chat message every group of it shows already
             batch.append(msg)
             self.translations.prepare(msg)  # a cached translation is shown at once, also in the overlay
+            # Kick/YouTube don't flag a chatter's first message like Twitch does: derive it from this session
+            if msg.platform in ("kick", "youtube") and not msg.event and msg.parts and self.first_chatters.is_first(msg):
+                msg.event, msg.event_text = "notice", _("First message in this session")
             panels = self.panels_for(msg)
             for pn in panels:  # stream summary when the group is disconnected
                 if pn.stats is None:
