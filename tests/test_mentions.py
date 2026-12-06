@@ -16,6 +16,7 @@ from multichat.ui.window_send import SendMixin, route_mentions
     ("twitch", "DisplayName", "real_login", "real_login"),
     ("twitch", "Streamer", "streamer", "Streamer"),
     ("youtube", "Shown Name", "", "Shown Name"),
+    ("youtube", "@handle", "", "handle"),  # YouTube names start with "@" – not "@@handle"
 ])
 def test_mention_action_uses_the_account_name_and_selects_its_channel(platform, shown, login, expected):
     target, edit = QComboBox(), QLineEdit("existing message")
@@ -100,9 +101,12 @@ def _msg(platform, user, login=""):
     ("@stranger hi", None, False, ["twitch", "kick", "youtube"]),  # Twitch doesn't tell → everywhere
     ("@lurker hi", None, True, ["twitch", "kick", "youtube"]),  # the lookup fails → everywhere
     ("no mention", None, False, ["twitch", "kick", "youtube"]),
+    ("@yt_handle hi", None, False, ["youtube"]),  # YouTube shows "@yt_handle" – the name has its own "@"
+    ("@@yt_handle hi", None, False, ["youtube"]),
 ])
 def test_send_to_all_routes_mentions(text, chatters, fail, expected):
-    window = _Window([_msg("youtube", "NightOwl"), _msg("kick", "Kicker"), _msg("twitch", "Shown", login="real_login")],
+    window = _Window([_msg("youtube", "NightOwl"), _msg("kick", "Kicker"), _msg("twitch", "Shown", login="real_login"),
+                      _msg("youtube", "@yt_handle")],
                      chatters=chatters, chatters_fail=fail)
     try:
         window.input.setText(text)

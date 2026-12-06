@@ -42,7 +42,7 @@ class SendMixin:
             idx = self.target.findData(msg.source)
             if idx >= 0:
                 self.target.setCurrentIndex(idx)
-        self.input.setText(f"@{mention_name(msg)} {self.input.text()}")
+        self.input.setText(f"@{mention_name(msg).lstrip('@')} {self.input.text()}")  # YouTube names start with "@"
         self.input.setFocus()
 
     def _send_options(self) -> list[tuple[str, str, str, str]]:
@@ -154,7 +154,7 @@ class SendMixin:
             if m.source not in keys or m.user == "?" or (m.event == "notice" and not m.parts and not m.user_id):
                 continue
             for name in {m.user.lower(), mention_name(m).lower()}:
-                seen.setdefault(name, set()).add(m.source)
+                seen.setdefault(name.lstrip("@"), set()).add(m.source)  # YouTube: "@handle"
         return seen
 
     def send(self) -> None:
