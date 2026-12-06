@@ -317,3 +317,37 @@ def test_negative_image_cache_and_each_retry_batch_are_bounded(app, monkeypatch)
     assert len(v.failed) == 5 and not changed
     assert [k for k, d in v.failed.items() if d == chat_view.RETRYING] == requested
     v.close()
+
+
+def test_emote_tooltip_shows_what_you_type(app):
+    from multichat.chat.models import ChatMessage
+
+    v = ChatView()
+    v.resize(600, 300)
+    v.show()  # the layout (and with it the emote's place) exists only for a shown view
+    url = "https://cdn.7tv.app/emote/abc/2x.webp"
+    m = ChatMessage("twitch", "examplechan", "Viewer", "hi KEKW", parts=[("text", "hi ", ""), ("emote", url, "KEKW")])
+    v.append_many(v.items([m]))
+    app.processEvents()
+    # find the emote in the document and point the mouse at its middle
+    doc = v.document()
+    cur = QTextCursor(doc)
+    pos = None
+    for p in range(1, doc.characterCount()):
+        cur.setPosition(p)
+        if cur.charFormat().isImageFormat() and cur.charFormat().toImageFormat().name() == url:
+            cur.setPosition(p - 1)
+            r = v.cursorRect(cur)
+            pos = QPoint(r.x() + v.emote_h // 2, r.y() + r.height() // 2)
+            break
+    assert pos is not None
+    assert v.emote_tip_at(pos) == "KEKW\n7TV"
+    assert v.emote_tip_at(QPoint(590, 290)) is None  # empty space: no tooltip
+    v.close()
+
+
+def test_emote_source_labels():
+    assert chat_view.emote_source("https://cdn.betterttv.net/emote/1/2x") == "BTTV"
+    assert chat_view.emote_source("https://static-cdn.jtvnw.net/emoticons/v2/1/default/dark/2.0") == "Twitch"
+    assert chat_view.emote_source("https://files.kick.com/emotes/1/fullsize") == "Kick"
+    assert chat_view.emote_source("https://example.invalid/x.png") == ""
