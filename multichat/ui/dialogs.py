@@ -10,7 +10,7 @@ from PyQt6.QtCore import QT_VERSION_STR, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLayout, QLineEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
+    QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
     QWidget,
 )
 
@@ -119,6 +119,25 @@ class OverlayLinkDialog(QDialog):
     def copy(self) -> None:
         QApplication.clipboard().setText(self.link())
         self.accept()
+
+
+class SummaryDialog(QDialog):
+    """Stream summary after disconnecting: read-only text with a copy button."""
+
+    def __init__(self, parent: QWidget, text: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(_("Stream summary"))
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        lay = QVBoxLayout(self)
+        self.text = QPlainTextEdit(text)
+        self.text.setReadOnly(True)
+        self.text.setMinimumSize(420, 220)
+        lay.addWidget(self.text)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        bb.addButton(_("Copy"), QDialogButtonBox.ButtonRole.ActionRole).clicked.connect(
+            lambda: QApplication.clipboard().setText(self.text.toPlainText()))
+        bb.rejected.connect(self.close)
+        lay.addWidget(bb)
 
 
 class AlertsDialog(QDialog):

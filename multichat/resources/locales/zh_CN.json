@@ -409,5 +409,17 @@
   "Group": "分组",
   "Platform icons": "平台图标",
   "Highlight alerts (subs, raids …)": "突出显示提醒（订阅、突袭 …）",
-  "Copy": "复制"
+  "Copy": "复制",
+  "Stream summary": "直播总结",
+  "Stream summary: {group}": "直播总结：{group}",
+  "{start} – {end} ({h} h {m:02d} min)": "{start} – {end}（{h} 小时 {m:02d} 分钟）",
+  "Messages: {n}": "消息：{n}",
+  "Different chatters: {n}": "不同的发言者：{n}",
+  "Most viewers at once: {n}": "最高同时观看人数：{n}",
+  "New subs / members: {n}": "新订阅 / 会员：{n}",
+  "Gifted subs: {n}": "赠送订阅：{n}",
+  "Bits: {n}": "Bits：{n}",
+  "Kicks: {n}": "Kicks：{n}",
+  "Raids: {n} ({viewers} viewers)": "突袭：{n}（{viewers} 名观众）",
+  "Super Chats: {n}": "超级留言：{n}"
 }
