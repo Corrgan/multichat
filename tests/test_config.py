@@ -15,3 +15,13 @@ def test_overlay_link_has_only_changed_options():
                        alerts=False, group=2)
     assert url == ("http://127.0.0.1:8765/?fade=30&size=28&max=10&platforms=twitch,kick"
                    "&badges=0&alerts=0&group=2")
+
+
+def test_low_resources_caps_video_quality():
+    from multichat.video.tiles import LOW_RESOURCES_QUALITY, VideoTile
+
+    tile = VideoTile.__new__(VideoTile)  # level() only needs these attributes
+    tile.quality, tile.low_resources = "source", False
+    assert tile.level() == "source"
+    tile.low_resources = True
+    assert tile.level() == LOW_RESOURCES_QUALITY == "360p"

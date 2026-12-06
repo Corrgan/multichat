@@ -24,6 +24,8 @@ from .auto_quality import AutoQuality
 from .catch_up import CatchUp
 from .streams import AUTO, DEFAULT_QUALITY, LOW_LATENCY_MPV, QUALITIES, Offline, normalize_quality, resolve
 
+LOW_RESOURCES_QUALITY = "360p"
+
 log = logging.getLogger("multichat.video")
 
 
@@ -49,6 +51,7 @@ class VideoTile(QFrame):
         self.quality = normalize_quality(quality)
         self.auto = AutoQuality()  # the level while the quality is "Automatic"
         self.low_latency = True  # "Low video delay" (set by the panel from the settings)
+        self.low_resources = False  # View → Low resources: 360p regardless of the chosen quality
         self.catch_up = CatchUp()  # plays a little faster while more is buffered than needed
         self.gen = 0
         self.state = "idle"
@@ -342,8 +345,17 @@ class VideoTile(QFrame):
 
     # ---- Quality "Automatic" (the rules are in auto_quality.py) ------------- #
     def level(self) -> str:
-        """The quality level streams are looked up with."""
+        """The quality level streams are looked up with ("Low resources": always 360p)."""
+        if self.low_resources:
+            return LOW_RESOURCES_QUALITY
         return self.auto.level if self.quality == AUTO else self.quality
+
+    def set_low_resources(self, on: bool) -> None:
+        if on == self.low_resources:
+            return
+        self.low_resources = on
+        if self.state in ("playing", "resolving"):
+            self.start()  # opened again in the other quality
 
     def _tile_pixels(self) -> int:
         """Height of the visible picture in device pixels, 0 while hidden."""
@@ -550,12 +562,14 @@ class VideoPanel(QWidget):
             tile.retarget(key, channel, self._setting("quality", key, platform, DEFAULT_QUALITY),
                           self._setting("volume", key, platform, 100))
             tile.low_latency = bool(self.config.get("low_latency", True))
+            tile.low_resources = bool(self.config.get("low_resources"))
             self.tiles[key] = tile
         if tile is None:
             tile = VideoTile(platform, NAMES[platform], BADGES[platform][0],
                              self._setting("quality", key, platform, DEFAULT_QUALITY), self.runner,
                              volume=self._setting("volume", key, platform, 100), key=key, channel=channel)
             tile.low_latency = bool(self.config.get("low_latency", True))
+            tile.low_resources = bool(self.config.get("low_resources"))
             tile.idle_stop = QTimer(tile, singleShot=True)
             tile.idle_stop.timeout.connect(tile.stop)
             tile.audio_requested.connect(lambda t: self.hub.toggle(self, t.key))
@@ -614,6 +628,12 @@ class VideoPanel(QWidget):
     def stop_all(self) -> None:
         for tile in self.tiles.values():
             tile.stop()
+
+    def set_low_resources(self, on: bool) -> None:
+        """"Low resources" was switched: running streams are opened again in 360p (or their quality)."""
+        self.config["low_resources"] = on
+        for tile in [*self.tiles.values(), *self.retired.values()]:
+            tile.set_low_resources(on)
 
     def set_low_latency(self, on: bool) -> None:
         """"Low video delay" was switched: running streams are opened again accordingly."""

@@ -422,5 +422,7 @@
   "Kicks: {n}": "Kicks：{n}",
   "Raids: {n} ({viewers} viewers)": "突袭：{n}（{viewers} 名观众）",
   "Super Chats: {n}": "超级留言：{n}",
-  "First message in this session": "本次会话中的第一条消息"
+  "First message in this session": "本次会话中的第一条消息",
+  "Low resources": "低资源模式",
+  "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "在同一台电脑上直播和聊天时使用：表情不播放动画，视频以 360p 播放。"
 }

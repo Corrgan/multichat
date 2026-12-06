@@ -119,6 +119,7 @@ class ChatView(QTextBrowser):
         # platform → (pattern, user ID, lower-case name) of the account you are logged in with
         self.own: dict[str, tuple] = {}
         self.keywords: re.Pattern | None = None  # highlight words, see set_keywords()
+        self.max_animated = MAX_ANIMATED  # 0 with View → Low resources (emotes stay on their first frame)
         self._icons: dict = {}
         self._apply_style()
         self._images = ImageTransfers(self, max_active=MAX_IMAGE_ACTIVE, max_waiting=MAX_IMAGE_WAITING,
@@ -632,7 +633,7 @@ class ChatView(QTextBrowser):
         win = self.window()
         active = self.isVisible() and not win.isMinimized()
         visible = self._visible_images() if active else set()
-        self._playing = set([key for key in reversed(self.cache) if key in visible and key in self.movies][:MAX_ANIMATED])
+        self._playing = set([key for key in reversed(self.cache) if key in visible and key in self.movies][:self.max_animated])
         # Release old slots before starting newly visible movies, even within this GUI turn.
         for key, (movie, _buf) in self.movies.items():
             if key not in self._playing:

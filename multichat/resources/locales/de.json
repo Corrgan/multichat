@@ -422,5 +422,7 @@
   "Kicks: {n}": "Kicks: {n}",
   "Raids: {n} ({viewers} viewers)": "Raids: {n} ({viewers} Zuschauer)",
   "Super Chats: {n}": "Super Chats: {n}",
-  "First message in this session": "Erste Nachricht in dieser Sitzung"
+  "First message in this session": "Erste Nachricht in dieser Sitzung",
+  "Low resources": "Wenig Ressourcen",
+  "For streaming and chatting on one PC: emotes are not animated and videos play in 360p.": "Für Streamen und Chatten auf einem PC: Emotes werden nicht animiert, Videos laufen in 360p."
 }

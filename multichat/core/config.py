@@ -84,7 +84,7 @@ def load_config() -> dict:
         "active_group": 0,
         "side_by_side": False,
         "alerts": dict(DEFAULT_ALERTS),
-        "video": {"enabled": True, "low_latency": True, "quality": {}, "volume": {}, "audio": None,
+        "video": {"enabled": True, "low_latency": True, "low_resources": False, "quality": {}, "volume": {}, "audio": None,
                   "sizes": [440, 860]},
         "overlay": {"enabled": False, "port": OVERLAY_PORT},
         # source languages translated automatically (chat/translate.py); None = not chosen yet, the
@@ -146,6 +146,7 @@ def load_config() -> dict:
     v = cfg["video"]
     v["enabled"] = pick(vid.get("enabled"), True)
     v["low_latency"] = pick(vid.get("low_latency"), True)
+    v["low_resources"] = pick(vid.get("low_resources"), False)
     # per platform ("twitch") or per channel ("twitch:somechannel")
     v["quality"] = _newest({k: q for k, q in pick(vid.get("quality"), {}).items() if _video_key(k) and isinstance(q, str)})
     v["volume"] = _newest({k: max(0, min(100, n)) for k, n in pick(vid.get("volume"), {}).items()
