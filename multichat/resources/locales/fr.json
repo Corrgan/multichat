@@ -397,5 +397,17 @@
   "Chat resumed": "Chat repris",
   "Select a user first (click the name)": "Sélectionnez d’abord un utilisateur (cliquez sur le nom)",
   "No message of {user} to delete": "Aucun message de {user} à supprimer",
-  "Timeout is not possible for {user}": "Exclusion temporaire impossible pour {user}"
+  "Timeout is not possible for {user}": "Exclusion temporaire impossible pour {user}",
+  "Overlay link": "Lien de l’overlay",
+  "Overlay link with options …": "Lien de l’overlay avec options …",
+  "never": "jamais",
+  "Hide messages after": "Masquer les messages après",
+  "Messages at most": "Messages au maximum",
+  "Text size": "Taille du texte",
+  "Platforms": "Plateformes",
+  "All groups": "Tous les groupes",
+  "Group": "Groupe",
+  "Platform icons": "Icônes des plateformes",
+  "Highlight alerts (subs, raids …)": "Mettre en avant les alertes (abos, raids …)",
+  "Copy": "Copier"
 }

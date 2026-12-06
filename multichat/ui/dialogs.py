@@ -9,7 +9,7 @@ import threading
 from PyQt6.QtCore import QT_VERSION_STR, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QLayout, QLineEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
     QWidget,
 )
@@ -29,6 +29,96 @@ DEV_CONSOLES = {
     "youtube": "https://console.cloud.google.com/apis/credentials",
 }
 DEEPL_SIGNUP = "https://www.deepl.com/pro-api"
+
+
+def overlay_link(port: int, *, fade: int = 0, max_lines: int = 40, size: int = 20, platforms=PLATFORMS,
+                 badges: bool = True, alerts: bool = True, group: int = 0) -> str:
+    """OBS overlay address with the options of overlay.html; defaults are left out."""
+    q = [f"fade={fade}", f"size={size}"]
+    if max_lines != 40:
+        q.append(f"max={max_lines}")
+    chosen = [p for p in PLATFORMS if p in platforms]
+    if chosen != list(PLATFORMS):
+        q.append("platforms=" + ",".join(chosen))
+    if not badges:
+        q.append("badges=0")
+    if not alerts:
+        q.append("alerts=0")
+    if group:
+        q.append(f"group={group}")
+    return f"http://127.0.0.1:{port}/?" + "&".join(q)
+
+
+class OverlayLinkDialog(QDialog):
+    """Puts the overlay's options together (fade, size, platforms …) and copies the address for OBS."""
+
+    def __init__(self, parent: QWidget, port: int, groups: list[str]) -> None:
+        super().__init__(parent)
+        self.port = port
+        self.setWindowTitle(_("Overlay link"))
+        lay = QVBoxLayout(self)
+        form = QFormLayout()
+        self.fade = QSpinBox()
+        self.fade.setRange(0, 600)
+        self.fade.setSpecialValueText(_("never"))
+        self.fade.setSuffix(" s")
+        form.addRow(_("Hide messages after"), self.fade)
+        self.max = QSpinBox()
+        self.max.setRange(1, 200)
+        self.max.setValue(40)
+        form.addRow(_("Messages at most"), self.max)
+        self.size = QSpinBox()
+        self.size.setRange(10, 60)
+        self.size.setValue(20)
+        self.size.setSuffix(" px")
+        form.addRow(_("Text size"), self.size)
+        row = QHBoxLayout()
+        self.platforms: dict[str, QCheckBox] = {}
+        for p in PLATFORMS:
+            cb = QCheckBox(NAMES[p])
+            cb.setChecked(True)
+            self.platforms[p] = cb
+            row.addWidget(cb)
+        form.addRow(_("Platforms"), row)
+        self.group = QComboBox()
+        self.group.addItem(_("All groups"), 0)
+        for i, name in enumerate(groups, 1):
+            self.group.addItem(name, i)
+        form.addRow(_("Group"), self.group)
+        self.badges = QCheckBox(_("Platform icons"))
+        self.badges.setChecked(True)
+        self.alerts = QCheckBox(_("Highlight alerts (subs, raids …)"))
+        self.alerts.setChecked(True)
+        form.addRow("", self.badges)
+        form.addRow("", self.alerts)
+        lay.addLayout(form)
+        self.url = QLineEdit()
+        self.url.setReadOnly(True)
+        lay.addWidget(self.url)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        copy = bb.addButton(_("Copy"), QDialogButtonBox.ButtonRole.ActionRole)
+        copy.clicked.connect(self.copy)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        for w in (self.fade, self.max, self.size):
+            w.valueChanged.connect(self.update_url)
+        for cb in (*self.platforms.values(), self.badges, self.alerts):
+            cb.toggled.connect(self.update_url)
+        self.group.currentIndexChanged.connect(self.update_url)
+        self.update_url()
+
+    def link(self) -> str:
+        return overlay_link(self.port, fade=self.fade.value(), max_lines=self.max.value(), size=self.size.value(),
+                            platforms=[p for p, cb in self.platforms.items() if cb.isChecked()],
+                            badges=self.badges.isChecked(), alerts=self.alerts.isChecked(),
+                            group=self.group.currentData() or 0)
+
+    def update_url(self) -> None:
+        self.url.setText(self.link())
+
+    def copy(self) -> None:
+        QApplication.clipboard().setText(self.link())
+        self.accept()
 
 
 class AlertsDialog(QDialog):

@@ -397,5 +397,17 @@
   "Chat resumed": "チャットを再開しました",
   "Select a user first (click the name)": "先にユーザーを選択してください (名前をクリック)",
   "No message of {user} to delete": "{user} の削除できるメッセージはありません",
-  "Timeout is not possible for {user}": "{user} はタイムアウトできません"
+  "Timeout is not possible for {user}": "{user} はタイムアウトできません",
+  "Overlay link": "オーバーレイのリンク",
+  "Overlay link with options …": "オプション付きオーバーレイのリンク …",
+  "never": "しない",
+  "Hide messages after": "メッセージを消すまで",
+  "Messages at most": "最大メッセージ数",
+  "Text size": "文字サイズ",
+  "Platforms": "プラットフォーム",
+  "All groups": "すべてのグループ",
+  "Group": "グループ",
+  "Platform icons": "プラットフォームのアイコン",
+  "Highlight alerts (subs, raids …)": "アラートを強調 (サブ、レイド …)",
+  "Copy": "コピー"
 }

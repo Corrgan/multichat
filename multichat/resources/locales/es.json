@@ -397,5 +397,17 @@
   "Chat resumed": "Chat reanudado",
   "Select a user first (click the name)": "Primero selecciona un usuario (haz clic en el nombre)",
   "No message of {user} to delete": "No hay ningún mensaje de {user} para borrar",
-  "Timeout is not possible for {user}": "No se puede expulsar temporalmente a {user}"
+  "Timeout is not possible for {user}": "No se puede expulsar temporalmente a {user}",
+  "Overlay link": "Enlace del overlay",
+  "Overlay link with options …": "Enlace del overlay con opciones …",
+  "never": "nunca",
+  "Hide messages after": "Ocultar mensajes tras",
+  "Messages at most": "Mensajes como máximo",
+  "Text size": "Tamaño del texto",
+  "Platforms": "Plataformas",
+  "All groups": "Todos los grupos",
+  "Group": "Grupo",
+  "Platform icons": "Iconos de plataforma",
+  "Highlight alerts (subs, raids …)": "Resaltar alertas (subs, raids …)",
+  "Copy": "Copiar"
 }

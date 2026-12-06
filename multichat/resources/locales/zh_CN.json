@@ -397,5 +397,17 @@
   "Chat resumed": "聊天已继续",
   "Select a user first (click the name)": "请先选择用户（点击名字）",
   "No message of {user} to delete": "没有可删除的 {user} 的消息",
-  "Timeout is not possible for {user}": "无法禁言 {user}"
+  "Timeout is not possible for {user}": "无法禁言 {user}",
+  "Overlay link": "叠加层链接",
+  "Overlay link with options …": "带选项的叠加层链接 …",
+  "never": "从不",
+  "Hide messages after": "消息隐藏时间",
+  "Messages at most": "最多消息数",
+  "Text size": "文字大小",
+  "Platforms": "平台",
+  "All groups": "所有分组",
+  "Group": "分组",
+  "Platform icons": "平台图标",
+  "Highlight alerts (subs, raids …)": "突出显示提醒（订阅、突袭 …）",
+  "Copy": "复制"
 }
