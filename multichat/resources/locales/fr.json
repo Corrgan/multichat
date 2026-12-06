@@ -421,5 +421,6 @@
   "Bits: {n}": "Bits : {n}",
   "Kicks: {n}": "Kicks : {n}",
   "Raids: {n} ({viewers} viewers)": "Raids : {n} ({viewers} spectateurs)",
-  "Super Chats: {n}": "Super Chats : {n}"
+  "Super Chats: {n}": "Super Chats : {n}",
+  "First message in this session": "Premier message de cette session"
 }

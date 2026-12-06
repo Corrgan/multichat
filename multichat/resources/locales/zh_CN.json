@@ -421,5 +421,6 @@
   "Bits: {n}": "Bits：{n}",
   "Kicks: {n}": "Kicks：{n}",
   "Raids: {n} ({viewers} viewers)": "突袭：{n}（{viewers} 名观众）",
-  "Super Chats: {n}": "超级留言：{n}"
+  "Super Chats: {n}": "超级留言：{n}",
+  "First message in this session": "本次会话中的第一条消息"
 }
