@@ -161,6 +161,7 @@ class ChatView(QTextBrowser):
         # position before each append – images loading later make the text taller, and a
         # position check would then wrongly count that as "scrolled up".
         self.follow = True
+        self.paused = False  # Moderation → Pause chat: new lines arrive but the view stays put
         self.held = False
         self.unseen = 0
         # References to the actual displayed messages, bounded by the owning group's
@@ -213,6 +214,8 @@ class ChatView(QTextBrowser):
         return bar.value() >= bar.maximum() - 4
 
     def _set_follow(self, on: bool) -> None:
+        if self.paused:
+            on = False
         if on:
             self.unseen = 0
         if on != self.follow:
@@ -232,6 +235,15 @@ class ChatView(QTextBrowser):
             return
         if self.follow:
             self.scroll_to_bottom()
+
+    def set_paused(self, on: bool) -> None:
+        """Pause: keep the view where it is while new lines arrive; resume jumps to the newest."""
+        self.paused = on
+        if on:
+            self._set_follow(False)
+        else:
+            self.scroll_to_bottom()
+            self._set_follow(True)
 
     def scroll_to_bottom(self) -> None:
         self._programmatic += 1

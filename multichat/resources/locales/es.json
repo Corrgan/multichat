@@ -388,5 +388,14 @@
   "Model download cancelled": "Descarga de modelos cancelada",
   "Highlight words …": "Palabras resaltadas …",
   "Highlight words": "Palabras resaltadas",
-  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "Palabras para resaltar, separadas por comas (p. ej. el juego, clip, bug).\nLas líneas que contengan una se colorean y cuentan en la pestaña del grupo."
+  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "Palabras para resaltar, separadas por comas (p. ej. el juego, clip, bug).\nLas líneas que contengan una se colorean y cuentan en la pestaña del grupo.",
+  "Moderation": "Moderación",
+  "Delete last message of the selected user": "Borrar el último mensaje del usuario seleccionado",
+  "Timeout selected user (10 min)": "Expulsar temporalmente al usuario seleccionado (10 min)",
+  "Pause chat (stop scrolling)": "Pausar el chat (detener el desplazamiento)",
+  "Chat paused – Ctrl+Shift+P resumes": "Chat en pausa – Ctrl+Mayús+P para reanudar",
+  "Chat resumed": "Chat reanudado",
+  "Select a user first (click the name)": "Primero selecciona un usuario (haz clic en el nombre)",
+  "No message of {user} to delete": "No hay ningún mensaje de {user} para borrar",
+  "Timeout is not possible for {user}": "No se puede expulsar temporalmente a {user}"
 }

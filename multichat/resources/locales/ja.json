@@ -388,5 +388,14 @@
   "Model download cancelled": "モデルのダウンロードを中止しました",
   "Highlight words …": "強調する単語 …",
   "Highlight words": "強調する単語",
-  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "強調する単語をカンマ区切りで入力（例: ゲーム名, clip, bug）。\nいずれかを含む行は色付けされ、グループのタブで数えられます。"
+  "Words to highlight, separated by commas (e.g. the game, clip, bug).\nLines with one of them get a colour and count on the group's tab.": "強調する単語をカンマ区切りで入力（例: ゲーム名, clip, bug）。\nいずれかを含む行は色付けされ、グループのタブで数えられます。",
+  "Moderation": "モデレーション",
+  "Delete last message of the selected user": "選択したユーザーの最後のメッセージを削除",
+  "Timeout selected user (10 min)": "選択したユーザーをタイムアウト (10分)",
+  "Pause chat (stop scrolling)": "チャットを一時停止 (スクロール停止)",
+  "Chat paused – Ctrl+Shift+P resumes": "チャット一時停止中 – Ctrl+Shift+P で再開",
+  "Chat resumed": "チャットを再開しました",
+  "Select a user first (click the name)": "先にユーザーを選択してください (名前をクリック)",
+  "No message of {user} to delete": "{user} の削除できるメッセージはありません",
+  "Timeout is not possible for {user}": "{user} はタイムアウトできません"
 }
