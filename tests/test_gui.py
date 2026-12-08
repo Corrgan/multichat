@@ -1246,7 +1246,7 @@ def test_side_by_side_shows_only_ticked_groups(window):
     assert sum(not pn.isHidden() for pn in w.panels) == 1
     w.remove_group(w.panels[1])  # removed and reused: shown side by side again
     again = w.add_group()
-    assert again.side and w.tabs.tabButton(3, QTabBar.ButtonPosition.LeftSide).isChecked()
+    assert again.side and again.tick.isChecked()  # tick box is off the tab until side by side
 
 
 def test_side_flag_survives_config_cleaning():
@@ -1591,3 +1591,22 @@ def test_closing_the_dialog_during_a_download_says_so_and_hints_again(window, ap
     window.edit_translation()
     assert not window.translations.hinted
     assert window.statusBar().currentMessage() == "Model download cancelled"
+
+
+def test_tabs_without_tick_have_no_gap(window):
+    """Not side by side: no (hidden) tick box on the tabs – it left an empty gap before the
+    group's name (Windows build, 08.12.2026)."""
+    from PyQt6.QtWidgets import QTabBar
+    w = window
+    w.add_group()
+    left = QTabBar.ButtonPosition.LeftSide
+    assert all(w.tabs.tabButton(i, left) is None for i in range(2))
+    narrow = w.tabs.tabRect(0).width()
+    w.toggle_side_by_side(True)
+    assert all(w.tabs.tabButton(i, left) is w.panels[i].tick and not w.panels[i].tick.isHidden() for i in range(2))
+    assert w.tabs.tabRect(0).width() > narrow
+    w.toggle_side_by_side(False)
+    assert all(w.tabs.tabButton(i, left) is None for i in range(2))
+    assert w.tabs.tabRect(0).width() == narrow
+    w.toggle_side_by_side(True)  # the same tick boxes come back
+    assert w.tabs.tabButton(1, left) is w.panels[1].tick

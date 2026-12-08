@@ -73,13 +73,20 @@ class GroupsMixin:
         tick = QCheckBox()
         tick.setChecked(panel.side)
         tick.setToolTip(_("Show this group side by side"))
-        tick.setVisible(self.side_by_side)
         tick.toggled.connect(lambda on, pn=panel, t=tick: self._side_ticked(pn, t, on))
-        self.tabs.setTabButton(self.tabs.count() - 1, QTabBar.ButtonPosition.LeftSide, tick)
+        panel.tick = tick
+        if self.side_by_side:
+            self.tabs.setTabButton(self.tabs.count() - 1, QTabBar.ButtonPosition.LeftSide, tick)
 
-    def _tab_ticks(self) -> list[QCheckBox]:
-        return [b for i in range(self.tabs.count())
-                if isinstance(b := self.tabs.tabButton(i, QTabBar.ButtonPosition.LeftSide), QCheckBox)]
+    def _set_ticks(self) -> None:
+        """Tick boxes on the tabs only side by side. A hidden tab button still takes its
+        room in the tab, so it is taken off the tab instead (empty gap before the name)."""
+        for i, panel in enumerate(self.panels):
+            tick = panel.tick if self.side_by_side else None
+            if self.tabs.tabButton(i, QTabBar.ButtonPosition.LeftSide) is not tick:
+                self.tabs.setTabButton(i, QTabBar.ButtonPosition.LeftSide, tick)
+            if tick is not None:
+                tick.show()
 
     def _side_ticked(self, panel: GroupPanel, tick: QCheckBox, on: bool) -> None:
         if not on and panel.side and sum(pn.side for pn in self.panels) <= 1:
@@ -102,11 +109,9 @@ class GroupsMixin:
         active = self.panels[i] if 0 <= i < len(self.panels) else self.panels[0]
         for i, panel in enumerate(self.panels):
             panel.side = panel is active
-            tick = self.tabs.tabButton(i, QTabBar.ButtonPosition.LeftSide)
-            if isinstance(tick, QCheckBox):
-                tick.blockSignals(True)
-                tick.setChecked(panel.side)
-                tick.blockSignals(False)
+            panel.tick.blockSignals(True)
+            panel.tick.setChecked(panel.side)
+            panel.tick.blockSignals(False)
         self._side_active = active
         self._show_panels()
         self._schedule_save()
@@ -265,8 +270,7 @@ class GroupsMixin:
         """Tabs: only the active group. Side by side: the groups ticked on their tab."""
         if not self.panels:
             return
-        for tick in self._tab_ticks():
-            tick.setVisible(self.side_by_side)
+        self._set_ticks()
         active = self.active_panel()
         shown = self._side_panels()
         for panel in self.panels:
