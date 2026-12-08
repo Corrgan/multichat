@@ -4,7 +4,7 @@ Twitch, Kick and YouTube live chat combined in one window for Linux – with vid
 
 ## Download
 
-Under [Releases](https://github.com/Corrgan/multichat/releases) there is a **Flatpak** and an **AppImage**, both built automatically by GitHub Actions, with SHA256 checksums.
+Under [Releases](https://github.com/Corrgan/multichat/releases) there is a **Flatpak** and an **AppImage** for Linux and a **ZIP for Windows**, all built automatically by GitHub Actions, with SHA256 checksums.
 
 | | Flatpak | AppImage |
 |---|---|---|
@@ -21,6 +21,10 @@ flatpak run io.github.Corrgan.MultiChat
 ```
 
 On many desktops a double-click on the file opens it in the software centre (e.g. Discover). Updates: install the file of the newer release the same way.
+
+### Windows
+
+Unzip `MultiChat-windows-x86_64.zip` and run `MultiChat\multichat.exe` (Windows 10/11, 64-bit; no installer). The app is not signed, so SmartScreen may warn on the first start: *More info* → *Run anyway*. Settings are kept in `%USERPROFILE%\.config\multichat\`. Offline chat translation is not included in the Windows build yet (translation with a DeepL key works).
 
 ### AppImage
 
