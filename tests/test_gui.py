@@ -1365,7 +1365,7 @@ def test_messages_are_translated_into_the_app_language(window, app, monkeypatch)
 
 
 def test_insults_are_translated_with_the_glossary(window, app, monkeypatch):
-    """A short abusive line in a language that is not enabled is translated, with the insult glossary;
+    """A short abusive line in an enabled language is recognised and translated, with the insult glossary;
     the glossary is set up once per key, and a failure leaves translation working without it."""
     import json
     from multichat.chat import translate
@@ -1388,7 +1388,7 @@ def test_insults_are_translated_with_the_glossary(window, app, monkeypatch):
     monkeypatch.setattr(translate, "deepl", fake_deepl)
     monkeypatch.setattr(translate, "deepl_glossary", fake_glossary)
     assert translate.load_identifier()
-    w.config["translate_languages"] = []  # nothing enabled
+    w.config["translate_languages"] = ["pl"]
     t = w.translations
     t.set_key("k:fx")
     t.cache.clear()
@@ -1403,7 +1403,7 @@ def test_insults_are_translated_with_the_glossary(window, app, monkeypatch):
 
     m = ChatMessage("twitch", "chan", "Jan", word)
     m2 = ChatMessage("twitch", "chan", "Ola", word + " " + word)
-    plain = ChatMessage("twitch", "chan", "Ewa", "jak się masz dzisiaj")  # Polish, but not enabled
+    plain = ChatMessage("twitch", "chan", "Ewa", "my god fighting shamans is obnoxious as fuck")  # English swearing, English not enabled
     for x in (m, m2, plain):
         w.add_message(x)
     w._flush_messages()
