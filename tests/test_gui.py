@@ -119,6 +119,11 @@ def test_selection_action_bar_and_user_card(window, app, monkeypatch):
     assert not bar.card.isEnabled()  # nothing selected yet
     w.on_anchor(QUrl(f"msg:{first.uid}"))  # left click selects
     assert w.mod.selected is first and bar.card.isEnabled()
+    asked = []
+    monkeypatch.setattr(w.translations, "translate_now", asked.append)
+    assert bar.translate.isEnabled()
+    bar.translate.click()  # 🌐 in the bar: translate the selected user's last message on demand
+    assert asked == [first]
     other = w.add_group()  # the other group's bar stays empty: Alice chats in the first group
     assert not other.action_bar.card.isEnabled() and bar.isVisibleTo(w.panels[0])
     w.tabs.setCurrentIndex(0)

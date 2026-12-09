@@ -368,6 +368,7 @@
   "The free DeepL API plan translates 500,000 characters a month. Create a key at <a href='{url}'>{url}</a>. Translated messages are sent to DeepL; the key is kept with your logins.": "DeepL API の無料プランでは月に 50 万文字まで翻訳できます。キーは <a href='{url}'>{url}</a> で作成できます。翻訳するメッセージは DeepL に送信されます。キーはログイン情報と一緒に保存されます。",
   "The message is already in the app language": "このメッセージはすでにアプリの言語です",
   "Translate": "翻訳",
+  "Translate last message": "最後のメッセージを翻訳",
   "Translate into the app language": "アプリの言語に翻訳",
   "Translation": "翻訳",
   "Translation failed: {error}": "翻訳に失敗しました: {error}",

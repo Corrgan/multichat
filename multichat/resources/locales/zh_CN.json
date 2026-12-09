@@ -368,6 +368,7 @@
   "The free DeepL API plan translates 500,000 characters a month. Create a key at <a href='{url}'>{url}</a>. Translated messages are sent to DeepL; the key is kept with your logins.": "DeepL API 免费套餐每月可翻译 50 万字符。请在 <a href='{url}'>{url}</a> 创建密钥。要翻译的消息会发送给 DeepL；密钥与你的登录信息一起保存。",
   "The message is already in the app language": "该消息已经是应用语言",
   "Translate": "翻译",
+  "Translate last message": "翻译最后一条消息",
   "Translate into the app language": "翻译成应用语言",
   "Translation": "翻译",
   "Translation failed: {error}": "翻译失败：{error}",
