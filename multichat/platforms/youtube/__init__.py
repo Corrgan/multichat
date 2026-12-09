@@ -18,9 +18,17 @@ def _profile(_user: str, user_id: str) -> str | None:
     return "https://www.youtube.com/channel/" + quote(user_id, safe="") if user_id else None
 
 
+def _runtime():
+    from . import runtime
+    return runtime
+
+
 PLATFORM = Platform(
     key="youtube", name="YouTube", color="#FF0000", tag="YT",
     favicons=("https://www.youtube.com/favicon.ico", "https://www.google.com/s2/favicons?domain=youtube.com&sz=32"),
     dev_console="https://console.cloud.google.com/apis/credentials",
     channel=youtube_channel, profile=_profile, placeholder=lambda: _("@channel – or video URL"),
+    runtime=_runtime, live_every=120, marks_first_chat=False,
+    web_cookies=(".youtube.com", None),
+    web_login_cookie="SAPISID", web_name_cookie=None,
 )

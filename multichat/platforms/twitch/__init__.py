@@ -24,9 +24,17 @@ def _profile(user: str, _user_id: str) -> str | None:
     return "https://www.twitch.tv/" + quote(user.lower(), safe="")
 
 
+def _runtime():
+    from . import runtime
+    return runtime
+
+
 PLATFORM = Platform(
     key="twitch", name="Twitch", color="#9146FF", tag="TW",
     favicons=("https://www.twitch.tv/favicon.ico", "https://www.google.com/s2/favicons?domain=twitch.tv&sz=32"),
     dev_console="https://dev.twitch.tv/console/apps",
     channel=twitch_channel, profile=_profile, placeholder=lambda: _("Channel name"),
+    runtime=_runtime, live_every=30, marks_first_chat=True,
+    web_cookies=(".twitch.tv", frozenset({"auth-token", "unique_id", "login", "persistent"})),
+    web_login_cookie="auth-token", web_name_cookie="login",
 )

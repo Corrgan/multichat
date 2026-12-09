@@ -7,10 +7,9 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from ..chat import run_kick, run_twitch, run_twitch_eventsub, run_youtube
 from ..chat.models import source_key
 from ..core.i18n import _
-from ..platforms.twitch import twitch_channel
+from ..platforms import all_platforms, get_platform
 from .dialogs import SummaryDialog
 from .groups import GroupPanel
 
@@ -27,14 +26,21 @@ class ConnectionsMixin:
             fut.cancel()
 
     def start_eventsub(self) -> None:
-        """One Twitch EventSub session for the logged-in account; it picks the connected
-        channels where you are broadcaster or moderator by itself. Alongside, the website's
-        event feed brings polls, predictions and hype trains of all other Twitch channels."""
-        def channels() -> dict[str, str]:
-            return {k: twitch_channel(k.split(":", 1)[1]) for k in list(self.readers) if k.startswith("twitch:")}
+        """Account-wide event sessions (Twitch EventSub) of the platforms that have one: for the
+        logged-in account, it picks the connected channels where you are broadcaster or
+        moderator by itself. Alongside, the website's event feed brings polls, predictions and
+        hype trains of all other Twitch channels."""
+        for platform in all_platforms():
+            run = getattr(platform.runtime(), "run_account_events", None)
+            if run is None:
+                continue
 
-        coro = run_twitch_eventsub(self.accounts["twitch"], channels, self._emit, lambda: self.session)
-        self._eventsub = asyncio.run_coroutine_threadsafe(coro, self.loop)  # cancelled with the loop's tasks
+            def channels(platform=platform) -> dict[str, str]:
+                prefix = platform.key + ":"
+                return {k: platform.channel(k.split(":", 1)[1]) for k in list(self.readers) if k.startswith(prefix)}
+
+            coro = run(self.accounts[platform.key], channels, self._emit, lambda: self.session)
+            self._eventsub = asyncio.run_coroutine_threadsafe(coro, self.loop)  # cancelled with the loop's tasks
 
     def _emit(self, ev, key: str) -> None:
         if self._closing:
@@ -55,8 +61,7 @@ class ConnectionsMixin:
             log.info("[%s] %s", key, template.format(**kw))
             self.bridge.status.emit(key, _(template).format(**kw), gen)
 
-        runners = {"twitch": run_twitch, "kick": run_kick, "youtube": run_youtube}
-        coro = runners[platform](value, lambda ev: self._emit(ev, key), status, self.emotes)
+        coro = get_platform(platform).runtime().run_chat(value, lambda ev: self._emit(ev, key), status, self.emotes)
         self.readers[key] = asyncio.run_coroutine_threadsafe(coro, self.loop)
 
     def disconnect_key(self, key: str) -> None:

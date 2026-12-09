@@ -60,3 +60,21 @@ def test_unknown_platform():
     assert platforms.find_platform("tiktok") is None
     with pytest.raises(KeyError):  # channel rows only exist for KEYS – an unknown key is a bug, not input
         normalize_channel("tiktok", "chan")
+
+
+@pytest.mark.parametrize("key", platforms.KEYS)
+def test_every_platform_has_its_behaviour(key):
+    p = platforms.get_platform(key)
+    rt = p.runtime()
+    assert callable(rt.run_chat) and callable(rt.live) and isinstance(rt.Account, type)
+    assert p.live_every > 0 and p.web_cookies[0] and p.web_login_cookie
+
+
+def test_registry_loads_without_qt_or_network_modules():
+    import subprocess
+    import sys
+    code = ("import sys, multichat.platforms, multichat.core.config; "
+            "bad = [m for m in ('PyQt6', 'aiohttp', 'websockets', 'yt_dlp') if m in sys.modules]; "
+            "print(','.join(bad))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == ""

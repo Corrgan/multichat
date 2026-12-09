@@ -11,13 +11,13 @@ import time
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from ..chat import live
+from ..platforms import KEYS, get_platform
 
 log = logging.getLogger("multichat")
 
 # Seconds between two looks at a channel. Twitch is one small request for all channels, so
 # it is asked often: Twitch's own answer already lags a stream's start by a minute or more.
 # Kick and YouTube cost a request (YouTube: a whole page) per channel.
-CHECK_SECONDS = {"twitch": 30, "kick": 120, "youtube": 120}
 MAX_BACKOFF_SECONDS = 300  # a channel whose lookup keeps failing (blocked, no login) is asked less often
 SETTLE_MS = 2500  # after the last change of a channel field (not for every letter typed)
 TICK_MS = 5000
@@ -124,7 +124,7 @@ class LiveWatch(QObject):
             self._hold[key] = now + HOLD_SECONDS
         self._announce(before)
         # each platform on its own: a slow Kick or YouTube lookup must not delay Twitch
-        for platform in CHECK_SECONDS:
+        for platform in KEYS:
             if now - self._busy.get(platform, -BUSY_SECONDS) < BUSY_SECONDS:
                 continue
             due = [(key, p, value) for key, (p, value) in targets.items()
@@ -133,8 +133,8 @@ class LiveWatch(QObject):
                 continue
             self._busy[platform] = now
             for key, _p, _value in due:
-                self._due[key] = now + CHECK_SECONDS[platform]  # also when the answer never comes
-            self.win.run(live.check(due, self.win.accounts.get("twitch")),
+                self._due[key] = now + get_platform(platform).live_every  # also when the answer never comes
+            self.win.run(live.check(due, self.win.accounts),
                          then=lambda results, platform=platform: self._done(platform, results),
                          on_error=lambda platform=platform: self._busy.pop(platform, None), quiet=True)
 
@@ -148,7 +148,7 @@ class LiveWatch(QObject):
         for key, state in results.items():
             if key not in present:
                 continue  # the field was changed while the lookup ran
-            every = CHECK_SECONDS[platform]
+            every = get_platform(platform).live_every
             if state is None:
                 errors = self._errors[key] = self._errors.get(key, 0) + 1
                 self._due[key] = now + min(MAX_BACKOFF_SECONDS, every * 2 ** errors)

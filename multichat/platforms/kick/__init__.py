@@ -25,9 +25,17 @@ def _profile(user: str, _user_id: str) -> str | None:
     return "https://kick.com/" + quote(user.lower(), safe="")
 
 
+def _runtime():
+    from . import runtime
+    return runtime
+
+
 PLATFORM = Platform(
     key="kick", name="Kick", color="#53FC18", tag="KI",
     favicons=("https://kick.com/favicon.ico", "https://www.google.com/s2/favicons?domain=kick.com&sz=32"),
     dev_console="https://kick.com/settings/developer",
     channel=kick_channel, profile=_profile, placeholder=lambda: _("Channel name"),
+    runtime=_runtime, live_every=120, marks_first_chat=False,
+    web_cookies=("kick.com", None),
+    web_login_cookie="session_token", web_name_cookie=None,
 )

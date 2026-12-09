@@ -30,15 +30,15 @@ def window(app, monkeypatch):
         status("twitch", "connected (#{channel})", channel=value)
         await asyncio.sleep(3600)
 
-    from multichat.ui import window_connections
+    from multichat.platforms import all_platforms
 
-    for name in ("run_twitch", "run_kick", "run_youtube"):
-        monkeypatch.setattr(window_connections, name, idle)
+    for platform in all_platforms():
+        monkeypatch.setattr(platform.runtime(), "run_chat", idle)
 
     async def no_eventsub(*_a):
         await asyncio.sleep(3600)
 
-    monkeypatch.setattr(window_connections, "run_twitch_eventsub", no_eventsub)
+    monkeypatch.setattr(all_platforms()[0].runtime(), "run_account_events", no_eventsub)
     cfg = load_config()
     cfg["video"]["enabled"] = False
     cfg["extra_emotes"] = False
@@ -382,6 +382,19 @@ def test_batching_keeps_order_and_limit(window):
     assert len(w.messages) == main_window.MAX_MESSAGES
     users = [m.user for m in w.messages.values()]
     assert users[0] == "u200" and users[-1] == "u1199"
+
+
+def test_first_message_mark_only_where_the_platform_has_none(window):
+    """Twitch flags a chatter's first message itself; for the others MultiChat derives it."""
+    from multichat.chat.first_chatters import FirstChatters
+
+    w = window
+    w.first_chatters = FirstChatters(warm_up=0)
+    for platform in ("twitch", "kick", "youtube"):
+        w.add_message(ChatMessage(platform, "chan", f"new_{platform}", "hello"))
+    w._flush_messages()
+    marked = {m.platform for m in w.messages.values() if m.event_text == i18n._("First message in this session")}
+    assert marked == {"kick", "youtube"}
 
 
 def test_channel_input_normalisation():
