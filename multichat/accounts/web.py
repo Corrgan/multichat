@@ -9,16 +9,13 @@ browser on this computer (read through yt-dlp's cookie reader, like yt-dlp's
 --cookies-from-browser) and sends what the website sends when you click. Off by default:
 the platforms don't allow it in their terms, and it breaks whenever a website changes.
 
-Seen in Nov 2026 (requests recorded from the websites while voting):
-  Kick     POST kick.com/api/v2/channels/<slug>/polls/vote        {"id": <option index>}
-           POST kick.com/api/v2/channels/<slug>/predictions/vote  {"outcome_id", "amount"} (from the website code)
+Seen in Nov 2026 (requests recorded from the websites while voting; Kick: platforms/kick/vote.py):
   Twitch   gql.twitch.tv ChannelPollContext_VoteInPoll (persisted query), MakePrediction (query text)
   YouTube  youtubei/v1/live_chat/send_live_chat_vote {"params"} – the params per option only come
            with a chat read logged in (get_live_chat), so the chat page is fetched again for a vote
 """
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -175,37 +172,6 @@ class WebLogins:
     def forget(self, platform: str) -> None:
         self.store.delete(platform)
         self._twitch_user.clear()
-
-    # ---- Kick ------------------------------------------------------------- #
-    def _kick_post(self, path: str, body: dict) -> dict:
-        """kick.com sits behind Cloudflare: like the reader, through curl_cffi with a browser fingerprint."""
-        from curl_cffi import requests as cf  # type: ignore
-
-        jar = self.cookies("kick")
-        if not jar.get("session_token"):
-            raise NotLoggedIn(_("No Kick website login – take it over under Accounts"))
-        headers = {"Accept": "application/json", "Content-Type": "application/json", "Origin": "https://kick.com",
-                   "Referer": "https://kick.com/", "X-App-Platform": "web",
-                   "Authorization": "Bearer " + unquote(jar["session_token"])}
-        if jar.get("XSRF-TOKEN"):
-            headers["X-XSRF-TOKEN"] = unquote(jar["XSRF-TOKEN"])
-        r = cf.post(f"https://kick.com/api/v2{path}", json=body, headers=headers, cookies=jar,
-                    impersonate="chrome", timeout=15)
-        try:
-            data = r.json()
-        except ValueError:
-            data = {}
-        status = (data.get("status") or {}) if isinstance(data, dict) else {}
-        if r.status_code != 200 or status.get("error"):
-            raise ApiError(f"Kick ({r.status_code}): {status.get('message') or r.text[:200]}", status=r.status_code)
-        return data
-
-    async def kick_poll(self, slug: str, option: int) -> None:
-        await asyncio.to_thread(self._kick_post, f"/channels/{slug}/polls/vote", {"id": option})
-
-    async def kick_prediction(self, slug: str, outcome: str, amount: int) -> None:
-        await asyncio.to_thread(self._kick_post, f"/channels/{slug}/predictions/vote",
-                                {"outcome_id": outcome, "amount": amount})
 
     # ---- Twitch ----------------------------------------------------------- #
     async def _gql(self, body, integrity: str = "") -> list:

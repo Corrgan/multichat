@@ -6,8 +6,11 @@ kick.py reads the socket and builds the messages. The events are undocumented.""
 from __future__ import annotations
 
 import logging
+import time
 from collections import OrderedDict
 
+from ...chat.models import PollState
+from ...chat.poll_state import _dict, _num, _options, _str, _ts
 from ...chat.twitch_events import duration_text
 from ...core.i18n import _
 
@@ -116,3 +119,27 @@ def ban_notice(data: dict) -> str:
     if data.get("permanent") or not isinstance(minutes, (int, float)) or minutes <= 0:
         return _("{user} was banned").format(user=name.strip())
     return _("{user} was timed out for {duration}").format(user=name.strip(), duration=duration_text(int(minutes) * 60))
+
+
+def kick_state(name: str, data: dict, slug: str) -> PollState | None:
+    """The poll/prediction box state (chat/poll_state.py): PollUpdateEvent (with the counts, on every vote) / PredictionCreated / PredictionUpdated → PollState."""
+    if name.endswith("PollUpdateEvent"):
+        p = _dict(data.get("poll"))
+        if not _str(p.get("title")):
+            return None
+        left = _num(p.get("remaining"))
+        # Kick polls have no ID: the title stands for it (one poll at a time per channel)
+        return PollState("kick", slug, "poll", _str(p.get("title")), _str(p.get("title")),
+                         _options(p.get("options"), "id", "label", lambda o: o.get("votes")),
+                         "active" if left > 0 else "ended", ends_at=time.time() + left if left > 0 else 0)
+    if name.endswith(("PredictionCreated", "PredictionUpdated")):
+        p = _dict(data.get("prediction"))
+        status = {"ACTIVE": "active", "LOCKED": "locked", "RESOLVED": "ended", "CANCELLED": "ended",
+                  "CANCELED": "ended"}.get(_str(p.get("state")).upper())
+        if not _str(p.get("id")) or not status:
+            return None
+        start = _ts(p.get("created_at"))
+        return PollState("kick", slug, "prediction", p["id"], _str(p.get("title")),
+                         _options(p.get("outcomes"), "id", "title", lambda o: o.get("total_vote_amount")), status,
+                         ends_at=start + _num(p.get("duration")) if start else 0, winner=_str(p.get("winning_outcome_id")))
+    return None

@@ -10,6 +10,7 @@ from ...accounts.twitch import TwitchAccount as Account
 from ...chat import live as _live
 from ...chat import twitch as _chat
 from ...chat import twitch_eventsub as _eventsub
+from ...core.i18n import _
 from ...video import streams as _streams
 from . import twitch_channel
 
@@ -46,3 +47,19 @@ async def live(targets: list[tuple[str, str]], account) -> list[tuple[str, bool 
 def stream(value: str, max_h: int, low_latency: bool = False):
     """The live video (or Offline / RuntimeError), see video/streams.resolve."""
     return _streams._twitch(twitch_channel(value), max_h, low_latency)
+
+
+def web_vote(web, state, option_id: str, _index: int, amount: int):
+    """The vote request for a click in a poll/prediction card (None: not possible here)."""
+    if state.kind == "poll":
+        return web.twitch_poll(state.id, option_id)
+    return web.twitch_prediction(state.id, option_id, amount)
+
+
+def vote_refusal(state, web, account) -> str:
+    """Why a click can't vote although the website login is there ("" = it can)."""
+    if state.kind == "prediction":
+        own = {n.lower() for n in (web.name("twitch"), account.user_name) if n}
+        if state.channel.lower() in own:
+            return _("Twitch doesn't let you bet in the predictions of your own channel")
+    return ""

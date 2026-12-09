@@ -36,6 +36,7 @@ PLATFORM = Platform(
     channel=twitch_channel, profile=_profile, placeholder=lambda: _("Channel name"),
     runtime=_runtime, live_every=30, marks_first_chat=True,
     ffz_bttv=True, lists_chatters=True, video_ytdl=False,
+    emote_hosts=(("static-cdn.jtvnw.net/bits", "Twitch Cheer"), ("static-cdn.jtvnw.net", "Twitch")),
     web_cookies=(".twitch.tv", frozenset({"auth-token", "unique_id", "login", "persistent"})),
     web_login_cookie="auth-token", web_name_cookie="login",
 )

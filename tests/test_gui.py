@@ -982,6 +982,22 @@ def test_poll_dialog_needs_a_question_and_two_options(window):
     d.close()
 
 
+def test_poll_dialog_platform_poll_limits(window):
+    from multichat.ui.poll import PollDialog
+
+    d = PollDialog(window, can_send=False, reasons={"youtube": "Log in to YouTube first"})
+    assert list(d.native) == ["twitch", "youtube"]
+    assert d.native["twitch"].isEnabled() and not d.native["youtube"].isEnabled()
+    assert d.native["youtube"].toolTip() == "Log in to YouTube first"
+    d = PollDialog(window, can_send=False)
+    for i in range(5):
+        d.options[i].setText(f"o{i}")
+    assert d.native["twitch"].isEnabled() and not d.native["youtube"].isEnabled()  # YouTube: at most 4
+    d.options[5].setText("o5")
+    assert not d.native["twitch"].isEnabled() and "at most 5" in d.native["twitch"].toolTip()
+    d.close()
+
+
 def _wait(app, predicate, timeout=3):
     import time as _t
 
@@ -1021,7 +1037,7 @@ def test_poll_with_twitch_and_youtube_polls_alongside(window, app, monkeypatch):
     monkeypatch.setattr(w, "_send_options", lambda: [("twitch:corrgan", "twitch", "corrgan", "Twitch"),
                                                      ("kick:corrgan", "kick", "corrgan", "Kick")])
     monkeypatch.setattr(w, "_send_all", lambda text, options: sent.append((options[0][1], text)))
-    assert w._native_reasons() == ("", "")
+    assert w._native_reasons() == {"twitch": "", "youtube": ""}
     w.start_poll("Next game?", ["WoW", "Werkstatt"], 0, announce=True, natives={"twitch", "youtube"})
     assert sent == [("twitch", "Poll: Next game? – WoW / Werkstatt"), ("kick", "Poll: Next game? – !1 WoW / !2 Werkstatt")]
     _wait(app, lambda: set(w._native) == {"twitch", "youtube"})
@@ -1132,14 +1148,15 @@ def test_poll_box_shows_polls_and_votes_with_the_website_login(window, app, monk
     assert card.buttons[0].isEnabled()
     calls = []
 
-    async def poll(slug, option):
+    async def poll(_web, slug, option):
         calls.append(("poll", slug, option))
 
-    async def pred(slug, outcome, amount):
+    async def pred(_web, slug, outcome, amount):
         calls.append(("pred", slug, outcome, amount))
 
-    monkeypatch.setattr(w.web, "kick_poll", poll)
-    monkeypatch.setattr(w.web, "kick_prediction", pred)
+    from multichat.platforms.kick import vote as kick_vote
+    monkeypatch.setattr(kick_vote, "poll", poll)
+    monkeypatch.setattr(kick_vote, "prediction", pred)
     card.buttons[1].click()
     _wait_for(app, lambda: card.chosen == 1)
     assert calls == [("poll", "corrgan", 1)] and card.buttons[1].text().startswith("✔ ne")

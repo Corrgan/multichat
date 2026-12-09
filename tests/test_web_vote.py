@@ -10,6 +10,7 @@ from multichat.accounts import web as webmod
 from multichat.accounts.oauth import ApiError
 from multichat.chat import youtube_innertube as yti
 from multichat.platforms.kick import chat as kick
+from multichat.platforms.kick import vote as kick_vote
 
 
 class Store:
@@ -30,7 +31,8 @@ def test_poll_state_from_every_platform():
     """The box above the chat follows the state each platform sends (shapes from Nov 2026 captures)."""
     import time as _t
 
-    from multichat.chat.poll_state import kick_state, twitch_eventsub_state, twitch_hermes_state, youtube_state
+    from multichat.chat.poll_state import twitch_eventsub_state, twitch_hermes_state, youtube_state
+    from multichat.platforms.kick.events import kick_state
 
     s = kick_state("App\\Events\\PollUpdateEvent", {"poll": {"title": "ja oder nein", "options": [
         {"id": 0, "label": "ja", "votes": 1}, {"id": 1, "label": "ne", "votes": 3}], "duration": 60, "remaining": 58,
@@ -116,17 +118,17 @@ def test_kick_vote_requests(monkeypatch):
     import curl_cffi.requests as cf
     monkeypatch.setattr(cf, "post", lambda url, **kw: sent.append((url, kw)) or Resp())
     w = webmod.WebLogins(Store({"kick": {"cookies": {"session_token": "123%7Cabc", "XSRF-TOKEN": "x%3D"}}}), lambda: None)
-    asyncio.run(w.kick_poll("corrgan", 1))
-    asyncio.run(w.kick_prediction("corrgan", "o2", 250))
+    asyncio.run(kick_vote.poll(w, "corrgan", 1))
+    asyncio.run(kick_vote.prediction(w, "corrgan", "o2", 250))
     (url, kw), (url2, kw2) = sent
     assert url == "https://kick.com/api/v2/channels/corrgan/polls/vote" and kw["json"] == {"id": 1}
     assert kw["headers"]["Authorization"] == "Bearer 123|abc" and kw["headers"]["X-XSRF-TOKEN"] == "x="
     assert url2.endswith("/predictions/vote") and kw2["json"] == {"outcome_id": "o2", "amount": 250}
     Resp.json = lambda self: {"status": {"code": 403, "message": "Poll already voted", "error": True}}
     with pytest.raises(ApiError, match="already voted"):
-        asyncio.run(w.kick_poll("corrgan", 0))
+        asyncio.run(kick_vote.poll(w, "corrgan", 0))
     with pytest.raises(webmod.NotLoggedIn):
-        asyncio.run(webmod.WebLogins(Store(), lambda: None).kick_poll("corrgan", 0))
+        asyncio.run(kick_vote.poll(webmod.WebLogins(Store(), lambda: None), "corrgan", 0))
 
 
 class FakeSession:

@@ -216,6 +216,22 @@ class TwitchAccount(Account):
     def owns(self, channel: str) -> bool:
         return bool(self.user_name) and twitch_channel(channel) == self.user_name.lower()
 
+    native_poll_max = 5
+    native_poll_every = 5
+
+    @classmethod
+    def native_poll_texts(cls) -> dict[str, str]:
+        return {"label": _("Also as a Twitch poll (your channel, up to 5 options)"),
+                "too_many": _("Twitch polls have at most 5 options"),
+                "no_channel": _("Your Twitch channel is not in the active group"),
+                "no_login": _("Log in to Twitch first")}
+
+    def poll_target(self, channels: list[str]) -> str:
+        return next((c for c in channels if self.logged_in and self.owns(c)), "")
+
+    async def start_native_poll(self, target: str, question: str, options: list[str], seconds: int) -> tuple:
+        return (await self.create_poll(question, options, seconds or 1800),)
+
     async def create_poll(self, title: str, choices: list[str], seconds: int) -> str:
         """Starts a Twitch poll (affiliates and partners; 2–5 choices, 15–1800 s) → its ID."""
         body = {"broadcaster_id": self.user_id, "title": title[:POLL_TITLE], "duration": max(15, min(1800, seconds)),
