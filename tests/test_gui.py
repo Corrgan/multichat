@@ -8,7 +8,7 @@ from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
 
-from multichat.chat.kick import kick_parts
+from multichat.platforms.kick.chat import kick_parts
 from multichat.chat.models import ChatMessage, Deletion
 from multichat.chat.twitch import twitch_parts
 from multichat.core import i18n

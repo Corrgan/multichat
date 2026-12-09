@@ -119,7 +119,7 @@ class VideoTile(QFrame):
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
         self.message.setStyleSheet("background:#000; color:#777; font-size:13px")
-        self.video = MpvWidget(platform, ytdl=platform == "youtube")
+        self.video = MpvWidget(platform, ytdl=get_platform(platform).video_ytdl)
         self._apply_volume()
         self.video.clicked.connect(lambda: self.audio_requested.emit(self))
         self.stack = QStackedWidget()

@@ -10,7 +10,7 @@ from ..accounts import ApiError
 from ..chat import ChatMessage
 from ..chat.models import mention_name, user_key
 from ..core.i18n import _
-from ..platforms import KEYS, display_name
+from ..platforms import KEYS, display_name, get_platform
 
 
 MAX_MENTION_NAMES = 500  # chatters offered after "@"
@@ -169,9 +169,9 @@ class SendMixin:
         if target is None and len(options) > 1 and "@" in text:
             # "All in this group" with "@name": only where the mentioned people are
             targets, unknown = route_mentions(text, self._mention_seen({o[0] for o in options}))
-            twitch = [o for o in options if o[1] == "twitch"]
-            if unknown and twitch:
-                self.run(self._twitch_mention_targets(unknown, twitch),
+            listed = [o for o in options if get_platform(o[1]).lists_chatters]
+            if unknown and listed:
+                self.run(self._mention_targets(unknown, listed),
                          then=lambda found: self._send_routed(text, options, targets | found[0], found[1]),
                          on_error=lambda: self._send_routed(text, options, targets, unknown), quiet=True)
                 return
@@ -179,13 +179,13 @@ class SendMixin:
             return
         self._send_all(text, options)
 
-    async def _twitch_mention_targets(self, unknown: set[str], twitch: list) -> tuple[set[str], set[str]]:
-        """Looks the mentions not in the history up in the Twitch channels' chatter lists →
-        (targets where they are, mentions still unknown)."""
+    async def _mention_targets(self, unknown: set[str], listed: list) -> tuple[set[str], set[str]]:
+        """Looks the mentions not in the history up in the chatter lists of the channels whose
+        platform has them (Twitch) → (targets where they are, mentions still unknown)."""
         found: set[str] = set()
         left = set(unknown)
-        for key, _p, channel, _label in twitch:
-            chatters = await self.accounts["twitch"].chatters(channel)
+        for key, platform, channel, _label in listed:
+            chatters = await self.accounts[platform].chatters(channel)
             if chatters:
                 hits = left & chatters
                 if hits:

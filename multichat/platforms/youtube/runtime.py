@@ -8,8 +8,9 @@ import asyncio
 from ...accounts.youtube import YouTubeAccount as Account
 from ...chat import live as _live
 from ...chat import youtube as _chat
+from ...video import streams as _streams
 
-__all__ = ["Account", "live", "run_chat"]  # see base.Runtime
+__all__ = ["Account", "live", "run_chat", "stream"]  # see base.Runtime
 
 
 def run_chat(value: str, emit, status, emotes):
@@ -29,3 +30,8 @@ async def _one(value: str) -> tuple[bool | None, float | None, int | None]:
 
 async def live(targets: list[tuple[str, str]], _account) -> list[tuple[str, bool | None, float | None, int | None]]:
     return await _live.each(targets, _one)
+
+
+def stream(value: str, max_h: int, low_latency: bool = False):
+    """The live video (or Offline / RuntimeError), see video/streams.resolve."""
+    return _streams._youtube(value, max_h)

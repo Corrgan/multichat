@@ -79,7 +79,8 @@ def _no_external_dns(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fresh_shared_answers():
     """Kick/YouTube answers are shared for a few seconds – not between tests."""
-    from multichat.chat import kick, youtube
+    from multichat.chat import youtube
+    from multichat.platforms.kick import chat as kick
 
     kick._channel_cache.clear()
     youtube.LIVE_CACHE.clear()

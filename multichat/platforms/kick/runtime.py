@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
-from ...accounts.kick import KickAccount as Account
-from ...chat import kick as _chat
 from ...chat import live as _live
 from ...chat.models import viewer_count
+from ...video import streams as _s
+from . import chat as _chat
+from .account import KickAccount as Account
 
-__all__ = ["Account", "live", "run_chat"]  # see base.Runtime
+__all__ = ["Account", "live", "run_chat", "stream"]  # see base.Runtime
+
+log = logging.getLogger("multichat.streams")  # as before the move
 
 
 def run_chat(value: str, emit, status, emotes):
@@ -28,3 +32,26 @@ async def _one(value: str) -> tuple[bool | None, float | None, int | None]:
 
 async def live(targets: list[tuple[str, str]], _account) -> list[tuple[str, bool | None, float | None, int | None]]:
     return await _live.each(targets, _one)
+
+
+def stream(slug: str, max_h: int, _low_latency: bool = False) -> _s.Stream:
+    """The HLS variant up to max_h from the channel info's playback URL (mpv handles low latency)."""
+    data = _chat.fetch_kick_json(slug.lower().strip())
+    livestream = data.get("livestream")
+    url = data.get("playback_url")
+    if not livestream or not url:
+        log.debug("Kick %s: offline (livestream=%s, playback_url=%s)", slug, bool(livestream), bool(url))
+        raise _s.Offline("offline")
+    _s._https_only(str(url), "Kick playlist")  # fetched below
+    from curl_cffi import requests as cf  # type: ignore
+
+    r = cf.get(url, impersonate="chrome", timeout=15)
+    if r.status_code != 200:
+        log.warning("Kick playlist HTTP %s: %s", r.status_code, r.text[:200])
+        raise RuntimeError(f"Kick playlist HTTP {r.status_code}")
+    chosen = _s.pick_hls_variant(r.text, url, max_h)
+    log.info("Kick %s: variant %s", slug, chosen.split("?")[0][-60:])
+    variants = _s.hls_variants(r.text, url)
+    return _s.Stream(chosen, livestream.get("session_title") or "",
+                     heights=tuple(sorted({v[0] for v in variants if v[0]})),
+                     height=next((v[0] for v in variants if v[2] == chosen), 0))

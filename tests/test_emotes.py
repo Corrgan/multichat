@@ -2,7 +2,7 @@
 import asyncio
 
 from multichat.chat.emotes import EmoteStore
-from multichat.chat.kick import kick_parts
+from multichat.platforms.kick.chat import kick_parts
 from multichat.chat.twitch import twitch_parts
 
 
