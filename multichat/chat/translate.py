@@ -201,12 +201,13 @@ def _insult_language(text: str) -> str | None:
 
 
 def wanted(text: str, enabled, app_lang: str) -> str | None:
-    """Source language if this message should be translated automatically: a configured
-    language, or any language if the line holds a known insult (moderators need to see it)."""
+    """Source language if this message should be translated automatically: only a configured
+    language (user 2026-12-09: English lines with a swear word were translated although English
+    was off). Insults only help detect() name the language of short lines."""
     lang = detect(text, app_lang)
     if not lang or lang == base(app_lang):
         return None
-    return lang if lang in enabled or insults.languages(text)[0] else None
+    return lang if lang in enabled else None
 
 
 class TranslateError(Exception):

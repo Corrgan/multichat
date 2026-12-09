@@ -58,6 +58,8 @@ class ActionBar(QWidget):
         self.card.clicked.connect(lambda: self.mod.selected and self.mod.open_card(self.mod.selected))
         self.mention = _button("at", _("Mention (@)"))
         self.mention.clicked.connect(lambda: self.mod.selected and self.mod.win.mention(self.mod.selected))
+        self.translate = _button("translate", _("Translate last message"))
+        self.translate.clicked.connect(lambda: self.mod.selected and self.mod.win.translations.translate_now(self.mod.selected))
         self.delete = _button("trash", _("Delete last message"))
         self.delete.clicked.connect(lambda: self.mod.delete_last(self.mod.selected))
         self.timeout = _button("clock", _("Timeout"))
@@ -74,7 +76,7 @@ class ActionBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.label, 1)
-        for b in (self.card, self.mention, *self.mod_buttons, self.clear):
+        for b in (self.card, self.mention, self.translate, *self.mod_buttons, self.clear):
             row.addWidget(b)
         mod.selection_changed.connect(self.refresh)
         mod.history_changed.connect(self.refresh)
@@ -86,7 +88,7 @@ class ActionBar(QWidget):
         m = self.mod.selected
         if not m or not self.shows(m):
             self.label.setText(f"<span style='color:#888'>{html.escape(_('Click a name to select a user'))}</span>")
-            for b in (self.card, self.mention, *self.mod_buttons, self.clear):
+            for b in (self.card, self.mention, self.translate, *self.mod_buttons, self.clear):
                 b.setEnabled(False)
                 b.setVisible(True)
             return
@@ -96,6 +98,7 @@ class ActionBar(QWidget):
         self.label.setToolTip(self.mod.mod_hint(m))
         for b in (self.card, self.mention, self.clear):
             b.setEnabled(True)
+        self.translate.setEnabled(bool(m.text) and not m.translation)
         _sync_mod_buttons(self, m)
 
 

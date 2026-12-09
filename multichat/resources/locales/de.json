@@ -368,6 +368,7 @@
   "The free DeepL API plan translates 500,000 characters a month. Create a key at <a href='{url}'>{url}</a>. Translated messages are sent to DeepL; the key is kept with your logins.": "Der kostenlose DeepL-API-Tarif übersetzt 500.000 Zeichen im Monat. Einen Schlüssel gibt es unter <a href='{url}'>{url}</a>. Übersetzte Nachrichten werden an DeepL geschickt; der Schlüssel wird bei deinen Logins gespeichert.",
   "The message is already in the app language": "Die Nachricht ist schon in der App-Sprache",
   "Translate": "Übersetzen",
+  "Translate last message": "Letzte Nachricht übersetzen",
   "Translate into the app language": "In die App-Sprache übersetzen",
   "Translation": "Übersetzung",
   "Translation failed: {error}": "Übersetzung fehlgeschlagen: {error}",

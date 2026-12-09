@@ -78,6 +78,10 @@ def _draw(p: QPainter, name: str, color: QColor) -> None:
     elif name == "close":
         p.drawLine(QPointF(6, 6), QPointF(18, 18))
         p.drawLine(QPointF(18, 6), QPointF(6, 18))
+    elif name == "translate":  # globe
+        p.drawEllipse(QPointF(12, 12), 9, 9)
+        p.drawEllipse(QPointF(12, 12), 4, 9)
+        p.drawLine(QPointF(3, 12), QPointF(21, 12))
     elif name == "pin":
         poly(8, 3, 16, 3, 15, 5, 15, 10, 18, 14, 6, 14, 9, 10, 9, 5, filled=True)
         p.drawLine(QPointF(12, 14), QPointF(12, 21.5))
@@ -159,5 +163,5 @@ def icon(name: str, color: str | None = None) -> QIcon:
     return ic
 
 
-NAMES = ("user", "at", "trash", "clock", "ban", "check", "unban", "close", "pin", "broadcaster", "moderator",
+NAMES = ("user", "at", "translate", "trash", "clock", "ban", "check", "unban", "close", "pin", "broadcaster", "moderator",
          "vip", "bits", "subscriber", "sub", "member", "verified", "gift", "raid", "superchat")

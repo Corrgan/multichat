@@ -119,6 +119,11 @@ def test_selection_action_bar_and_user_card(window, app, monkeypatch):
     assert not bar.card.isEnabled()  # nothing selected yet
     w.on_anchor(QUrl(f"msg:{first.uid}"))  # left click selects
     assert w.mod.selected is first and bar.card.isEnabled()
+    asked = []
+    monkeypatch.setattr(w.translations, "translate_now", asked.append)
+    assert bar.translate.isEnabled()
+    bar.translate.click()  # 🌐 in the bar: translate the selected user's last message on demand
+    assert asked == [first]
     other = w.add_group()  # the other group's bar stays empty: Alice chats in the first group
     assert not other.action_bar.card.isEnabled() and bar.isVisibleTo(w.panels[0])
     w.tabs.setCurrentIndex(0)
@@ -1365,7 +1370,7 @@ def test_messages_are_translated_into_the_app_language(window, app, monkeypatch)
 
 
 def test_insults_are_translated_with_the_glossary(window, app, monkeypatch):
-    """A short abusive line in a language that is not enabled is translated, with the insult glossary;
+    """A short abusive line in an enabled language is recognised and translated, with the insult glossary;
     the glossary is set up once per key, and a failure leaves translation working without it."""
     import json
     from multichat.chat import translate
@@ -1388,7 +1393,7 @@ def test_insults_are_translated_with_the_glossary(window, app, monkeypatch):
     monkeypatch.setattr(translate, "deepl", fake_deepl)
     monkeypatch.setattr(translate, "deepl_glossary", fake_glossary)
     assert translate.load_identifier()
-    w.config["translate_languages"] = []  # nothing enabled
+    w.config["translate_languages"] = ["pl"]
     t = w.translations
     t.set_key("k:fx")
     t.cache.clear()
@@ -1403,7 +1408,7 @@ def test_insults_are_translated_with_the_glossary(window, app, monkeypatch):
 
     m = ChatMessage("twitch", "chan", "Jan", word)
     m2 = ChatMessage("twitch", "chan", "Ola", word + " " + word)
-    plain = ChatMessage("twitch", "chan", "Ewa", "jak się masz dzisiaj")  # Polish, but not enabled
+    plain = ChatMessage("twitch", "chan", "Ewa", "my god fighting shamans is obnoxious as fuck")  # English swearing, English not enabled
     for x in (m, m2, plain):
         w.add_message(x)
     w._flush_messages()

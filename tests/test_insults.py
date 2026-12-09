@@ -53,10 +53,17 @@ def test_phrases_name_their_language(identifier, lang):
         assert tr.detect(phrase, "ja") in insults.languages(phrase)[0] | {lang}
 
 
-def test_insults_are_translated_even_if_their_language_is_not_enabled(identifier):
+def test_insults_are_translated_only_if_their_language_is_enabled(identifier):
     word = _only_in("pl")[0]
-    assert tr.wanted(word, [], "de") == "pl"
-    assert tr.wanted("jak się masz", [], "de") is None  # an ordinary line still needs its language enabled
+    assert tr.wanted(word, ["pl"], "de") == "pl"  # a short insult line is still recognised
+    assert tr.wanted(word, [], "de") is None
+    assert tr.wanted("jak się masz", [], "de") is None
+
+
+def test_english_swearing_is_not_translated_when_english_is_off(identifier):
+    line = "my god fighting shamans is obnoxious as fuck"
+    assert tr.wanted(line, ["pl", "es"], "de") is None
+    assert tr.wanted(line, ["en"], "de") == "en"
 
 
 def test_insults_in_the_app_language_are_not_translated(identifier):
