@@ -46,3 +46,6 @@ class Platform:
     web_login_cookie: str  # the cookie that shows the browser is logged in
     web_name_cookie: str | None  # the cookie with the user name, if the site keeps one
     marks_first_chat: bool  # the platform flags a chatter's first message itself
+    ffz_bttv: bool  # FrankerFaceZ and BetterTTV have this platform's channel emotes (7TV has all)
+    lists_chatters: bool  # the account can list who is in a chat (to route "@name" messages)
+    video_ytdl: bool  # mpv plays this platform's video through yt-dlp itself

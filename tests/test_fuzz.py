@@ -28,8 +28,8 @@ from hypothesis import HealthCheck, example, given, settings, strategies as st
 import multichat.chat.alerts as alerts
 import multichat.chat.cheermotes as cheermotes
 import multichat.chat.emotes as emotes_mod
-import multichat.chat.kick as kick
-import multichat.chat.kick_events as kick_events
+import multichat.platforms.kick.chat as kick
+import multichat.platforms.kick.events as kick_events
 import multichat.chat.twitch as twitch
 import multichat.chat.twitch_events as twitch_events
 import multichat.chat.youtube_innertube as yti

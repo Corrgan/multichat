@@ -8,8 +8,8 @@ from __future__ import annotations
 import logging
 from collections import OrderedDict
 
-from ..core.i18n import _
-from .twitch_events import duration_text
+from ...chat.twitch_events import duration_text
+from ...core.i18n import _
 
 log = logging.getLogger("multichat.chat")
 

@@ -94,6 +94,7 @@ class Account:
     token_url = ""
     scopes = ""
     pkce = True
+    user_info_needs_login = True  # the user card's details (follow, subscription …) need this login
     auth_extra: dict = {}
 
     def __init__(self, store: TokenStore, creds: Creds, session: Callable[[], aiohttp.ClientSession]) -> None:

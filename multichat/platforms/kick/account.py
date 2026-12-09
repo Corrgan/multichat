@@ -4,14 +4,13 @@
 from __future__ import annotations
 
 import asyncio
-
 import logging
 
-from ..chat.kick import fetch_kick_user
-from ..chat.models import ChatMessage
-from ..core.i18n import _
-from ..platforms.kick import kick_channel
-from .oauth import Account, ApiError
+from ...accounts.oauth import Account, ApiError
+from ...chat.models import ChatMessage
+from ...core.i18n import _
+from . import kick_channel
+from .chat import fetch_kick_user
 
 log = logging.getLogger("multichat.accounts")
 
@@ -23,6 +22,7 @@ class KickAccount(Account):
     token_url = "https://id.kick.com/oauth/token"
     scopes = "user:read channel:read chat:write moderation:ban moderation:chat_message:manage"
     API = "https://api.kick.com/public/v1"
+    user_info_needs_login = False  # the website's user info is public
 
     async def whoami(self) -> dict:
         u = (await self.request("GET", f"{self.API}/users"))["data"][0]

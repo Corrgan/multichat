@@ -78,3 +78,20 @@ def test_registry_loads_without_qt_or_network_modules():
             "print(','.join(bad))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == ""
+
+
+def test_capabilities_match_the_old_special_cases():
+    # what used to be `platform == "..."` in the app – the registry must say the same
+    caps = {k: (p.marks_first_chat, p.ffz_bttv, p.lists_chatters, p.video_ytdl, p.live_every)
+            for k in platforms.KEYS for p in [platforms.get_platform(k)]}
+    assert caps == {
+        "twitch": (True, True, True, False, 30),
+        "kick": (False, False, False, False, 120),
+        "youtube": (False, False, False, True, 120),
+    }
+
+
+def test_user_card_login_rule_per_account():
+    # Kick's user info is public; Twitch and YouTube need the login (old `platform != "kick"`)
+    needs = {k: platforms.get_platform(k).runtime().Account.user_info_needs_login for k in platforms.KEYS}
+    assert needs == {"twitch": True, "kick": False, "youtube": True}

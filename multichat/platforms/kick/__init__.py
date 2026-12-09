@@ -36,6 +36,7 @@ PLATFORM = Platform(
     dev_console="https://kick.com/settings/developer",
     channel=kick_channel, profile=_profile, placeholder=lambda: _("Channel name"),
     runtime=_runtime, live_every=120, marks_first_chat=False,
+    ffz_bttv=False, lists_chatters=False, video_ytdl=False,
     web_cookies=("kick.com", None),
     web_login_cookie="session_token", web_name_cookie=None,
 )

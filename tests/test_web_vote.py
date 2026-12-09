@@ -8,7 +8,8 @@ import pytest
 
 from multichat.accounts import web as webmod
 from multichat.accounts.oauth import ApiError
-from multichat.chat import kick, youtube_innertube as yti
+from multichat.chat import youtube_innertube as yti
+from multichat.platforms.kick import chat as kick
 
 
 class Store:

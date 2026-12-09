@@ -17,10 +17,9 @@ from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import urljoin
 
-from ..chat.kick import fetch_kick_json
 from ..chat.youtube import youtube_target
 from ..core.i18n import _
-from ..platforms.twitch import twitch_channel
+from ..platforms import get_platform
 
 
 log = logging.getLogger("multichat.streams")
@@ -224,28 +223,6 @@ def _youtube(value: str, max_h: int) -> Stream:
     return Stream(f"https://www.youtube.com/watch?v={vid}", title, ytdl_format=ytdl_format(max_h))
 
 
-def _kick(slug: str, max_h: int) -> Stream:
-    data = fetch_kick_json(slug.lower().strip())
-    live = data.get("livestream")
-    url = data.get("playback_url")
-    if not live or not url:
-        log.debug("Kick %s: offline (livestream=%s, playback_url=%s)", slug, bool(live), bool(url))
-        raise Offline("offline")
-    _https_only(str(url), "Kick playlist")  # fetched below
-    from curl_cffi import requests as cf  # type: ignore
-
-    r = cf.get(url, impersonate="chrome", timeout=15)
-    if r.status_code != 200:
-        log.warning("Kick playlist HTTP %s: %s", r.status_code, r.text[:200])
-        raise RuntimeError(f"Kick playlist HTTP {r.status_code}")
-    chosen = pick_hls_variant(r.text, url, max_h)
-    log.info("Kick %s: variant %s", slug, chosen.split("?")[0][-60:])
-    variants = hls_variants(r.text, url)
-    return Stream(chosen, live.get("session_title") or "",
-                  heights=tuple(sorted({v[0] for v in variants if v[0]})),
-                  height=next((v[0] for v in variants if v[2] == chosen), 0))
-
-
 def _pick_streamlink(names, max_h: int) -> str:
     """Picks the best variant ≤ max_h from Streamlink names such as "480p", "720p60"."""
     cands = []
@@ -367,12 +344,7 @@ def resolve(platform: str, value: str, quality: str, low_latency: bool = False) 
     max_h = quality_height(quality)
     value = value.strip()
     log.debug("Looking for stream: %s %r (%s)", platform, value, quality)
-    if platform == "twitch":
-        stream = _twitch(twitch_channel(value), max_h, low_latency)
-    elif platform == "kick":
-        stream = _kick(value, max_h)
-    else:
-        stream = _youtube(value, max_h)
+    stream = get_platform(platform).runtime().stream(value, max_h, low_latency)
     if stream.pipe_fd is None:  # not our own Streamlink pipe
         _https_only(stream.url, platform)
     _https_only(stream.audio_url, platform)
