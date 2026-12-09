@@ -6,8 +6,9 @@ from __future__ import annotations
 import logging
 import time
 
-from ..chat.models import ChatMessage, twitch_channel, viewer_count
+from ..chat.models import ChatMessage, viewer_count
 from ..core.i18n import _
+from ..platforms.twitch import twitch_channel
 from .oauth import Account, ApiError
 
 log = logging.getLogger("multichat.accounts")

@@ -16,7 +16,8 @@ import logging
 from datetime import datetime, timezone
 
 from .kick import fetch_kick_json
-from .models import twitch_channel, viewer_count
+from ..platforms.twitch import twitch_channel
+from .models import viewer_count
 from .youtube import LIVE_STARTED, LIVE_VIEWERS, live_now, youtube_target
 
 log = logging.getLogger("multichat.chat")

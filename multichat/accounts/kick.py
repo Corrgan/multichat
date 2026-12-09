@@ -8,8 +8,9 @@ import asyncio
 import logging
 
 from ..chat.kick import fetch_kick_user
-from ..chat.models import ChatMessage, kick_channel
+from ..chat.models import ChatMessage
 from ..core.i18n import _
+from ..platforms.kick import kick_channel
 from .oauth import Account, ApiError
 
 log = logging.getLogger("multichat.accounts")

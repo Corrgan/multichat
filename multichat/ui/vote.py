@@ -23,8 +23,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ..accounts.web import BROWSERS, NotLoggedIn
-from ..core.constants import NAMES, PLATFORMS
 from ..core.i18n import _
+from ..platforms import KEYS, display_name
 
 log = logging.getLogger("multichat")
 
@@ -50,8 +50,8 @@ class WebVoteDialog(QDialog):
         grid = QGridLayout()
         self.status: dict[str, QLabel] = {}
         self.browser: dict[str, QComboBox] = {}
-        for row, p in enumerate(PLATFORMS):
-            grid.addWidget(QLabel(f"<b>{NAMES[p]}</b>"), row, 0)
+        for row, p in enumerate(KEYS):
+            grid.addWidget(QLabel(f"<b>{display_name(p)}</b>"), row, 0)
             self.status[p] = QLabel()
             grid.addWidget(self.status[p], row, 1)
             combo = QComboBox()
@@ -101,7 +101,7 @@ class WebVoteDialog(QDialog):
                 raise
 
         self.win.run(read(), then=lambda _name: self._show(), on_error=self._failed,
-                     label=_("{platform} login taken over").format(platform=NAMES[platform]))
+                     label=_("{platform} login taken over").format(platform=display_name(platform)))
 
     def _failed(self) -> None:
         self._show()

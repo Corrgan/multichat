@@ -15,7 +15,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from ...chat.models import ChatMessage, Deletion, user_key
 from ...core.config import write_private
-from ...core.constants import NAMES
+from ...platforms import display_name
 
 log = logging.getLogger("multichat.moderation")
 
@@ -132,7 +132,7 @@ class ModState(QObject):
             return  # seen as moderator in the chat – an older API answer doesn't override that
         if self.state.get(key) != value:
             self.state[key] = value
-            log.info("%s %s: moderator=%s", NAMES.get(platform, platform), channel, value)
+            log.info("%s %s: moderator=%s", display_name(platform), channel, value)
             self.changed.emit()
 
     def reset(self, platform: str) -> None:

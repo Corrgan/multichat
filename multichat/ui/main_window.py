@@ -32,7 +32,7 @@ from ..chat.message_log import MessageLog
 from ..core import i18n
 from ..core.config import CONF_DIR, OVERLAY_PORT, clean_groups, clean_words, load_config, load_config_apps, save_config
 from .. import __version__ as APP_VERSION
-from ..core.constants import LOGIN_DOCS, NAMES, PLATFORMS, REPO_SLUG, REPO_URL, version_tuple
+from ..core.constants import LOGIN_DOCS, REPO_SLUG, REPO_URL, version_tuple
 from ..core.i18n import _
 from ..core.single_instance import release_active
 from ..core.logsetup import LOG_DIR, LOG_FILE, asyncio_exception_handler, set_debug, tail
@@ -55,6 +55,7 @@ from .window_send import SendMixin
 from .poll import PollMixin
 from .vote import VoteMixin
 from ..core.config import MAX_GROUPS
+from ..platforms import KEYS, display_name
 
 log = logging.getLogger("multichat")
 
@@ -129,7 +130,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self._route: dict[str, list[GroupPanel]] = {}  # source key → groups that show it
         self.message_log = MessageLog(MAX_MESSAGES)  # each group's newest messages, indexed
         self.messages = self.message_log.messages  # the same OrderedDict (uid → message, oldest first)
-        self._incoming = IncomingEvents(MAX_MESSAGES, MAX_MESSAGES * MAX_GROUPS, MAX_GROUPS * len(PLATFORMS))
+        self._incoming = IncomingEvents(MAX_MESSAGES, MAX_MESSAGES * MAX_GROUPS, MAX_GROUPS * len(KEYS))
         self._reported_drops = 0
         self._loss_report_at = 0.0
         self._flush_timer = QTimer(self, singleShot=True, interval=FLUSH_MS)
@@ -175,7 +176,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.config["active_group"] = self.panels.index(self.active_panel())
         self.config["side_by_side"] = self.side_action.isChecked()
         first = self.panels[0]  # older versions read this – keeps a downgrade working
-        self.config["channels"] = {p: first.rows[p].edit.text().strip() for p in PLATFORMS}
+        self.config["channels"] = {p: first.rows[p].edit.text().strip() for p in KEYS}
         self.config["show"] = {p: c.isChecked() for p, c in self.filters.items()}
         self.config["on_top"] = self.top_action.isChecked()
         self.config["extra_emotes"] = self.emote_action.isChecked()
@@ -188,7 +189,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         save_config(self.config)
 
     def apply_config(self) -> None:
-        for p in PLATFORMS:
+        for p in KEYS:
             self.filters[p].setChecked(self.config["show"].get(p, True))
         self.top_action.setChecked(self.config["on_top"])
         self.emote_action.setChecked(self.config["extra_emotes"])  # "on" loads the global sets
@@ -233,8 +234,8 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         filters = QHBoxLayout()
         filters.addWidget(QLabel(_("Show:")))
         self.filters = {}
-        for p in PLATFORMS:
-            cb = QCheckBox(NAMES[p])
+        for p in KEYS:
+            cb = QCheckBox(display_name(p))
             cb.setChecked(True)
             cb.toggled.connect(lambda _on: self.render_all())
             self.filters[p] = cb
@@ -425,13 +426,13 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
     def _fill_accounts_menu(self) -> None:
         m = self.accounts_menu
         m.clear()
-        for p in PLATFORMS:
+        for p in KEYS:
             acc = self.accounts[p]
             if acc.logged_in:
-                a = m.addAction(_("{platform}: {user} – log out").format(platform=NAMES[p], user=acc.user_name))
+                a = m.addAction(_("{platform}: {user} – log out").format(platform=display_name(p), user=acc.user_name))
                 a.triggered.connect(lambda _checked=False, p=p: self.logout(p))
             else:
-                a = m.addAction(_("Log in to {platform} …").format(platform=NAMES[p]))
+                a = m.addAction(_("Log in to {platform} …").format(platform=display_name(p)))
                 a.triggered.connect(lambda _checked=False, p=p: self.login(p))
         m.addSeparator()
         m.addAction(_("Vote in other channels (unofficial) …")).triggered.connect(self.edit_web_vote)
@@ -607,19 +608,19 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                 self,
                 _("Developer app missing"),
                 _("To log in to {platform} you first need the client ID and secret of your own developer app.").format(
-                    platform=NAMES[platform]
+                    platform=display_name(platform)
                 ),
             )
             self.edit_apps()
             if not all(self.app_creds(platform)):
                 return
         self.statusBar().showMessage(
-            _("Browser opened – please log in to {platform} …").format(platform=NAMES[platform]), 30000
+            _("Browser opened – please log in to {platform} …").format(platform=display_name(platform)), 30000
         )
         self.run(
             self.accounts[platform].login(),
             then=lambda who: (self.refresh_accounts(), self.mod.account_changed(platform)),
-            label=_("Logged in to {platform}").format(platform=NAMES[platform]),
+            label=_("Logged in to {platform}").format(platform=display_name(platform)),
         )
 
     def _show_login_url(self, url: str) -> None:
@@ -678,10 +679,10 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.refresh_accounts()
         self.mod.account_changed(platform)
         if saved:
-            self.statusBar().showMessage(_("Logged out of {platform}").format(platform=NAMES[platform]), 5000)
+            self.statusBar().showMessage(_("Logged out of {platform}").format(platform=display_name(platform)), 5000)
         else:
             self.statusBar().showMessage(_("Logged out of {platform}, but could not save the logout. "
-                                          "The account may return after restarting.").format(platform=NAMES[platform]), 15000)
+                                          "The account may return after restarting.").format(platform=display_name(platform)), 15000)
 
     def edit_alerts(self) -> None:
         dlg = AlertsDialog(self, self.config["alerts"])

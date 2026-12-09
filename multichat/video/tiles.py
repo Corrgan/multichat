@@ -15,8 +15,8 @@ from PyQt6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QSlider, QStackedWidget, QStyle, QToolButton, QVBoxLayout, QWidget,
 )
 
-from ..core.constants import BADGES, NAMES, PLATFORMS
 from ..core.i18n import _
+from ..platforms import KEYS, display_name, get_platform
 from ..ui.widgets import CopyLabel
 from . import player
 from .player import DEFAULT_UA, MpvWidget, load_mpv
@@ -565,7 +565,7 @@ class VideoPanel(QWidget):
             tile.low_resources = bool(self.config.get("low_resources"))
             self.tiles[key] = tile
         if tile is None:
-            tile = VideoTile(platform, NAMES[platform], BADGES[platform][0],
+            tile = VideoTile(platform, display_name(platform), get_platform(platform).color,
                              self._setting("quality", key, platform, DEFAULT_QUALITY), self.runner,
                              volume=self._setting("volume", key, platform, 100), key=key, channel=channel)
             tile.low_latency = bool(self.config.get("low_latency", True))
@@ -578,7 +578,7 @@ class VideoPanel(QWidget):
             self.lay.addWidget(tile, 1)
             # same order as the channel rows (Twitch, Kick, YouTube) – moving within the
             # layout keeps the parent
-            for i, t in enumerate(sorted(self.tiles.values(), key=lambda t: PLATFORMS.index(t.platform))):
+            for i, t in enumerate(sorted(self.tiles.values(), key=lambda t: KEYS.index(t.platform))):
                 if self.lay.indexOf(t) != i + 1:  # 0 is the "enter channels" hint
                     self.lay.removeWidget(t)
                     self.lay.insertWidget(i + 1, t, 1)

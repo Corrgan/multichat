@@ -10,7 +10,8 @@ import logging
 
 import websockets
 
-from .models import Backoff, ChatMessage, Deletion, Emit, Part, Status, roles, twitch_channel, with_extra_emotes as _extra
+from .models import Backoff, ChatMessage, Deletion, Emit, Part, Status, roles, with_extra_emotes as _extra
+from ..platforms.twitch import twitch_channel
 
 from .cheermotes import cheer_parts
 from .twitch_events import (  # noqa: F401 – twitch_event is imported from here elsewhere

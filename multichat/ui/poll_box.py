@@ -13,12 +13,11 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from ..chat.models import PollState
-from ..core.constants import NAMES
 from ..core.i18n import _
+from ..platforms import REGISTRY, display_name
 
 ENDED_SHOWN_S = 20  # how long a result stays
 STALE_S = 30 * 60  # a running/locked card without any update for this long has missed its end (reconnect)
-BAR = {"twitch": "#9146FF", "kick": "#53FC18", "youtube": "#FF0000"}
 
 
 def _bar_style(color: str, share: int, chosen: bool, winner: bool) -> str:
@@ -72,7 +71,7 @@ class PollCard(QFrame):
         if state.status in ("ended", "gone") and not self.ended_at:
             self.ended_at = time.time()
         kind = _("Prediction") if state.kind == "prediction" else _("Poll")
-        where = f"{NAMES.get(state.platform, state.platform)} · {html.escape(state.channel)}"
+        where = f"{display_name(state.platform)} · {html.escape(state.channel)}"
         self.title.setText(f"<span style='color:#aaa'>{where}</span><br><b>{kind}:</b> {html.escape(state.title or '?')}")
         if len(self.buttons) != len(state.options):
             for b in self.buttons:
@@ -92,7 +91,7 @@ class PollCard(QFrame):
             amount = "" if state.percent else (f" · {int(value):,}".replace(",", ".") +
                                                (_(" points") if state.kind == "prediction" else ""))
             b.setText(f"{'🏆 ' if win else ''}{mark}{label}   {share} %{amount}")
-            b.setStyleSheet(_bar_style(BAR.get(state.platform, "#888888"), share, self.chosen == i, bool(win)))
+            b.setStyleSheet(_bar_style(REGISTRY[state.platform].color if state.platform in REGISTRY else "#888888", share, self.chosen == i, bool(win)))
             b.setEnabled(open_ and can_vote)
             b.setToolTip("" if can_vote or not open_ else why)
         self.tick()

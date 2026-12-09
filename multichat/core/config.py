@@ -8,7 +8,7 @@ import os
 import time
 from pathlib import Path
 
-from .constants import PLATFORMS
+from ..platforms import KEYS
 
 # defaults for the alert highlighting (multichat.chat.alerts imports them from here)
 DEFAULT_ALERTS = {
@@ -70,8 +70,8 @@ def load_config() -> dict:
     hand-edited file never stops the app; a file that isn't JSON at all is kept as a backup.
     Problems are reported in cfg["_warnings"] (logged once logging is set up)."""
     cfg = {
-        "channels": {p: "" for p in PLATFORMS},
-        "show": {p: True for p in PLATFORMS},
+        "channels": {p: "" for p in KEYS},
+        "show": {p: True for p in KEYS},
         "on_top": False,
         "extra_emotes": True,
         "debug_log": False,
@@ -114,12 +114,12 @@ def load_config() -> dict:
             return src if isinstance(src, int) and not isinstance(src, bool) else default
         return src if isinstance(src, type(default)) else default
 
-    for p in PLATFORMS:  # migrate the format of the first version
+    for p in KEYS:  # migrate the format of the first version
         if isinstance(data.get(p), str):
             cfg["channels"][p] = data[p]
     if data.get("apps"):
         cfg["apps"] = True  # marker: older version kept the developer apps here (see load_config_apps)
-    for p in PLATFORMS:
+    for p in KEYS:
         cfg["channels"][p] = pick((data.get("channels") or {}).get(p) if isinstance(data.get("channels"), dict) else None, cfg["channels"][p])
         cfg["show"][p] = pick((data.get("show") or {}).get(p) if isinstance(data.get("show"), dict) else None, True)
     cfg["groups"] = clean_groups(data.get("groups"), cfg["channels"])
@@ -179,7 +179,7 @@ def _video_key(k) -> bool:
     if not isinstance(k, str):
         return False
     platform, _sep, channel = k.partition(":")
-    return platform in PLATFORMS and len(channel) <= MAX_CHANNEL_LEN and not any(c.isspace() for c in channel)
+    return platform in KEYS and len(channel) <= MAX_CHANNEL_LEN and not any(c.isspace() for c in channel)
 
 
 def clean_groups(raw, old_channels: dict) -> list[dict]:
@@ -190,9 +190,9 @@ def clean_groups(raw, old_channels: dict) -> list[dict]:
         if not isinstance(g, dict) or len(groups) >= MAX_GROUPS:
             continue
         name = g.get("name") if isinstance(g.get("name"), str) else ""
-        channels, count = [], {p: 0 for p in PLATFORMS}
+        channels, count = [], {p: 0 for p in KEYS}
         for c in g.get("channels") if isinstance(g.get("channels"), list) else []:
-            if not isinstance(c, dict) or c.get("platform") not in PLATFORMS:
+            if not isinstance(c, dict) or c.get("platform") not in KEYS:
                 continue
             value = c.get("channel") if isinstance(c.get("channel"), str) else ""
             value = value.strip()[:MAX_CHANNEL_LEN]
@@ -208,7 +208,7 @@ def clean_groups(raw, old_channels: dict) -> list[dict]:
         groups.append({
             "name": "",
             "channels": [{"platform": p, "channel": (old_channels.get(p) or "").strip()[:MAX_CHANNEL_LEN], "video": True}
-                         for p in PLATFORMS],
+                         for p in KEYS],
             "side": True,
             "quiet": False,
         })

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Corrgan
+"""The platform registry: complete entries, stable keys, same links and channel rules as before."""
+import re
+
+import pytest
+
+from multichat import platforms
+from multichat.chat.models import ChatMessage
+from multichat.ui.moderation.util import profile_url
+
+
+def test_keys_and_order_are_stable():
+    # keys are stored in the config and in logs, the order is the order in the UI
+    assert platforms.KEYS == ("twitch", "kick", "youtube")
+    assert [p.key for p in platforms.REGISTRY.values()] == list(platforms.KEYS)
+
+
+@pytest.mark.parametrize("key", platforms.KEYS)
+def test_every_platform_is_complete(key):
+    p = platforms.get_platform(key)
+    assert p.name and re.fullmatch(r"#[0-9A-Fa-f]{6}", p.color) and len(p.tag) == 2
+    assert p.favicons and all(u.startswith("https://") for u in p.favicons)
+    assert p.dev_console.startswith("https://")
+    assert p.placeholder()
+
+
+def test_display_name_falls_back_to_the_key():
+    assert platforms.display_name("youtube") == "YouTube"
+    assert platforms.display_name("unknown") == "unknown"
+
+
+def test_profile_links():
+    def url(platform, user="Some_User", user_id="UC123"):
+        u = profile_url(ChatMessage(platform, "chan", user, "hi", user_id=user_id))
+        return u.toString() if u else None
+    assert url("twitch") == "https://www.twitch.tv/some_user"
+    assert url("kick") == "https://kick.com/some_user"
+    assert url("youtube") == "https://www.youtube.com/channel/UC123"
+    assert url("youtube", user_id="") is None
+    assert url("unknown") is None
+    assert url("twitch", user="a/b?c") == "https://www.twitch.tv/a%2Fb%3Fc"  # never a path or query
+
+
+def test_channel_rules():
+    ch = {k: platforms.get_platform(k).channel for k in platforms.KEYS}
+    assert ch["twitch"]("https://m.twitch.tv/Chan_1/") == "chan_1"
+    assert ch["kick"]("https://kick.com/@Some-Chan") == "some-chan"
+    assert ch["youtube"]("  https://youtu.be/abc  ") == "https://youtu.be/abc"
+    for bad in ("bad name", "../x", "a" * 26):
+        with pytest.raises(ValueError):
+            ch["twitch"](bad)

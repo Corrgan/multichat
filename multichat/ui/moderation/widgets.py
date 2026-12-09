@@ -14,8 +14,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ...chat.models import ChatMessage
-from ...core.constants import BADGES, NAMES
 from ...core.i18n import _
+from ...platforms import display_name, get_platform
 from .. import icons
 from .actions import ModActions
 from .store import HISTORY_PER_USER
@@ -92,9 +92,9 @@ class ActionBar(QWidget):
                 b.setEnabled(False)
                 b.setVisible(True)
             return
-        color = BADGES[m.platform][0]
+        color = get_platform(m.platform).color
         self.label.setText(f"<b style='color:{color}'>{html.escape(m.user)}</b> "
-                           f"<span style='color:#888'>· {NAMES[m.platform]} · {html.escape(m.channel)}</span>")
+                           f"<span style='color:#888'>· {display_name(m.platform)} · {html.escape(m.channel)}</span>")
         self.label.setToolTip(self.mod.mod_hint(m))
         for b in (self.card, self.mention, self.clear):
             b.setEnabled(True)
@@ -213,10 +213,10 @@ class UserCard(QDockWidget):
     # ---- content ---------------------------------------------------------- #
     def show_user(self, m: ChatMessage) -> None:
         self.msg = m
-        color = m.color or BADGES[m.platform][0]
+        color = m.color or get_platform(m.platform).color
         self.title.setText(f"<span style='font-size:16px;font-weight:bold;color:{color}'>{html.escape(m.user)}</span>"
-                           f" <span style='color:#888'>· {NAMES[m.platform]} · {html.escape(m.channel)}</span>")
-        self.setWindowTitle(_("User card") + f" – {m.user} · {NAMES[m.platform]} · {m.channel}")
+                           f" <span style='color:#888'>· {display_name(m.platform)} · {html.escape(m.channel)}</span>")
+        self.setWindowTitle(_("User card") + f" – {m.user} · {display_name(m.platform)} · {m.channel}")
         for key in ("created", "following", "sub", "banned"):
             self.info_labels[key].setText("…")
         self.notes.blockSignals(True)
