@@ -6,7 +6,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from ...core.i18n import _
-from .. import Platform
+from ..base import Platform
 
 
 def youtube_channel(value: str) -> str:

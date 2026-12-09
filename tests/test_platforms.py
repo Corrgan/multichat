@@ -7,13 +7,14 @@ import pytest
 
 from multichat import platforms
 from multichat.chat.models import ChatMessage
+from multichat.ui.groups import normalize_channel
 from multichat.ui.moderation.util import profile_url
 
 
 def test_keys_and_order_are_stable():
     # keys are stored in the config and in logs, the order is the order in the UI
     assert platforms.KEYS == ("twitch", "kick", "youtube")
-    assert [p.key for p in platforms.REGISTRY.values()] == list(platforms.KEYS)
+    assert [p.key for p in platforms.all_platforms()] == list(platforms.KEYS)
 
 
 @pytest.mark.parametrize("key", platforms.KEYS)
@@ -50,3 +51,12 @@ def test_channel_rules():
     for bad in ("bad name", "../x", "a" * 26):
         with pytest.raises(ValueError):
             ch["twitch"](bad)
+    for bad in ("bad name", "../../api", "a" * 65, "kick.com/a/b"):
+        with pytest.raises(ValueError):
+            ch["kick"](bad)
+
+
+def test_unknown_platform():
+    assert platforms.find_platform("tiktok") is None
+    with pytest.raises(KeyError):  # channel rows only exist for KEYS – an unknown key is a bug, not input
+        normalize_channel("tiktok", "chan")

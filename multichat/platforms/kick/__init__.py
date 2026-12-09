@@ -8,7 +8,7 @@ import re
 from urllib.parse import quote
 
 from ...core.i18n import _
-from .. import Platform
+from ..base import Platform
 
 _KICK_RE = re.compile(r"^(?:(?:https?://)?(?:www\.)?kick\.com/)?@?([a-z0-9_-]{1,64})/?$")
 

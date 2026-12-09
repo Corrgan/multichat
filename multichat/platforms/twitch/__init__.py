@@ -7,7 +7,7 @@ import re
 from urllib.parse import quote
 
 from ...core.i18n import _
-from .. import Platform
+from ..base import Platform
 
 _TWITCH_RE = re.compile(r"^(?:(?:https?://)?(?:www\.|m\.)?twitch\.tv/)?[#@]?([a-z0-9_]{1,25})/?$")
 

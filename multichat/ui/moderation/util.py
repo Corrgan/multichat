@@ -9,7 +9,7 @@ from PyQt6.QtCore import QUrl
 
 from ...chat.models import ChatMessage
 from ...core.i18n import _
-from ...platforms import REGISTRY
+from ...platforms import find_platform
 
 
 def role_label(role: str) -> str:
@@ -21,7 +21,7 @@ def role_label(role: str) -> str:
 
 def profile_url(m: ChatMessage) -> QUrl | None:
     """Link to the user's page – built from a fixed prefix, the name is URL-quoted."""
-    platform = REGISTRY.get(m.platform)
+    platform = find_platform(m.platform)
     url = platform.profile(m.user, m.user_id) if platform else None
     return QUrl(url) if url else None
 
