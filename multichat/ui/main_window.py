@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QSplitter, QStyle, QTabBar, QToolButton, QVBoxLayout, QWidget,
 )
 
-from ..accounts import KickAccount, SecretStore, TwitchAccount, YouTubeAccount
+from ..accounts import SecretStore
 from ..accounts.store import choose_backend
 from ..accounts.web import WebLogins
 from ..chat import EmoteStore
@@ -55,7 +55,7 @@ from .window_send import SendMixin
 from .poll import PollMixin
 from .vote import VoteMixin
 from ..core.config import MAX_GROUPS
-from ..platforms import KEYS, display_name
+from ..platforms import KEYS, all_platforms, display_name
 
 log = logging.getLogger("multichat")
 
@@ -115,7 +115,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
             save_config(self.config)
         log.info("Secrets: stored in %s", backend.name)
         args = (store, self.app_creds, lambda: self.session)
-        self.accounts = {"twitch": TwitchAccount(*args), "kick": KickAccount(*args), "youtube": YouTubeAccount(*args)}
+        self.accounts = {p.key: p.runtime().Account(*args) for p in all_platforms()}
         # website logins taken over from a browser, to vote in other channels (off by default, ui/vote.py)
         self.web = WebLogins(SecretStore("web", backend, files), lambda: self.session)
         self.translations = Translations(self, SecretStore("translate", backend, files))  # DeepL key

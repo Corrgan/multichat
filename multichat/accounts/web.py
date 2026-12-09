@@ -32,18 +32,12 @@ import aiohttp
 
 from ..core.constants import APP_ID, BROWSER_UA
 from ..core.i18n import _
+from ..platforms import get_platform
 from .oauth import ApiError
 
 log = logging.getLogger("multichat.accounts")
 
 BROWSERS = ("firefox", "chrome", "chromium", "brave", "edge", "vivaldi", "opera")
-# the cookies a vote needs, per platform (domain suffix, names; None = all of that domain)
-COOKIES = {
-    "twitch": (".twitch.tv", {"auth-token", "unique_id", "login", "persistent"}),
-    "kick": ("kick.com", None),
-    "youtube": (".youtube.com", None),
-}
-LOGIN_COOKIE = {"twitch": "auth-token", "kick": "session_token", "youtube": "SAPISID"}
 # Where each browser keeps its profiles on Linux – normal install and Flatpak. MultiChat looks here itself:
 # inside the Flatpak sandbox yt-dlp searches the sandbox's own ~/.config (XDG_CONFIG_HOME) and misses them.
 # The Flatpak app folder (~/.var/app/<id>) is what to allow for a Flatpak browser.
@@ -130,7 +124,7 @@ def read_browser_cookies(browser: str, platform: str) -> dict[str, str]:
     """The platform's cookies from a browser profile on this computer (blocking: run in a thread)."""
     from yt_dlp.cookies import extract_cookies_from_browser
 
-    domain, names = COOKIES[platform]
+    domain, names = get_platform(platform).web_cookies  # the cookies a vote needs
     profile = find_profile(browser) if sys.platform.startswith("linux") else None
     try:
         # with a folder yt-dlp takes the newest profile in it; without, its own places (Windows/macOS)
@@ -161,7 +155,7 @@ class WebLogins:
         return self.store.get(platform).get("cookies") or {}
 
     def has(self, platform: str) -> bool:
-        return bool(self.cookies(platform).get(LOGIN_COOKIE[platform]))
+        return bool(self.cookies(platform).get(get_platform(platform).web_login_cookie))
 
     def name(self, platform: str) -> str:
         return self.store.get(platform).get("name", "")
@@ -169,10 +163,11 @@ class WebLogins:
     def take_over(self, platform: str, browser: str) -> str:
         """Reads the login from the browser and keeps it → what to show (blocking)."""
         found = read_browser_cookies(browser, platform)
-        if not found.get(LOGIN_COOKIE[platform]):
+        site = get_platform(platform)
+        if not found.get(site.web_login_cookie):
             raise NotLoggedIn(_("Not logged in to {platform} in {browser} (or the browser profile wasn't found)")
                               .format(platform=platform.capitalize(), browser=browser.capitalize()))
-        name = unquote(found.get("login", "")) if platform == "twitch" else ""
+        name = unquote(found.get(site.web_name_cookie, "")) if site.web_name_cookie else ""
         self.store.replace(platform, {"cookies": found, "browser": browser, "name": name, "taken": int(time.time())})
         self._twitch_user.clear()
         return name or browser.capitalize()

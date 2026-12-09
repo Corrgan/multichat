@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Corrgan
+"""YouTube behaviour: chat reader, account, live check (loaded on first use, see base.py)."""
+from __future__ import annotations
+
+import asyncio
+
+from ...accounts.youtube import YouTubeAccount as Account
+from ...chat import live as _live
+from ...chat import youtube as _chat
+
+__all__ = ["Account", "live", "run_chat"]  # see base.Runtime
+
+
+def run_chat(value: str, emit, status, emotes):
+    return _chat.run_youtube(value, emit, status, emotes)
+
+
+async def _one(value: str) -> tuple[bool | None, float | None, int | None]:
+    # the channel's /live page, shared with chat and video tile; a single video (URL or ID)
+    # has no "channel is live" state and stays unknown
+    kind, target = _chat.youtube_target(value)
+    if kind != "channel":
+        return None, None, None
+    if not await asyncio.wait_for(asyncio.to_thread(_chat.live_now, target), _live.TIMEOUT):
+        return False, None, None
+    return True, _live.started(_chat.LIVE_STARTED.get(target)), _chat.LIVE_VIEWERS.get(target)
+
+
+async def live(targets: list[tuple[str, str]], _account) -> list[tuple[str, bool | None, float | None, int | None]]:
+    return await _live.each(targets, _one)

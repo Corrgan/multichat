@@ -4,7 +4,10 @@ import asyncio
 
 from PyQt6.QtTest import QTest
 
+from multichat.chat import kick as kick_chat
 from multichat.chat import live
+from multichat.chat import youtube as youtube_chat
+from multichat.platforms import get_platform
 from multichat.ui import live_watch
 from test_gui import app, window  # noqa: F401 – shared fixtures
 from test_window_lifecycle import spin
@@ -32,15 +35,15 @@ def test_check_asks_each_platform_its_own_way(monkeypatch):
             raise RuntimeError("Kick API HTTP 403 (blocked by Cloudflare)")
         return kick[slug]
 
-    monkeypatch.setattr(live, "fetch_kick_json", fetch_kick_json)
-    monkeypatch.setattr(live, "live_now", lambda url: ("vid12345678", "title") if url.endswith("@examplelive") else None)
+    monkeypatch.setattr(kick_chat, "fetch_kick_json", fetch_kick_json)
+    monkeypatch.setattr(youtube_chat, "live_now", lambda url: ("vid12345678", "title") if url.endswith("@examplelive") else None)
     targets = [("twitch:examplechan", "twitch", "examplechan"), ("twitch:quietchan", "twitch", "quietchan"),
                ("kick:examplekick", "kick", "examplekick"), ("kick:quietkick", "kick", "quietkick"),
                ("kick:nosuchkick", "kick", "nosuchkick"), ("kick:blockedkick", "kick", "blockedkick"),
                ("youtube:@examplelive", "youtube", "@examplelive"), ("youtube:@quiet", "youtube", "@quiet"),
                ("youtube:dQw4w9WgXcQ", "youtube", "dQw4w9WgXcQ")]
     twitch = FakeTwitch(live={"examplechan"})
-    assert asyncio.run(live.check(targets, twitch)) == {
+    assert asyncio.run(live.check(targets, {"twitch": twitch})) == {
         "twitch:examplechan": True, "twitch:quietchan": False,
         "kick:examplekick": True, "kick:quietkick": False,
         "kick:nosuchkick": False,  # no such channel: not live
@@ -51,7 +54,7 @@ def test_check_asks_each_platform_its_own_way(monkeypatch):
     assert twitch.asked == [["examplechan", "quietchan"]]  # one request for all Twitch channels
     # without the Twitch login (or when Helix fails) Twitch stays unknown, the others still work
     for account in (FakeTwitch(logged_in=False), FakeTwitch(fail=True), None):
-        result = asyncio.run(live.check(targets[:3], account))
+        result = asyncio.run(live.check(targets[:3], {"twitch": account}))
         assert result == {"twitch:examplechan": None, "twitch:quietchan": None, "kick:examplekick": True}
 
 
@@ -129,7 +132,7 @@ def test_live_channels_show_a_dot_on_the_row_and_the_tab(window, app, monkeypatc
     assert w.tabs.tabIcon(0).isNull()
     # … and a channel that keeps failing is asked less and less often
     import time
-    assert watch._due["twitch:examplechan"] - time.monotonic() > live_watch.CHECK_SECONDS["twitch"] * 2
+    assert watch._due["twitch:examplechan"] - time.monotonic() > get_platform("twitch").live_every * 2
 
     # another channel in the field: the old state is gone at once
     answers["twitch:examplechan"] = True
@@ -184,17 +187,17 @@ def test_check_reports_since_when_a_channel_is_live(monkeypatch):
     def ago(minutes, fmt="%Y-%m-%dT%H:%M:%SZ"):
         return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime(fmt)
 
-    monkeypatch.setattr(live, "fetch_kick_json", lambda slug: {
+    monkeypatch.setattr(kick_chat, "fetch_kick_json", lambda slug: {
         "examplekick": {"livestream": {"id": 1, "created_at": ago(30, "%Y-%m-%d %H:%M:%S")}},
         "nostartkick": {"livestream": {"id": 2}}, "quietkick": {"livestream": None}}[slug])
-    monkeypatch.setattr(live, "live_now", lambda url: ("vid12345678", "title") if "examplelive" in url else None)
-    monkeypatch.setitem(live.LIVE_STARTED, "https://www.youtube.com/@examplelive", ago(90))
-    monkeypatch.setitem(live.LIVE_STARTED, "https://www.youtube.com/@quiet", ago(5))  # stale: it is not live
+    monkeypatch.setattr(youtube_chat, "live_now", lambda url: ("vid12345678", "title") if "examplelive" in url else None)
+    monkeypatch.setitem(youtube_chat.LIVE_STARTED, "https://www.youtube.com/@examplelive", ago(90))
+    monkeypatch.setitem(youtube_chat.LIVE_STARTED, "https://www.youtube.com/@quiet", ago(5))  # stale: it is not live
     targets = [("twitch:examplechan", "twitch", "examplechan"), ("twitch:nostart", "twitch", "nostart"),
                ("twitch:quietchan", "twitch", "quietchan"), ("kick:examplekick", "kick", "examplekick"),
                ("kick:nostartkick", "kick", "nostartkick"), ("kick:quietkick", "kick", "quietkick"),
                ("youtube:@examplelive", "youtube", "@examplelive"), ("youtube:@quiet", "youtube", "@quiet")]
-    result = asyncio.run(live.check(targets, FakeTwitch(live={"examplechan": ago(125), "nostart": ""})))
+    result = asyncio.run(live.check(targets, {"twitch": FakeTwitch(live={"examplechan": ago(125), "nostart": ""})}))
     assert [key for key, state in result.items() if state] == [
         "twitch:examplechan", "twitch:nostart", "kick:examplekick", "kick:nostartkick", "youtube:@examplelive"]
     minutes = {key: round((time.time() - at) / 60) for key, at in result.since.items()}
@@ -274,7 +277,7 @@ def test_twitch_is_asked_more_often_and_does_not_wait_for_the_others(window, app
     is asked every 30 s, and its answer does not wait for slow Kick or YouTube lookups."""
     import time
 
-    assert live_watch.CHECK_SECONDS["twitch"] <= 30 < live_watch.CHECK_SECONDS["kick"]
+    assert get_platform("twitch").live_every <= 30 < get_platform("kick").live_every
     w = window
     watch = w.live_watch
     w.panels[0].rows["twitch"].edit.setText("examplechan")
@@ -347,11 +350,11 @@ def test_viewer_numbers_from_every_platform(monkeypatch):
 
     assert [viewer_count(v) for v in (12, "345", " 7 ", True, -1, "1e3", None, 10**9, "9" * 12)] == \
         [12, 345, 7, None, None, None, None, None, None]
-    monkeypatch.setattr(live, "fetch_kick_json", lambda slug: {
+    monkeypatch.setattr(kick_chat, "fetch_kick_json", lambda slug: {
         "examplekick": {"livestream": {"id": 1, "viewer_count": 812}},
         "oddkick": {"livestream": {"id": 2, "viewer_count": "lots"}}}[slug])
-    monkeypatch.setattr(live, "live_now", lambda url: ("vid12345678", "title"))
-    monkeypatch.setitem(live.LIVE_VIEWERS, "https://www.youtube.com/@examplelive", 5418)
+    monkeypatch.setattr(youtube_chat, "live_now", lambda url: ("vid12345678", "title"))
+    monkeypatch.setitem(youtube_chat.LIVE_VIEWERS, "https://www.youtube.com/@examplelive", 5418)
 
     class Twitch(FakeTwitch):
         async def live_info(self, logins):
@@ -360,7 +363,7 @@ def test_viewer_numbers_from_every_platform(monkeypatch):
     targets = [("twitch:examplechan", "twitch", "examplechan"), ("twitch:noviewers", "twitch", "noviewers"),
                ("kick:examplekick", "kick", "examplekick"), ("kick:oddkick", "kick", "oddkick"),
                ("youtube:@examplelive", "youtube", "@examplelive")]
-    result = asyncio.run(live.check(targets, Twitch(live={})))
+    result = asyncio.run(live.check(targets, {"twitch": Twitch(live={})}))
     assert result.viewers == {"twitch:examplechan": 1234, "kick:examplekick": 812, "youtube:@examplelive": 5418}
 
 

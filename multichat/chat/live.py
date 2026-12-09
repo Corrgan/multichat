@@ -1,12 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Corrgan
 """Is a channel live right now? – for the indicators next to the channel fields and on the
-group tabs. Works without connecting the chat.
-
-- Twitch: one request for all channels (Helix "streams"); needs the Twitch login.
-- Kick: the channel info the chat and the video tile use as well (shared for a few seconds).
-- YouTube: the channel's /live page, shared with chat and video tile. A single video
-  (URL or ID) has no "channel is live" state and stays unknown.
+group tabs. Works without connecting the chat. How each platform answers is in its
+platforms/<key>/runtime.py (`live`); this module combines the answers.
 """
 from __future__ import annotations
 
@@ -15,14 +11,11 @@ import logging
 
 from datetime import datetime, timezone
 
-from ..platforms.twitch import twitch_channel
-from .kick import fetch_kick_json
-from .models import viewer_count
-from .youtube import LIVE_STARTED, LIVE_VIEWERS, live_now, youtube_target
+from ..platforms import get_platform
 
 log = logging.getLogger("multichat.chat")
 
-PARALLEL = 3  # Kick and YouTube lookups at the same time
+PARALLEL = 3  # lookups of one platform at the same time (where it has no batch lookup)
 TIMEOUT = 25  # seconds for one lookup – none may hold up the next round
 
 
@@ -54,56 +47,38 @@ def started(text) -> float | None:
     return at if now - 7 * 86400 <= at <= now + 300 else None  # a stream runs hours, not weeks
 
 
-async def check(targets: list[tuple[str, str, str]], twitch) -> Result:
-    """targets: (source key, platform, channel as entered) → Result. Never raises for a
-    single channel: a failed lookup is "unknown"."""
-    out = Result()
-    tw = [(key, value) for key, platform, value in targets if platform == "twitch"]
-    if tw:
-        live: dict[str, tuple[str, int | None]] | None = None
-        if twitch is not None and twitch.logged_in:
-            logins = [twitch_channel(value) for _key, value in tw]
-            try:
-                live = dict(await asyncio.wait_for(twitch.live_info(logins), TIMEOUT))
-            except Exception as e:  # noqa: BLE001
-                log.debug("Live check Twitch failed: %s", e)
-        for key, value in tw:
-            out[key] = None if live is None else twitch_channel(value) in live
-            at, viewers = live.get(twitch_channel(value), ("", None)) if live else ("", None)
-            if started(at) is not None:
-                out.since[key] = started(at)
-            if viewers is not None:
-                out.viewers[key] = viewers
-
+async def each(targets: list[tuple[str, str]], one) -> list[tuple[str, bool | None, float | None, int | None]]:
+    """For platforms without a batch lookup: `one(channel)` per channel, PARALLEL at a time.
+    A missing channel (ValueError) is "not live", any other failure "unknown"."""
     gate = asyncio.Semaphore(PARALLEL)
 
-    async def one(key: str, platform: str, value: str) -> tuple[str, bool | None, float | None, int | None]:
+    async def guarded(key: str, value: str):
         async with gate:
             try:
-                if platform == "kick":
-                    data = await asyncio.wait_for(asyncio.to_thread(fetch_kick_json, value), TIMEOUT)
-                    stream = data.get("livestream")
-                    info = stream if isinstance(stream, dict) else {}
-                    return (key, bool(stream), started(info.get("start_time") or info.get("created_at")),
-                            viewer_count(info.get("viewer_count")))
-                kind, target = youtube_target(value)
-                if kind != "channel":
-                    return key, None, None, None
-                found = await asyncio.wait_for(asyncio.to_thread(live_now, target), TIMEOUT)
-                if not found:
-                    return key, False, None, None
-                return key, True, started(LIVE_STARTED.get(target)), LIVE_VIEWERS.get(target)
+                return (key, *await one(value))
             except ValueError:
                 return key, False, None, None  # no such channel
             except Exception as e:  # noqa: BLE001
                 log.debug("Live check %s failed: %s", key, e)
                 return key, None, None, None
 
-    others = [one(key, platform, value) for key, platform, value in targets if platform in ("kick", "youtube")]
-    for key, state, at, viewers in await asyncio.gather(*others):
-        out[key] = state
-        if state and at is not None:
-            out.since[key] = at
-        if state and viewers is not None:
-            out.viewers[key] = viewers
+    return list(await asyncio.gather(*(guarded(key, value) for key, value in targets)))
+
+
+async def check(targets: list[tuple[str, str, str]], accounts) -> Result:
+    """targets: (source key, platform, channel as entered) → Result; accounts: platform →
+    its account (the lookup decides whether it needs one). Never raises for a single
+    channel: a failed lookup is "unknown"."""
+    out = Result()
+    by_platform: dict[str, list[tuple[str, str]]] = {}
+    for key, platform, value in targets:
+        by_platform.setdefault(platform, []).append((key, value))
+    for platform, group in by_platform.items():
+        found = await get_platform(platform).runtime().live(group, accounts.get(platform))
+        for key, state, at, viewers in found:
+            out[key] = state
+            if state and at is not None:
+                out.since[key] = at
+            if state and viewers is not None:
+                out.viewers[key] = viewers
     return out
