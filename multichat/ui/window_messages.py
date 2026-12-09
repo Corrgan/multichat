@@ -11,9 +11,9 @@ import time
 from ..chat import ChatMessage, Deletion
 from ..chat.models import PollState
 from ..chat.session_stats import SessionStats
-from ..core.constants import FAVICONS
 from ..core.i18n import _
 from ..overlay.server import deletion_payload, message_payload
+from ..platforms import favicons
 from .groups import GroupPanel
 from .window_groups import MAX_MESSAGES
 
@@ -237,7 +237,7 @@ class MessagesMixin:
 
     def _image_changed(self, key: str) -> None:
         """An image failed (its lines show the name instead) or arrived after all."""
-        if any(key in urls for urls in FAVICONS.values()):  # platform icon: every line shows it
+        if any(key in urls for urls in favicons().values()):  # platform icon: every line shows it
             self.render_all()
         else:
             retained = [m for m in self._retained_only() if any(p[1] == key for p in m.parts)]

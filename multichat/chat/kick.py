@@ -11,9 +11,10 @@ import re
 import websockets
 
 from ..core.i18n import _
+from ..platforms.kick import kick_channel
 from .kick_events import ban_notice, kick_event, kick_notice  # noqa: F401 – kick_event is imported from here elsewhere
 from .poll_state import kick_state
-from .models import Backoff, ChatMessage, Deletion, Emit, Part, Status, TTLCache, kick_channel, roles, with_extra_emotes as _extra
+from .models import Backoff, ChatMessage, Deletion, Emit, Part, Status, TTLCache, roles, with_extra_emotes as _extra
 
 log = logging.getLogger("multichat.chat")
 

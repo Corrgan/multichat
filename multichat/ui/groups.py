@@ -17,11 +17,11 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ..chat.models import kick_channel, source_key, twitch_channel
+from ..chat.models import source_key
 from ..chat.quiet import QuietMode
 from ..core.config import MAX_CHANNEL_LEN
-from ..core.constants import BADGES, NAMES, PLATFORMS
 from ..core.i18n import _
+from ..platforms import KEYS, display_name, get_platform
 from . import icons
 from .chat_view import ChatView
 from .widgets import CopyLabel
@@ -30,10 +30,10 @@ def normalize_channel(platform: str, value: str) -> str | None:
     """Channel as the platform expects it (name from a URL, lower case); "" if empty,
     None if invalid. YouTube entries (@handle, URL, video ID) are kept as entered."""
     value = value.strip()
-    if not value or platform == "youtube":
-        return value[:MAX_CHANNEL_LEN]
+    if not value:
+        return ""
     try:
-        return twitch_channel(value) if platform == "twitch" else kick_channel(value)
+        return get_platform(platform).channel(value)[:MAX_CHANNEL_LEN]
     except ValueError:
         return None
 
@@ -66,13 +66,12 @@ class ChannelRow(QWidget):
         self.platform = platform
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.label = QLabel(f"<b style='color:{BADGES[platform][0]}'>{NAMES[platform]}</b>")
+        self.label = QLabel(f"<b style='color:{get_platform(platform).color}'>{display_name(platform)}</b>")
         self.label.setFixedWidth(64)
         self.live = QLabel()  # red dot while the channel is live (see ui/live_watch.py)
         self.live.setFixedWidth(12)
         self.live.setStyleSheet("color:#eb0400")
-        self.edit = QLineEdit(value, placeholderText=_("@channel – or video URL") if platform == "youtube"
-                              else _("Channel name"))
+        self.edit = QLineEdit(value, placeholderText=get_platform(platform).placeholder())
         self.edit.setMaxLength(MAX_CHANNEL_LEN)
         self.status = CopyLabel("–", max_chars=24)
         self.status.setStyleSheet("color:#888")
@@ -164,7 +163,7 @@ class GroupPanel(QWidget):
         rows_layout.setContentsMargins(0, 0, 0, 0)
         rows_layout.setSpacing(2)
         self.rows: dict[str, ChannelRow] = {}
-        for p in PLATFORMS:
+        for p in KEYS:
             c = next((c for c in config.get("channels", []) if c["platform"] == p), {})
             row = ChannelRow(p, c.get("channel", ""), c.get("video", True))
             row.toggle_requested.connect(self.toggle_row)
@@ -216,7 +215,7 @@ class GroupPanel(QWidget):
         self.fold.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
 
     def all_rows(self) -> list[ChannelRow]:
-        return [self.rows[p] for p in PLATFORMS]
+        return [self.rows[p] for p in KEYS]
 
     def rows_for(self, key: str) -> list[ChannelRow]:
         return [r for r in self.all_rows() if r.key() == key]

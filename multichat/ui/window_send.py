@@ -9,8 +9,8 @@ import re
 from ..accounts import ApiError
 from ..chat import ChatMessage
 from ..chat.models import mention_name, user_key
-from ..core.constants import NAMES, PLATFORMS
 from ..core.i18n import _
+from ..platforms import KEYS, display_name
 
 
 MAX_MENTION_NAMES = 500  # chatters offered after "@"
@@ -47,7 +47,7 @@ class SendMixin:
 
     def _send_options(self) -> list[tuple[str, str, str, str]]:
         """(key, platform, channel, label) of the active group's channels you are logged in for."""
-        return [(r.key(), r.platform, r.value(), NAMES[r.platform]) for r in self.active_panel().all_rows()
+        return [(r.key(), r.platform, r.value(), display_name(r.platform)) for r in self.active_panel().all_rows()
                 if r.key() and self.accounts[r.platform].logged_in]
 
     def _refresh_targets(self) -> None:
@@ -65,7 +65,7 @@ class SendMixin:
         if idx >= 0:
             self.target.setCurrentIndex(idx)
         self.target.blockSignals(False)
-        logged = any(self.accounts[p].logged_in for p in PLATFORMS)
+        logged = any(self.accounts[p].logged_in for p in KEYS)
         enabled = bool(options)
         for w in (self.target, self.input, self.send_btn):
             w.setEnabled(enabled)
@@ -216,6 +216,6 @@ class SendMixin:
                     "{platform} rejected the message ({error}). The chat may be restricted (followers or "
                     "subscribers only, slow mode, verified accounts only) or the developer app lacks the "
                     "permission to send."
-                ).format(platform=NAMES[platform], error=e),
+                ).format(platform=display_name(platform), error=e),
                 status=403,
             ) from e

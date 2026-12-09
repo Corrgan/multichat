@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import time
 
-from ..core.constants import NAMES
 from ..core.i18n import _
+from ..platforms import display_name
 from .models import ChatMessage, user_key
 
 MAX_CHATTERS = 200_000  # keys kept to count different chatters – a huge stream stops counting new ones
@@ -73,7 +73,7 @@ class SessionStats:
                 end=time.strftime("%H:%M", time.localtime(end)), h=minutes // 60, m=minutes % 60),
             _("Messages: {n}").format(n=self.messages)
             + ("" if len(self.by_platform) < 2 else " (" + ", ".join(
-                f"{NAMES.get(p, p)} {n}" for p, n in sorted(self.by_platform.items())) + ")"),
+                f"{display_name(p)} {n}" for p, n in sorted(self.by_platform.items())) + ")"),
             _("Different chatters: {n}").format(n=self.chatters),
         ]
         if self.peak_viewers:

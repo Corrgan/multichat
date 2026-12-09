@@ -23,8 +23,8 @@ from aiohttp import WSMsgType, web
 
 from ..chat import alerts
 from ..chat.models import ChatMessage, Deletion
-from ..core.constants import FAVICONS
 from ..core.paths import resource
+from ..platforms import favicons
 
 log = logging.getLogger("multichat.overlay")
 
@@ -117,7 +117,7 @@ class OverlayServer:
         if not self._allowed(request):
             return web.Response(status=403, text="forbidden")
         if self._page is None:
-            self._page = resource("overlay.html").read_text(encoding="utf-8").replace("__FAVICONS__", json.dumps(FAVICONS))
+            self._page = resource("overlay.html").read_text(encoding="utf-8").replace("__FAVICONS__", json.dumps(favicons()))
         return web.Response(text=self._page, content_type="text/html",
                             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                      # the page only talks to this server and shows https images

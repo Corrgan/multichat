@@ -16,29 +16,25 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__ as APP_VERSION
 from ..accounts.oauth import REDIRECT_URI
-from ..core.constants import AUTHOR_URL, LOGIN_DOCS, NAMES, PLATFORMS, REPO_URL
+from ..core.constants import AUTHOR_URL, LOGIN_DOCS, REPO_URL
 from ..chat import offline, translate
 from ..core import i18n
 from ..core.i18n import _
 from ..core.paths import app_icon_path
+from ..platforms import KEYS, display_name, get_platform
 
 
-DEV_CONSOLES = {
-    "twitch": "https://dev.twitch.tv/console/apps",
-    "kick": "https://kick.com/settings/developer",
-    "youtube": "https://console.cloud.google.com/apis/credentials",
-}
 DEEPL_SIGNUP = "https://www.deepl.com/pro-api"
 
 
-def overlay_link(port: int, *, fade: int = 0, max_lines: int = 40, size: int = 20, platforms=PLATFORMS,
+def overlay_link(port: int, *, fade: int = 0, max_lines: int = 40, size: int = 20, platforms=KEYS,
                  badges: bool = True, alerts: bool = True, group: int = 0) -> str:
     """OBS overlay address with the options of overlay.html; defaults are left out."""
     q = [f"fade={fade}", f"size={size}"]
     if max_lines != 40:
         q.append(f"max={max_lines}")
-    chosen = [p for p in PLATFORMS if p in platforms]
-    if chosen != list(PLATFORMS):
+    chosen = [p for p in KEYS if p in platforms]
+    if chosen != list(KEYS):
         q.append("platforms=" + ",".join(chosen))
     if not badges:
         q.append("badges=0")
@@ -74,8 +70,8 @@ class OverlayLinkDialog(QDialog):
         form.addRow(_("Text size"), self.size)
         row = QHBoxLayout()
         self.platforms: dict[str, QCheckBox] = {}
-        for p in PLATFORMS:
-            cb = QCheckBox(NAMES[p])
+        for p in KEYS:
+            cb = QCheckBox(display_name(p))
             cb.setChecked(True)
             self.platforms[p] = cb
             row.addWidget(cb)
@@ -245,10 +241,11 @@ class AppsDialog(QDialog):
         intro.setOpenExternalLinks(True)
         lay.addWidget(intro)
         self.fields: dict[str, tuple[QLineEdit, QLineEdit]] = {}
-        for p in PLATFORMS:
-            box = QGroupBox(NAMES[p])
+        for p in KEYS:
+            box = QGroupBox(display_name(p))
             form = QFormLayout(box)
-            link = QLabel(f"<a href='{DEV_CONSOLES[p]}'>{DEV_CONSOLES[p]}</a>")
+            console = get_platform(p).dev_console
+            link = QLabel(f"<a href='{console}'>{console}</a>")
             link.setOpenExternalLinks(True)
             cid = QLineEdit(apps.get(p, {}).get("client_id", ""))
             sec = QLineEdit(apps.get(p, {}).get("client_secret", ""))

@@ -21,8 +21,9 @@ from ..chat import alerts
 from ..chat.models import ChatMessage, user_key
 from . import icons, image_io
 from .image_io import ImageCache, ImageTransfers, raster_reader, read_scaled
-from ..core.constants import BADGES, BROWSER_UA, FAVICONS
+from ..core.constants import BROWSER_UA
 from ..core.i18n import _
+from ..platforms import get_platform
 
 EMOTE_H = 22  # emote height at the default font size
 DEFAULT_FONT = 14
@@ -902,7 +903,8 @@ class ChatView(QTextBrowser):
         return f"<img src='mcicon:{name}' width='{h}' height='{h}' align='middle'>"
 
     def message_html(self, m: ChatMessage) -> str:
-        color, tag = BADGES[m.platform]
+        platform = get_platform(m.platform)
+        color, tag = platform.color, platform.tag
         name_color = html.escape(m.color or "#b9a3e3", quote=True)
         ts = time.strftime("%H:%M", time.localtime(m.timestamp))
         body = "".join(self._part_html(p) for p in m.parts)
@@ -911,7 +913,7 @@ class ChatView(QTextBrowser):
             body = f"{html.escape(m.translation)}<br><span style='color:#999;font-size:small'>{body}</span>"
         if m.deleted:
             body = f"<s style='color:#666'>{body}</s> <i style='color:#666'>({html.escape(_('deleted'))})</i>"
-        icon = next((u for u in FAVICONS.get(m.platform, []) if u not in self.failed), None)
+        icon = next((u for u in platform.favicons if u not in self.failed), None)
         badge = (
             f"<img src='{html.escape(icon, quote=True)}' width='16' height='16' align='middle'>"
             if icon

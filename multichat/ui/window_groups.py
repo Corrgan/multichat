@@ -11,8 +11,8 @@ from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QCheckBox, QMessageBox, QTabBar
 
 from ..core.config import MAX_GROUPS
-from ..core.constants import NAMES
 from ..core.i18n import _
+from ..platforms import display_name
 from ..video.tiles import VideoPanel
 from .chat_view import MAX_ANIMATED, ChatView
 from .groups import GroupPanel, normalize_channel, uptime_text, viewers_text
@@ -318,7 +318,7 @@ class GroupsMixin:
             if i < self.tabs.count():
                 self.tabs.setTabText(i, text)
                 self.tabs.setTabTextColor(i, QColor("#ff9a3c") if panel.mentions else QColor())
-                names = [f"{NAMES[r.platform]} · {r.value()}"
+                names = [f"{display_name(r.platform)} · {r.value()}"
                          + (" (" + _("{duration} h").format(duration=uptime_text(up)) + ")" if up is not None else "")
                          + (" · " + _("{n} watching").format(n=f"{n:,}".replace(",", "\u202f"))
                             if (n := self._viewers(r.key())) is not None else "")

@@ -18,9 +18,9 @@ from typing import Callable
 from urllib.parse import urljoin
 
 from ..chat.kick import fetch_kick_json
-from ..chat.models import twitch_channel
 from ..chat.youtube import youtube_target
 from ..core.i18n import _
+from ..platforms.twitch import twitch_channel
 
 
 log = logging.getLogger("multichat.streams")

@@ -8,7 +8,7 @@ from PyQt6.QtTest import QTest
 
 from test_gui import app, window  # reusable offline application fixtures
 from multichat.chat.models import ChatMessage
-from multichat.core.constants import FAVICONS
+from multichat.platforms import favicons
 from multichat.ui import chat_view
 from multichat.ui.emote_complete import EmoteCompleter
 
@@ -20,7 +20,7 @@ def test_selection_compacts_during_pause_without_replacing_the_reading_passage(w
     w.panels[0].rows["twitch"].edit.setText("chan")
     image = QImage(16, 16, QImage.Format.Format_ARGB32)
     image.fill(Qt.GlobalColor.red)
-    for urls in FAVICONS.values():
+    for urls in favicons().values():
         for url in urls:
             w.view._store(url, image)
     messages = [ChatMessage("twitch", "chan", f"user{i}", "line " * 20, user_id=str(i),

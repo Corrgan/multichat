@@ -12,8 +12,8 @@ from PyQt6.QtGui import QCursor, QDesktopServices
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
 
 from ...chat.models import ChatMessage, Deletion
-from ...core.constants import NAMES
 from ...core.i18n import _
+from ...platforms import display_name
 from .store import ModNotes, ModState, UserHistory
 from .util import profile_url
 
@@ -76,7 +76,7 @@ class ModActions(QObject):
             try:
                 return await acc.is_moderator(channel)
             except Exception as e:  # noqa: BLE001 – unknown is fine, actions stay visible
-                log.info("%s: moderator check failed: %s", NAMES[platform], e)
+                log.info("%s: moderator check failed: %s", display_name(platform), e)
                 return None
 
         def done(value) -> None:
@@ -139,7 +139,7 @@ class ModActions(QObject):
 
     def mod_hint(self, m: ChatMessage) -> str:
         if not self.logged_in(m):
-            return _("Log in to {platform} to moderate").format(platform=NAMES[m.platform])
+            return _("Log in to {platform} to moderate").format(platform=display_name(m.platform))
         if self.is_mod(m) is False:
             return _("You are not a moderator in this channel")
         return ""
@@ -164,7 +164,7 @@ class ModActions(QObject):
                 info = await acc.user_info(m)
                 return info if isinstance(info, dict) else {}
             except Exception as e:  # noqa: BLE001 – the card stays usable without it
-                log.info("%s user info failed: %s", NAMES[m.platform], e)
+                log.info("%s user info failed: %s", display_name(m.platform), e)
                 return {"_hint": _("not available"), "_failed": True}
 
         def done(info: dict) -> None:
@@ -201,7 +201,7 @@ class ModActions(QObject):
                 self.win,
                 _("Ban"),
                 _("Permanently ban {user} on {platform}?").format(
-                    user=msg.user, platform=f"{NAMES[msg.platform]} · {msg.channel}"
+                    user=msg.user, platform=f"{display_name(msg.platform)} · {msg.channel}"
                 ),
             )
             if answer != QMessageBox.StandardButton.Yes:
@@ -290,7 +290,7 @@ class ModActions(QObject):
     def menu(self, msg: ChatMessage) -> None:
         """Right-click menu on a name."""
         menu = QMenu(self.win)
-        menu.addSection(f"{msg.user} · {NAMES[msg.platform]} · {msg.channel}")
+        menu.addSection(f"{msg.user} · {display_name(msg.platform)} · {msg.channel}")
         menu.addAction(_("Open user card")).triggered.connect(lambda: self.open_card(msg))
         menu.addAction(_("Mention (@)")).triggered.connect(lambda: self.win.mention(msg))
         menu.addAction(_("Copy text")).triggered.connect(lambda: QApplication.clipboard().setText(msg.text))
@@ -299,7 +299,7 @@ class ModActions(QObject):
         tr.triggered.connect(lambda: self.win.translations.translate_now(msg))
         menu.addSeparator()
         if not self.logged_in(msg):
-            menu.addAction(_("Log in to {platform} to moderate …").format(platform=NAMES[msg.platform])).triggered.connect(
+            menu.addAction(_("Log in to {platform} to moderate …").format(platform=display_name(msg.platform))).triggered.connect(
                 lambda: self.win.login(msg.platform)
             )
         elif not self.can_moderate(msg):

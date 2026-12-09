@@ -8,8 +8,9 @@ import asyncio
 import logging
 
 from ..chat import run_kick, run_twitch, run_twitch_eventsub, run_youtube
-from ..chat.models import source_key, twitch_channel
+from ..chat.models import source_key
 from ..core.i18n import _
+from ..platforms.twitch import twitch_channel
 from .dialogs import SummaryDialog
 from .groups import GroupPanel
 
