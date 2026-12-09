@@ -95,6 +95,21 @@ class Account:
     scopes = ""
     pkce = True
     user_info_needs_login = True  # the user card's details (follow, subscription …) need this login
+    native_poll_max = 0  # options a poll of the platform itself can have (0: it has none)
+    native_poll_every = 0  # seconds between two reads of its votes
+
+    @classmethod
+    def native_poll_texts(cls) -> dict[str, str]:
+        """label, too_many, no_channel, no_login – for the poll dialog (platforms with own polls)."""
+        return {}
+
+    def poll_target(self, channels: list[str]) -> str:
+        """Which of the active group's channels (as entered) the platform's own poll runs in, "" = none."""
+        return ""
+
+    async def start_native_poll(self, target: str, question: str, options: list[str], seconds: int) -> tuple:
+        """Starts the platform's own poll → the IDs poll_votes / end_poll take (end_poll: the last one)."""
+        raise NotImplementedError
     auth_extra: dict = {}
 
     def __init__(self, store: TokenStore, creds: Creds, session: Callable[[], aiohttp.ClientSession]) -> None:

@@ -10,9 +10,10 @@ from ...chat import live as _live
 from ...chat.models import viewer_count
 from ...video import streams as _s
 from . import chat as _chat
+from . import vote as _vote
 from .account import KickAccount as Account
 
-__all__ = ["Account", "live", "run_chat", "stream"]  # see base.Runtime
+__all__ = ["Account", "live", "run_chat", "stream", "web_vote"]  # see base.Runtime
 
 log = logging.getLogger("multichat.streams")  # as before the move
 
@@ -55,3 +56,10 @@ def stream(slug: str, max_h: int, _low_latency: bool = False) -> _s.Stream:
     return _s.Stream(chosen, livestream.get("session_title") or "",
                      heights=tuple(sorted({v[0] for v in variants if v[0]})),
                      height=next((v[0] for v in variants if v[2] == chosen), 0))
+
+
+def web_vote(web, state, option_id: str, _index: int, amount: int):
+    """The vote request for a click in a poll/prediction card (None: not possible here)."""
+    if state.kind == "poll":
+        return _vote.poll(web, state.channel, int(option_id))
+    return _vote.prediction(web, state.channel, option_id, amount)

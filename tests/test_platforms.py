@@ -95,3 +95,37 @@ def test_user_card_login_rule_per_account():
     # Kick's user info is public; Twitch and YouTube need the login (old `platform != "kick"`)
     needs = {k: platforms.get_platform(k).runtime().Account.user_info_needs_login for k in platforms.KEYS}
     assert needs == {"twitch": True, "kick": False, "youtube": True}
+
+
+def test_native_polls_match_the_old_special_cases():
+    # Twitch: up to 5 options, read every 5 s; YouTube: up to 4, every 20 s; Kick: no own polls
+    acc = {k: platforms.get_platform(k).runtime().Account for k in platforms.KEYS}
+    assert {k: (a.native_poll_max, a.native_poll_every) for k, a in acc.items()} == {
+        "twitch": (5, 5), "kick": (0, 0), "youtube": (4, 20)}
+    assert acc["twitch"].native_poll_texts()["too_many"] == "Twitch polls have at most 5 options"
+    assert acc["kick"].native_poll_texts() == {}
+
+
+def test_twitch_refuses_bets_in_your_own_channel():
+    from types import SimpleNamespace as NS
+
+    refusal = platforms.get_platform("twitch").runtime().vote_refusal
+    web, account = NS(name=lambda _p: "Corrgan"), NS(user_name="")
+    assert refusal(NS(kind="prediction", channel="corrgan"), web, account)
+    assert refusal(NS(kind="prediction", channel="other"), web, account) == ""
+    assert refusal(NS(kind="poll", channel="corrgan"), web, account) == ""
+    assert not hasattr(platforms.get_platform("kick").runtime(), "vote_refusal")
+
+
+def test_web_vote_requests_per_platform():
+    from types import SimpleNamespace as NS
+
+    calls = []
+    web = NS(twitch_poll=lambda *a: calls.append(("tp", *a)), twitch_prediction=lambda *a: calls.append(("tb", *a)),
+             youtube_poll=lambda *a: calls.append(("yp", *a)))
+    rt = {k: platforms.get_platform(k).runtime() for k in platforms.KEYS}
+    rt["twitch"].web_vote(web, NS(kind="poll", id="p1", channel="c"), "o1", 0, 0)
+    rt["twitch"].web_vote(web, NS(kind="prediction", id="e1", channel="c"), "o2", 1, 50)
+    rt["youtube"].web_vote(web, NS(kind="poll", id="y1", channel="v"), "x", 2, 0)
+    assert rt["youtube"].web_vote(web, NS(kind="prediction", id="y2", channel="v"), "x", 0, 9) is None
+    assert calls == [("tp", "p1", "o1"), ("tb", "e1", "o2", 50), ("yp", "v", "y1", 2)]

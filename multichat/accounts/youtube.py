@@ -117,6 +117,22 @@ class YouTubeAccount(Account):
         await self._ban(msg, None)
 
     # ---- polls in your own live chat (Data API: insert 20, list 5, transition 20 units) ---- #
+    native_poll_max = 4
+    native_poll_every = 20  # a read costs 5 quota units
+
+    @classmethod
+    def native_poll_texts(cls) -> dict[str, str]:
+        return {"label": _("Also as a YouTube poll (your live stream, up to 4 options)"),
+                "too_many": _("YouTube polls have at most 4 options"),
+                "no_channel": _("No YouTube channel in the active group"),
+                "no_login": _("Log in to YouTube first")}
+
+    def poll_target(self, channels: list[str]) -> str:
+        return next((c for c in channels if self.logged_in), "")
+
+    async def start_native_poll(self, target: str, question: str, options: list[str], seconds: int) -> tuple:
+        return await self.create_poll(target, question, options)
+
     async def create_poll(self, channel: str, question: str, options: list[str]) -> tuple[str, str]:
         """Starts a YouTube poll (2–4 options) in the live chat of `channel` → (chat ID, message ID)."""
         chat_id = await self.live_chat_id(channel)

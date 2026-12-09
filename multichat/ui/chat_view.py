@@ -23,7 +23,7 @@ from . import icons, image_io
 from .image_io import ImageCache, ImageTransfers, raster_reader, read_scaled
 from ..core.constants import BROWSER_UA
 from ..core.i18n import _
-from ..platforms import get_platform
+from ..platforms import all_platforms, get_platform
 
 EMOTE_H = 22  # emote height at the default font size
 DEFAULT_FONT = 14
@@ -84,11 +84,7 @@ EMOTE_SOURCES = (
     ("cdn.7tv.app", "7TV"),
     ("cdn.betterttv.net", "BTTV"),
     ("cdn.frankerfacez.com", "FFZ"),
-    ("static-cdn.jtvnw.net/bits", "Twitch Cheer"),
-    ("static-cdn.jtvnw.net", "Twitch"),
-    ("files.kick.com", "Kick"),
-    ("yt3.ggpht.com", "YouTube"),
-    ("googleusercontent.com", "YouTube"),
+    *(host for p in all_platforms() for host in p.emote_hosts),
 )
 
 

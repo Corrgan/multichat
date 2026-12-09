@@ -49,3 +49,4 @@ class Platform:
     ffz_bttv: bool  # FrankerFaceZ and BetterTTV have this platform's channel emotes (7TV has all)
     lists_chatters: bool  # the account can list who is in a chat (to route "@name" messages)
     video_ytdl: bool  # mpv plays this platform's video through yt-dlp itself
+    emote_hosts: tuple[tuple[str, str], ...]  # image address part → source label (emote tooltip), first match wins

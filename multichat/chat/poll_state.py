@@ -7,7 +7,7 @@ chat stay as they are; these are pure functions over the event data, the readers
   Twitch   Hermes (website event feed): polls POLL_CREATE/UPDATE/COMPLETE/TERMINATE/ARCHIVE,
            predictions event-created/event-updated; EventSub (your own channel): channel.poll.*,
            channel.prediction.*
-  Kick     PollUpdateEvent (one per vote, with the counts), PredictionCreated/PredictionUpdated
+  Kick     platforms/kick/events.py (kick_state)
   YouTube  showLiveChatActionPanelAction / updateLiveChatPollAction (percentages only),
            closeLiveChatActionPanelAction / removeBannerForLiveChatCommand
 """
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import datetime
 import math
-import time
 
 from .models import PollState
 
@@ -107,31 +106,6 @@ def twitch_eventsub_state(sub_type: str, event, channel: str) -> PollState | Non
         return PollState("twitch", channel, "prediction", e["id"], _str(e.get("title")),
                          _options(e.get("outcomes"), "id", "title", lambda o: o.get("channel_points")), status,
                          ends_at=_ts(e.get("locks_at")), winner=_str(e.get("winning_outcome_id")))
-    return None
-
-
-# ---- Kick ------------------------------------------------------------------ #
-def kick_state(name: str, data: dict, slug: str) -> PollState | None:
-    """PollUpdateEvent (with the counts, on every vote) / PredictionCreated / PredictionUpdated → PollState."""
-    if name.endswith("PollUpdateEvent"):
-        p = _dict(data.get("poll"))
-        if not _str(p.get("title")):
-            return None
-        left = _num(p.get("remaining"))
-        # Kick polls have no ID: the title stands for it (one poll at a time per channel)
-        return PollState("kick", slug, "poll", _str(p.get("title")), _str(p.get("title")),
-                         _options(p.get("options"), "id", "label", lambda o: o.get("votes")),
-                         "active" if left > 0 else "ended", ends_at=time.time() + left if left > 0 else 0)
-    if name.endswith(("PredictionCreated", "PredictionUpdated")):
-        p = _dict(data.get("prediction"))
-        status = {"ACTIVE": "active", "LOCKED": "locked", "RESOLVED": "ended", "CANCELLED": "ended",
-                  "CANCELED": "ended"}.get(_str(p.get("state")).upper())
-        if not _str(p.get("id")) or not status:
-            return None
-        start = _ts(p.get("created_at"))
-        return PollState("kick", slug, "prediction", p["id"], _str(p.get("title")),
-                         _options(p.get("outcomes"), "id", "title", lambda o: o.get("total_vote_amount")), status,
-                         ends_at=start + _num(p.get("duration")) if start else 0, winner=_str(p.get("winning_outcome_id")))
     return None
 
 
