@@ -436,5 +436,6 @@
   "lines/s": "行/秒",
   "Switch on from": "开启阈值",
   "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "{group} 的安静模式：聊天非常快 – 只显示管理员、VIP、订阅者、提醒和提及",
-  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} 的安静模式已结束（{n} 行未显示）"
+  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} 的安静模式已结束（{n} 行未显示）",
+  "NEW": "新"
 }

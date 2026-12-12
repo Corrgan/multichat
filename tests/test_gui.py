@@ -395,6 +395,20 @@ def test_first_message_mark_only_where_the_platform_has_none(window):
     w._flush_messages()
     marked = {m.platform for m in w.messages.values() if m.event_text == i18n._("First message in this session")}
     assert marked == {"kick", "youtube"}
+    assert {m.platform for m in w.messages.values() if m.first_chat} == {"kick", "youtube"}
+
+
+def test_first_message_highlighted(window):
+    """A chatter's first message: greenish line and a NEW label before the name; others unchanged."""
+    from multichat.ui.chat_view import FIRST_BG
+
+    v = window.view
+    first = ChatMessage("kick", "c", "Newbie", "hello", first_chat=True)
+    plain = ChatMessage("kick", "c", "Regular", "hello")
+    (_, first_html, first_bg), (_, plain_html, plain_bg) = v.items([first, plain])
+    assert first_bg == FIRST_BG and plain_bg is None
+    assert i18n._("NEW") in first_html and i18n._("NEW") not in plain_html
+    assert first_html.index(i18n._("NEW")) < first_html.index("Newbie")  # label before the name
 
 
 def test_channel_input_normalisation():

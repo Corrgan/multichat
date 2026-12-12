@@ -436,5 +436,6 @@
   "lines/s": "行/秒",
   "Switch on from": "オンにする速さ",
   "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "{group} の静音モード: チャットが非常に速いため、モデレーター・VIP・サブスク・アラート・メンションのみ表示",
-  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} の静音モード終了（{n}行を非表示にしました）"
+  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} の静音モード終了（{n}行を非表示にしました）",
+  "NEW": "新規"
 }

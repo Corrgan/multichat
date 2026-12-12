@@ -436,5 +436,6 @@
   "lines/s": "Zeilen/s",
   "Switch on from": "Einschalten ab",
   "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "Ruhemodus in {group}: Der Chat ist sehr schnell – nur Mods, VIPs, Subs, Alerts und Erwähnungen werden gezeigt",
-  "Quiet mode in {group} ended ({n} lines were not shown)": "Ruhemodus in {group} beendet ({n} Zeilen wurden nicht gezeigt)"
+  "Quiet mode in {group} ended ({n} lines were not shown)": "Ruhemodus in {group} beendet ({n} Zeilen wurden nicht gezeigt)",
+  "NEW": "NEU"
 }

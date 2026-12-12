@@ -436,5 +436,6 @@
   "lines/s": "lignes/s",
   "Switch on from": "Activer à partir de",
   "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "Mode calme dans {group} : le chat est très rapide – seuls les modos, VIP, abonnés, alertes et mentions sont affichés",
-  "Quiet mode in {group} ended ({n} lines were not shown)": "Mode calme dans {group} terminé ({n} lignes non affichées)"
+  "Quiet mode in {group} ended ({n} lines were not shown)": "Mode calme dans {group} terminé ({n} lignes non affichées)",
+  "NEW": "NOUVEAU"
 }

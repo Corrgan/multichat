@@ -137,6 +137,7 @@ async def run_twitch(channel: str, emit: Emit, status: Status, emotes=None) -> N
                                     user_id=tags.get("user-id"),
                                     badges=roles(b.split("/")[0] for b in (tags.get("badges") or "").split(",") if b),
                                     shared_id=shared_id(tags),
+                                    first_chat=tags.get("msg-id") == "user-intro" or tags.get("first-msg") == "1",
                                     **event,
                                 )
                             )
