@@ -33,7 +33,7 @@ class ChatMessage:
     deleted: bool = False
     # normalised roles: "broadcaster", "moderator", "vip", "subscriber" (also YouTube members), "verified"
     badges: tuple = ()
-    # alert-like events (see alerts.py): "sub", "gift", "raid", "bits", "superchat", "member"
+    # alert-like events (see alerts.py): "sub", "gift", "raid", "bits", "superchat", "member", "follow"
     event: str = ""
     event_value: float = 0  # months, gifted subs, raid viewers, bits, Super Chat amount
     event_text: str = ""  # tier, recipient, "€5.00", "Kicks" …

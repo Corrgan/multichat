@@ -8,12 +8,18 @@ import asyncio
 from ...accounts.youtube import YouTubeAccount as Account
 from ...chat import live as _live
 from ...chat import youtube as _chat
+from ...chat import youtube_subscribers as _subs
 
-__all__ = ["Account", "live", "run_chat"]  # see base.Runtime
+__all__ = ["Account", "live", "run_chat", "run_account_events"]  # see base.Runtime
 
 
 def run_chat(value: str, emit, status, emotes):
     return _chat.run_youtube(value, emit, status, emotes)
+
+
+def run_account_events(account, channels, emit, session, settings):
+    """New subscribers as follow alerts (only if the user switched "Ask YouTube for new subscribers" on)."""
+    return _subs.run_youtube_subscribers(account, channels, emit, lambda: bool(settings().get("yt_subs")))
 
 
 async def _one(value: str) -> tuple[bool | None, float | None, int | None]:

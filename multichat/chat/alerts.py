@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Corrgan
-"""Alert-like chat events (subs, gifts, raids, bits, Super Chats, memberships) and
+"""Alert-like chat events (subs, gifts, raids, bits, Super Chats, memberships, follows) and
 "notice": everything else a platform announces in the chat, shown as a plain grey line.
 
 The readers set ChatMessage.event/event_value/event_text; this module turns them into a
@@ -16,11 +16,11 @@ from ..core.config import DEFAULT_ALERTS  # noqa: F401 – re-exported
 from ..core.i18n import _
 from .models import ChatMessage
 
-EVENTS = ("sub", "gift", "raid", "bits", "superchat", "member")
+EVENTS = ("sub", "gift", "raid", "bits", "superchat", "member", "follow")
 # background of the highlighted line, colour of the headline
 COLORS = {
     "sub": ("#2a1f45", "#bf94ff"), "gift": ("#2a1f45", "#bf94ff"), "member": ("#173322", "#5fd38d"),
-    "raid": ("#3a2a10", "#ffb84d"), "bits": ("#381c3c", "#e88ef0"), "superchat": ("#3a2a10", "#ffcc4d"),
+    "raid": ("#3a2a10", "#ffb84d"), "follow": ("#10303a", "#4dc7ff"), "bits": ("#381c3c", "#e88ef0"), "superchat": ("#3a2a10", "#ffcc4d"),
 }
 _NUMBER_RE = re.compile(r"\d[\d.,\s]*")
 
@@ -67,6 +67,8 @@ def headline(m: ChatMessage) -> str:
     if m.event == "member":
         return (_("{user} has been a member for {months} months").format(user=user, months=_n(v)) if v > 1
                 else _("{user} became a member").format(user=user))
+    if m.event == "follow":
+        return _("{user} followed").format(user=user) if user else t
     if m.event == "notice":  # the platform's own wording (see twitch_event)
         return t
     return ""

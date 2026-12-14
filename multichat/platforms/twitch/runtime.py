@@ -21,7 +21,7 @@ def run_chat(value: str, emit, status, emotes):
     return _chat.run_twitch(value, emit, status, emotes)
 
 
-def run_account_events(account, channels, emit, session):
+def run_account_events(account, channels, emit, session, settings=None):
     """EventSub: events of your own channels (polls, predictions, raids …) with the login."""
     return _eventsub.run_twitch_eventsub(account, channels, emit, session)
 
