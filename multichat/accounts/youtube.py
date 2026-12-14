@@ -31,6 +31,18 @@ class YouTubeAccount(Account):
             return {"user_id": "", "user_name": "(no channel)"}
         return {"user_id": items[0]["id"], "user_name": items[0]["snippet"]["title"]}
 
+    async def recent_subscribers(self, limit: int = 10) -> list[tuple[str, str]]:
+        """(channel ID, name) of the newest subscribers of the logged-in channel – newest first,
+        only those with a public subscription list. 1 quota unit per call."""
+        res = await self.request("GET", f"{self.API}/subscriptions", params={
+            "part": "subscriberSnippet", "myRecentSubscribers": "true", "maxResults": limit})
+        out = []
+        for item in (res or {}).get("items") or []:
+            snip = item.get("subscriberSnippet") or {}
+            if cid := snip.get("channelId"):
+                out.append((str(cid), str(snip.get("title") or cid)))
+        return out
+
     async def current_video(self, value: str) -> str:
         """The video ID directly, or for a channel input the running live stream (cached 60 s)."""
         kind, target = youtube_target(value)

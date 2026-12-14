@@ -15,7 +15,7 @@ from PyQt6.QtGui import QBrush, QColor, QIcon, QImage, QPainter, QPainterPath, Q
 COLORS = {
     "broadcaster": "#e91916", "moderator": "#00ad03", "vip": "#e005b9", "subscriber": "#f0c040",
     "verified": "#9b9bff", "sub": "#bf94ff", "gift": "#bf94ff", "member": "#5fd38d", "raid": "#ffb84d",
-    "bits": "#e88ef0", "superchat": "#ffcc4d",
+    "bits": "#e88ef0", "superchat": "#ffcc4d", "follow": "#4dc7ff",
 }
 DEFAULT = "#d6d6dc"
 
@@ -119,6 +119,14 @@ def _draw(p: QPainter, name: str, color: QColor) -> None:
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(QPointF(9.5, 4.8), 2.5, 1.8)
         p.drawEllipse(QPointF(14.5, 4.8), 2.5, 1.8)
+    elif name == "follow":  # heart
+        p.setBrush(fill)
+        path = QPainterPath(QPointF(12, 20.5))
+        path.cubicTo(2, 13, 3.5, 4, 8.5, 4.5)
+        path.cubicTo(10.5, 4.7, 12, 6.5, 12, 7.5)
+        path.cubicTo(12, 6.5, 13.5, 4.7, 15.5, 4.5)
+        path.cubicTo(20.5, 4, 22, 13, 12, 20.5)
+        p.drawPath(path)
     elif name == "raid":  # double chevron forward
         poly(4, 5, 11, 12, 4, 19, closed=False)
         poly(12, 5, 19, 12, 12, 19, closed=False)
@@ -164,4 +172,4 @@ def icon(name: str, color: str | None = None) -> QIcon:
 
 
 NAMES = ("user", "at", "translate", "trash", "clock", "ban", "check", "unban", "close", "pin", "broadcaster", "moderator",
-         "vip", "bits", "subscriber", "sub", "member", "verified", "gift", "raid", "superchat")
+         "vip", "bits", "subscriber", "sub", "member", "verified", "gift", "raid", "superchat", "follow")

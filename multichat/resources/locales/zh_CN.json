@@ -436,5 +436,8 @@
   "lines/s": "行/秒",
   "Switch on from": "开启阈值",
   "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "{group} 的安静模式：聊天非常快 – 只显示管理员、VIP、订阅者、提醒和提及",
-  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} 的安静模式已结束（{n} 行未显示）"
+  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} 的安静模式已结束（{n} 行未显示）",
+  "Follows (Twitch, YouTube)": "关注 (Twitch, YouTube)",
+  "Ask YouTube for new subscribers": "向 YouTube 查询新订阅者",
+  "YouTube has no live follow event: the app asks once a minute while a YouTube chat is connected. Every request uses the daily API quota that all users of this app's Google project share, and only subscribers with a public subscription list are reported.": "YouTube 没有实时关注事件：连接 YouTube 聊天期间，应用每分钟查询一次。每次请求都会消耗本应用 Google 项目所有用户共享的每日 API 配额，且只会提示订阅列表公开的订阅者。"
 }

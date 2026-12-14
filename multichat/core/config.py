@@ -13,6 +13,7 @@ from ..platforms import KEYS
 # defaults for the alert highlighting (multichat.chat.alerts imports them from here)
 DEFAULT_ALERTS = {
     "sub": True, "gift": True, "raid": True, "bits": True, "superchat": True, "member": True,
+    "follow": True, "yt_subs": False,  # yt_subs: ask YouTube for new subscribers (costs API quota, off by default)
     "min_bits": 1, "min_gift": 1, "min_raid": 1, "min_superchat": 0,
 }
 

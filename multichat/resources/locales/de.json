@@ -436,5 +436,8 @@
   "lines/s": "Zeilen/s",
   "Switch on from": "Einschalten ab",
   "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "Ruhemodus in {group}: Der Chat ist sehr schnell – nur Mods, VIPs, Subs, Alerts und Erwähnungen werden gezeigt",
-  "Quiet mode in {group} ended ({n} lines were not shown)": "Ruhemodus in {group} beendet ({n} Zeilen wurden nicht gezeigt)"
+  "Quiet mode in {group} ended ({n} lines were not shown)": "Ruhemodus in {group} beendet ({n} Zeilen wurden nicht gezeigt)",
+  "Follows (Twitch, YouTube)": "Follows (Twitch, YouTube)",
+  "Ask YouTube for new subscribers": "YouTube nach neuen Abonnenten fragen",
+  "YouTube has no live follow event: the app asks once a minute while a YouTube chat is connected. Every request uses the daily API quota that all users of this app's Google project share, and only subscribers with a public subscription list are reported.": "YouTube hat kein Live-Follow-Ereignis: Die App fragt einmal pro Minute nach, solange ein YouTube-Chat verbunden ist. Jede Anfrage verbraucht das Tageskontingent der API, das sich alle Nutzer des Google-Projekts dieser App teilen; gemeldet werden nur Abonnenten mit öffentlicher Abo-Liste."
 }

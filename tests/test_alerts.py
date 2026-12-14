@@ -65,3 +65,11 @@ def test_headlines_and_thresholds():
     assert is_alert(ev("bits", 100), cfg) and not is_alert(ev("bits", 99), cfg)
     assert not is_alert(ev("raid", 1000), cfg) and is_alert(ev("sub", 1), cfg)
     assert not is_alert(ChatMessage("twitch", "c", "Alice", "hi"), cfg)
+
+
+def test_follow_alert():
+    m = ChatMessage(platform="twitch", channel="c", user="Alice", text="", event="follow", event_text="Alice followed")
+    assert headline(m) == "Alice followed"
+    assert DEFAULT_ALERTS["follow"] is True and DEFAULT_ALERTS["yt_subs"] is False
+    assert is_alert(m, DEFAULT_ALERTS)
+    assert not is_alert(m, {**DEFAULT_ALERTS, "follow": False})

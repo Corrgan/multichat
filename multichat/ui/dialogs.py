@@ -192,12 +192,14 @@ class AlertsDialog(QDialog):
             ("bits", _("Bits (Twitch) / Kicks (Kick)"), "min_bits", _("from {n}")),
             ("superchat", _("Super Chats and Super Stickers (YouTube)"), "min_superchat", _("from {n} (any currency)")),
             ("member", _("New members and milestones (YouTube)"), None, ""),
+            ("follow", _("Follows (Twitch, YouTube)"), None, ""),
+            ("yt_subs", _("Ask YouTube for new subscribers"), None, ""),
         ]
         self.checks: dict[str, QCheckBox] = {}
         self.mins: dict[str, QSpinBox] = {}
         for row, (key, label, min_key, min_label) in enumerate(rows):
             cb = QCheckBox(label)
-            cb.setChecked(bool(cfg.get(key, True)))
+            cb.setChecked(bool(cfg.get(key, key != "yt_subs")))
             self.checks[key] = cb
             grid.addWidget(cb, row, 0)
             if min_key:
@@ -212,6 +214,13 @@ class AlertsDialog(QDialog):
                 self.mins[min_key] = spin
                 grid.addWidget(spin, row, 1)
         lay.addLayout(grid)
+        hint = QLabel(_(
+            "YouTube has no live follow event: the app asks once a minute while a YouTube chat is connected. "
+            "Every request uses the daily API quota that all users of this app's Google project share, and only "
+            "subscribers with a public subscription list are reported."
+        ))
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)

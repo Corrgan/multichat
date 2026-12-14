@@ -436,5 +436,8 @@
   "lines/s": "行/秒",
   "Switch on from": "オンにする速さ",
   "Quiet mode in {group}: the chat is very fast – only mods, VIPs, subs, alerts and mentions are shown": "{group} の静音モード: チャットが非常に速いため、モデレーター・VIP・サブスク・アラート・メンションのみ表示",
-  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} の静音モード終了（{n}行を非表示にしました）"
+  "Quiet mode in {group} ended ({n} lines were not shown)": "{group} の静音モード終了（{n}行を非表示にしました）",
+  "Follows (Twitch, YouTube)": "フォロー (Twitch, YouTube)",
+  "Ask YouTube for new subscribers": "YouTube に新規登録者を問い合わせる",
+  "YouTube has no live follow event: the app asks once a minute while a YouTube chat is connected. Every request uses the daily API quota that all users of this app's Google project share, and only subscribers with a public subscription list are reported.": "YouTube にはライブのフォロー通知がないため、YouTube チャットに接続中は 1 分に 1 回問い合わせます。リクエストごとに、このアプリの Google プロジェクトを使う全ユーザーで共有する API の 1 日の割り当てを消費します。登録チャンネル一覧が公開されている登録者のみ通知されます。"
 }
