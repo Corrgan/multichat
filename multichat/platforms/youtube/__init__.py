@@ -29,6 +29,8 @@ PLATFORM = Platform(
     dev_console="https://console.cloud.google.com/apis/credentials",
     channel=youtube_channel, profile=_profile, placeholder=lambda: _("@channel – or video URL"),
     runtime=_runtime, live_every=120, marks_first_chat=False,
+    ffz_bttv=False, lists_chatters=False, video_ytdl=True,
+    emote_hosts=(("yt3.ggpht.com", "YouTube"), ("googleusercontent.com", "YouTube")),
     web_cookies=(".youtube.com", None),
     web_login_cookie="SAPISID", web_name_cookie=None,
 )

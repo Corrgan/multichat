@@ -4,7 +4,7 @@ import asyncio
 
 from PyQt6.QtTest import QTest
 
-from multichat.chat import kick as kick_chat
+from multichat.platforms.kick import chat as kick_chat
 from multichat.chat import live
 from multichat.chat import youtube as youtube_chat
 from multichat.platforms import get_platform

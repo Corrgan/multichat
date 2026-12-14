@@ -7,7 +7,7 @@ import aiohttp
 from aiohttp import web
 
 from multichat.accounts import FileBackend, SecretStore, TwitchAccount
-from multichat.chat.kick import _find_pusher_creds
+from multichat.platforms.kick.chat import _find_pusher_creds
 from multichat.chat.models import Backoff
 from multichat.chat.twitch import twitch_parts
 from multichat.overlay.server import OverlayServer
@@ -101,7 +101,7 @@ def test_kick_api_error_is_reported_without_the_network(monkeypatch):
     import pytest
     from curl_cffi import requests as cf
 
-    from multichat.chat import kick
+    from multichat.platforms.kick import chat as kick
 
     class Page:
         status_code, headers = 403, {"content-type": "text/html"}

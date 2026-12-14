@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Alert events: Twitch USERNOTICE, Kick events, amounts, headlines, thresholds."""
 from multichat.chat.alerts import DEFAULT_ALERTS, headline, is_alert, parse_amount
-from multichat.chat.kick import kick_event
+from multichat.platforms.kick.chat import kick_event
 from multichat.chat.models import ChatMessage
 from multichat.chat.twitch import parse_irc, twitch_event
 

@@ -3,7 +3,7 @@ import asyncio
 
 import aiohttp
 
-from multichat.chat.kick import kick_parts
+from multichat.platforms.kick.chat import kick_parts
 from multichat.chat.models import ChatMessage
 from multichat.overlay.server import OverlayServer, message_payload
 

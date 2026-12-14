@@ -8,7 +8,8 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
-from multichat.accounts import FileBackend, KickAccount, SecretStore, TwitchAccount, oauth
+from multichat.accounts import FileBackend, SecretStore, TwitchAccount, oauth
+from multichat.platforms.kick.account import KickAccount
 from multichat.chat.models import ChatMessage
 
 

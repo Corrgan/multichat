@@ -152,7 +152,8 @@ def test_notices_render_as_a_plain_line_and_are_no_alert(_session_qapplication):
 
 # ---- the other platforms ------------------------------------------------------ #
 def test_kick_rewards_pins_polls_and_replies_are_shown():
-    from multichat.chat import alerts, kick
+    from multichat.chat import alerts
+    from multichat.platforms.kick import chat as kick
 
     got = []
 
@@ -269,7 +270,9 @@ def test_kick_reads_kicks_rewards_and_gifted_subs_topics(monkeypatch):
     import asyncio
     import json
 
-    from multichat.chat import alerts, kick
+    from multichat.chat import alerts
+
+    from multichat.platforms.kick import chat as kick
 
     sent, got, statuses = [], [], []
     frames = [
@@ -330,7 +333,7 @@ def test_kick_reads_kicks_rewards_and_gifted_subs_topics(monkeypatch):
 
 
 def test_kick_topics_without_channel_id():
-    from multichat.chat import kick
+    from multichat.platforms.kick import chat as kick
 
     assert kick.kick_topics(5, None) == ["chatrooms.5.v2", "chatroom_5"]
     assert kick.kick_topics(5, 9) == ["chatrooms.5.v2", "chatroom_5", "channel_9", "predictions-channel-9"]
@@ -339,7 +342,8 @@ def test_kick_topics_without_channel_id():
 def test_kick_predictions_and_goals():
     """Start and result of a prediction once each (every bet sends an update), a goal reached.
     Payloads from a Nov 2026 capture."""
-    from multichat.chat import alerts, kick
+    from multichat.chat import alerts
+    from multichat.platforms.kick import chat as kick
 
     got = []
 

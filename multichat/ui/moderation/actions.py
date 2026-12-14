@@ -155,7 +155,7 @@ class ModActions(QObject):
             then(hit[1])
             return
         acc = self.win.accounts[m.platform]
-        if m.platform != "kick" and not acc.logged_in:  # Kick's user info works without login
+        if acc.user_info_needs_login and not acc.logged_in:
             then({"_hint": _("log in for more")})
             return
 

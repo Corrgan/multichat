@@ -24,7 +24,7 @@ def test_f3_tag_unescape_is_one_pass():
 
 
 def test_f1_kick_key_rejections_back_off_after_a_full_round():
-    from multichat.chat import kick
+    from multichat.platforms.kick import chat as kick
     from multichat.chat.models import Backoff
     backoff = Backoff(first=10)
     rounds = len(kick.KICK_PUSHER_FALLBACKS) + 1

@@ -21,6 +21,7 @@ from typing import Callable
 
 import aiohttp
 
+from ..platforms import get_platform
 from .models import Part
 
 
@@ -155,12 +156,9 @@ class EmoteStore:
                 return
             self._loading.add(key)
         try:
-            if platform == "twitch":
-                emap, _ = await self._merge(
-                    self._ffz_room(ext_id), self._bttv_user(ext_id), self._7tv_user("twitch", ext_id)
-                )
-            else:
-                emap, _ = await self._merge(_none(), _none(), self._7tv_user(platform, ext_id))
+            both = get_platform(platform).ffz_bttv
+            emap, _ = await self._merge(self._ffz_room(ext_id) if both else _none(),
+                                        self._bttv_user(ext_id) if both else _none(), self._7tv_user(platform, ext_id))
             with self._lock:
                 self.channels[key] = self._bounded(emap, MAX_CHANNEL_EMOTES)
                 self.channels.move_to_end(key)

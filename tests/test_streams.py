@@ -98,7 +98,7 @@ def test_missing_youtube_channel(monkeypatch):
 
 
 def test_kick_channel_info_is_shared(monkeypatch):
-    from multichat.chat import kick
+    from multichat.platforms.kick import chat as kick
 
     calls = []
     import threading
@@ -142,7 +142,7 @@ def test_discarded_stream_result_is_closed_in_the_background():
 def test_only_https_streams_reach_mpv(monkeypatch):
     """mpv opens any address it is given – file paths or other protocols from a platform
     response are refused."""
-    from multichat.chat import kick
+    from multichat.platforms.kick import chat as kick
 
     monkeypatch.setattr(kick, "_kick_get", lambda url, slug: {"livestream": {"session_title": "t"},
                                                               "playback_url": "file:///etc/passwd"})

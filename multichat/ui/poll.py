@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
 
 from ..chat.poll import MAX_OPTIONS, MIN_OPTIONS, ChatPoll
 from ..core.i18n import _
+from ..platforms import KEYS, get_platform
 
 log = logging.getLogger("multichat")
 
@@ -21,11 +22,20 @@ MAX_QUESTION, MAX_OPTION = 120, 40
 OVERLAY_EVERY_MS = 500  # the overlay box follows the votes at most twice a second
 
 
+def _account(platform: str) -> type:
+    return get_platform(platform).runtime().Account
+
+
+def native_poll_platforms() -> list[str]:
+    """The platforms with polls of their own (run alongside the chat poll), in UI order."""
+    return [p for p in KEYS if _account(p).native_poll_max]
+
+
 class PollDialog(QDialog):
     """Question, options, time limit and whether to announce it in the chats."""
 
-    def __init__(self, parent: QWidget, can_send: bool, twitch: str = "", youtube: str = "") -> None:
-        """twitch / youtube: why the platform's own poll can't run alongside ("" = it can)."""
+    def __init__(self, parent: QWidget, can_send: bool, reasons: dict[str, str] | None = None) -> None:
+        """reasons: platform → why its own poll can't run alongside ("" or missing = it can)."""
         super().__init__(parent)
         self.setWindowTitle(_("Chat poll"))
         lay = QVBoxLayout(self)
@@ -64,10 +74,9 @@ class PollDialog(QDialog):
         lay.addWidget(self.announce)
         # the platforms' own polls alongside: viewers click there, MultiChat adds their votes
         self.native: dict[str, QCheckBox] = {}
-        self._native_why = {"twitch": twitch, "youtube": youtube}
-        for platform, label in (("twitch", _("Also as a Twitch poll (your channel, up to 5 options)")),
-                                ("youtube", _("Also as a YouTube poll (your live stream, up to 4 options)"))):
-            cb = QCheckBox(label)
+        self._native_why = {p: (reasons or {}).get(p, "") for p in native_poll_platforms()}
+        for platform in self._native_why:
+            cb = QCheckBox(_account(platform).native_poll_texts()["label"])
             cb.setChecked(not self._native_why[platform])
             self.native[platform] = cb
             lay.addWidget(cb)
@@ -90,9 +99,9 @@ class PollDialog(QDialog):
         self.bb.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
             bool(self.question.text().strip()) and n >= MIN_OPTIONS)
         for platform, cb in self.native.items():
+            account = _account(platform)
             why = self._native_why[platform] or (
-                _("Twitch polls have at most 5 options") if platform == "twitch" and n > 5 else
-                _("YouTube polls have at most 4 options") if platform == "youtube" and n > 4 else "")
+                account.native_poll_texts()["too_many"] if n > account.native_poll_max else "")
             cb.setEnabled(not why)
             cb.setToolTip(why)
 
@@ -150,7 +159,6 @@ def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-NATIVE_EVERY = {"twitch": 5, "youtube": 20}  # seconds between reading a platform poll (YouTube: 5 quota units)
 MAX_OUTCOMES = 6
 
 
@@ -262,27 +270,25 @@ class PollMixin:
         lay.addWidget(self.prediction_bar)
         return box
 
-    def _own_channels(self) -> tuple[str, str]:
-        """(your Twitch channel, a YouTube channel/video) in the active group, "" where none."""
+    def _own_channels(self) -> dict[str, str]:
+        """platform → the active group's channel its own poll would run in ("" = none), for the
+        platforms that have own polls (Twitch: your channel; YouTube: a channel/video)."""
         rows = [r for r in self.active_panel().all_rows() if r.key()]
-        tw = self.accounts["twitch"]
-        twitch = next((r.value() for r in rows if r.platform == "twitch" and tw.logged_in and tw.owns(r.value())), "")
-        youtube = next((r.value() for r in rows if r.platform == "youtube" and self.accounts["youtube"].logged_in), "")
-        return twitch, youtube
+        return {p: self.accounts[p].poll_target([r.value() for r in rows if r.platform == p])
+                for p in native_poll_platforms()}
 
-    def _native_reasons(self) -> tuple[str, str]:
-        twitch, youtube = self._own_channels()
-        why_twitch = "" if twitch else (_("Your Twitch channel is not in the active group")
-                                        if self.accounts["twitch"].logged_in else _("Log in to Twitch first"))
-        why_youtube = "" if youtube else (_("No YouTube channel in the active group")
-                                          if self.accounts["youtube"].logged_in else _("Log in to YouTube first"))
-        return why_twitch, why_youtube
+    def _native_reasons(self) -> dict[str, str]:
+        out = {}
+        for p, target in self._own_channels().items():
+            texts = self.accounts[p].native_poll_texts()
+            out[p] = "" if target else texts["no_channel"] if self.accounts[p].logged_in else texts["no_login"]
+        return out
 
     def start_poll_dialog(self) -> None:
         if self.poll and not self.poll.ended:
             self.statusBar().showMessage(_("A poll is running – end it first."), 5000)
             return
-        dlg = PollDialog(self, bool(self._send_options()), *self._native_reasons())
+        dlg = PollDialog(self, bool(self._send_options()), self._native_reasons())
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.start_poll(dlg.question.text(), dlg.choices(), dlg.minutes.value() * 60, dlg.announce.isChecked(),
                             dlg.natives())
@@ -296,17 +302,12 @@ class PollMixin:
         # announced where it started – the active group may change meanwhile
         self._poll_targets = self._send_options() if announce else []
         self._native = {}
-        twitch, youtube = self._own_channels()
-        if "twitch" in natives and twitch:
-            poll.add_native("twitch")
-            self.run(self.accounts["twitch"].create_poll(question, options, seconds or 1800),
-                     then=lambda pid: self._native_started(poll, "twitch", (pid,)),
-                     on_error=lambda: self._native_failed(poll, "twitch"))
-        if "youtube" in natives and youtube:
-            poll.add_native("youtube")
-            self.run(self.accounts["youtube"].create_poll(youtube, question, options),
-                     then=lambda ids: self._native_started(poll, "youtube", ids),
-                     on_error=lambda: self._native_failed(poll, "youtube"))
+        for platform, target in self._own_channels().items():
+            if platform in natives and target:
+                poll.add_native(platform)
+                self.run(self.accounts[platform].start_native_poll(target, question, options, seconds),
+                         then=lambda ids, platform=platform: self._native_started(poll, platform, ids),
+                         on_error=lambda platform=platform: self._native_failed(poll, platform))
         log.info("Poll started: %r, %d options, %d channels, platform polls %s",
                  poll.question, len(options), len(sources), sorted(poll.native) or "-")
         for target in self._poll_targets:
@@ -321,7 +322,7 @@ class PollMixin:
             self.run(self.accounts[platform].end_poll(ids[-1]), quiet=True)
             return
         self._native[platform] = ids
-        self._native_wait[platform] = NATIVE_EVERY[platform]
+        self._native_wait[platform] = self.accounts[platform].native_poll_every
 
     def _native_failed(self, poll: ChatPoll, platform: str) -> None:
         """The platform refused (not affiliate, no live stream …): the chat's !1 … count there again."""
@@ -359,7 +360,7 @@ class PollMixin:
         for platform, ids in self._native.items():
             self._native_wait[platform] -= 1
             if self._native_wait[platform] <= 0:
-                self._native_wait[platform] = NATIVE_EVERY[platform]
+                self._native_wait[platform] = self.accounts[platform].native_poll_every
                 self._read_native(poll, platform, self.accounts[platform].poll_votes(*ids))
         self.poll_bar.show_poll(poll)
 
@@ -417,9 +418,9 @@ class PollMixin:
 
     # ---- Twitch predictions ------------------------------------------------ #
     def start_prediction_dialog(self) -> None:
-        twitch, _youtube = self._own_channels()
+        twitch = self._own_channels()["twitch"]  # predictions: only Twitch has them
         if not twitch:
-            self.statusBar().showMessage(self._native_reasons()[0], 6000)
+            self.statusBar().showMessage(self._native_reasons()["twitch"], 6000)
             return
         if self.prediction:
             self.statusBar().showMessage(_("A prediction is running – end it first."), 5000)

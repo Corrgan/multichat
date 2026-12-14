@@ -9,8 +9,9 @@ from ...accounts.youtube import YouTubeAccount as Account
 from ...chat import live as _live
 from ...chat import youtube as _chat
 from ...chat import youtube_subscribers as _subs
+from ...video import streams as _streams
 
-__all__ = ["Account", "live", "run_chat", "run_account_events"]  # see base.Runtime
+__all__ = ["Account", "live", "run_chat", "run_account_events", "stream", "web_vote"]  # see base.Runtime
 
 
 def run_chat(value: str, emit, status, emotes):
@@ -35,3 +36,15 @@ async def _one(value: str) -> tuple[bool | None, float | None, int | None]:
 
 async def live(targets: list[tuple[str, str]], _account) -> list[tuple[str, bool | None, float | None, int | None]]:
     return await _live.each(targets, _one)
+
+
+def stream(value: str, max_h: int, low_latency: bool = False):
+    """The live video (or Offline / RuntimeError), see video/streams.resolve."""
+    return _streams._youtube(value, max_h)
+
+
+def web_vote(web, state, _option_id: str, index: int, _amount: int):
+    """The vote request for a click in a poll card (None: not possible here – no predictions)."""
+    if state.kind == "poll":
+        return web.youtube_poll(state.channel, state.id, index)
+    return None

@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 
 from ..accounts.web import BROWSERS, NotLoggedIn
 from ..core.i18n import _
-from ..platforms import KEYS, display_name
+from ..platforms import KEYS, display_name, get_platform
 
 log = logging.getLogger("multichat")
 
@@ -128,11 +128,8 @@ class VoteMixin:
         """Why a click can't vote in this poll/prediction ("" = it can)."""
         if not self.can_vote(state.platform):
             return _("To vote from here: Accounts → Vote in other channels (unofficial) …")
-        if state.platform == "twitch" and state.kind == "prediction":
-            own = {n.lower() for n in (self.web.name("twitch"), self.accounts["twitch"].user_name) if n}
-            if state.channel.lower() in own:
-                return _("Twitch doesn't let you bet in the predictions of your own channel")
-        return ""
+        refusal = getattr(get_platform(state.platform).runtime(), "vote_refusal", None)
+        return refusal(state, self.web, self.accounts[state.platform]) if refusal else ""
 
     def poll_box_state(self, state) -> None:
         """A poll/prediction started, changed or ended in one of the channels."""
@@ -173,16 +170,9 @@ class VoteMixin:
                 outcome=label), 100, 1, 1_000_000)
             if not ok:
                 return
-        web, p = self.web, s.platform
-        if p == "kick":
-            coro = web.kick_poll(s.channel, int(option_id)) if s.kind == "poll" else \
-                web.kick_prediction(s.channel, option_id, amount)
-        elif p == "twitch":
-            coro = web.twitch_poll(s.id, option_id) if s.kind == "poll" else \
-                web.twitch_prediction(s.id, option_id, amount)
-        elif p == "youtube" and s.kind == "poll":
-            coro = web.youtube_poll(s.channel, s.id, index)
-        else:
+        p = s.platform
+        coro = get_platform(p).runtime().web_vote(self.web, s, option_id, index, amount)
+        if coro is None:
             return
         log.info("Vote: %s %s %s option %d", p, s.kind, s.channel, index)
 
