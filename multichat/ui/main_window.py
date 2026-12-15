@@ -76,6 +76,7 @@ from .translation import Translations
 from .vote import VoteMixin
 from .watchdog import Watchdog
 from .window_connections import ConnectionsMixin
+from .window_follows import FollowsMixin
 from .window_groups import MAX_MESSAGES, GroupsMixin
 from .window_messages import FLUSH_MS, MessagesMixin
 from .window_send import SendMixin
@@ -100,7 +101,7 @@ class Bridge(QObject):
     update = pyqtSignal(str, str)  # newer version, release page
 
 
-class MainWindow(GroupsMixin, SidebarMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMixin, VoteMixin, QMainWindow):
+class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMixin, VoteMixin, QMainWindow):
     """The window itself: construction, menus, settings, accounts, overlay, shutdown. The
     rest lives in the mixins: groups (window_groups), chat connections (window_connections),
     the message pipeline (window_messages) and the send line (window_send)."""

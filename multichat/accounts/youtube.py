@@ -12,6 +12,7 @@ from ..core.i18n import _
 from .oauth import Account, ApiError
 
 log = logging.getLogger("multichat.accounts")
+SUBSCRIPTIONS_LIMIT = 1000  # subscribed channels listed at most
 from ..chat.youtube import find_live_video, youtube_target
 
 
@@ -43,6 +44,25 @@ class YouTubeAccount(Account):
             if cid := snip.get("channelId"):
                 out.append((str(cid), str(snip.get("title") or cid)))
         return out
+
+    async def subscriptions(self, limit: int = SUBSCRIPTIONS_LIMIT) -> list[tuple[str, str]]:
+        """(channel ID, name) of the channels the logged-in user subscribed to, alphabetical. 1 quota
+        unit per page of 50; at most `limit` (YouTube lists at most 1000 per run through the pages)."""
+        out: list[tuple[str, str]] = []
+        token = None
+        for _page in range(limit // 50 + 1):
+            params = {"part": "snippet", "mine": "true", "maxResults": "50", "order": "alphabetical",
+                      **({"pageToken": token} if token else {})}
+            res = await self.request("GET", f"{self.API}/subscriptions", params=params) or {}
+            for item in res.get("items") or []:
+                snip = item.get("snippet") or {}
+                cid = (snip.get("resourceId") or {}).get("channelId")
+                if cid:
+                    out.append((str(cid), str(snip.get("title") or cid)))
+            token = res.get("nextPageToken")
+            if not token or len(out) >= limit:
+                break
+        return out[:limit]
 
     async def current_video(self, value: str) -> str:
         """The video ID directly, or for a channel input the running live stream (cached 60 s)."""

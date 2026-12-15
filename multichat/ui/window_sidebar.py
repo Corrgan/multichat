@@ -25,6 +25,7 @@ class SidebarMixin:
         bar.restructured.connect(self.sidebar_sorted)
         bar.menu_requested.connect(self._sidebar_menu)
         bar.watch_toggled.connect(self.set_watch)
+        bar.import_follows.connect(self.import_follows)
         return bar
 
     # ---- what the sidebar shows --------------------------------------------- #

@@ -462,5 +462,21 @@
   "Rename group": "Renombrar grupo",
   "Name of the group:": "Nombre del grupo:",
   "At least one group stays open": "Al menos un grupo permanece abierto",
-  "Group sidebar": "Barra lateral de grupos"
+  "Group sidebar": "Barra lateral de grupos",
+  "Create groups from your follows": "Crear grupos a partir de tus seguidos",
+  "{platform}: not logged in – log in to list your follows.": "{platform}: sin sesión iniciada: inicia sesión para listar tus seguidos.",
+  "{platform}: please log in again – the permission to read your follows is missing.": "{platform}: vuelve a iniciar sesión: falta el permiso para leer tus seguidos.",
+  "{platform}: could not read your follows ({error}).": "{platform}: no se pudieron leer tus seguidos ({error}).",
+  "Kick has no list of followed channels – add Kick channels by hand in the group.": "Kick no tiene lista de canales seguidos: añade los canales de Kick a mano en el grupo.",
+  "{n} channels are already in a group and not listed.": "{n} canales ya están en un grupo y no aparecen en la lista.",
+  "Each ticked line becomes one group. Where a Twitch and a YouTube channel have the same name, “Same person” is offered: tick it to put both in one group, otherwise they become two groups.": "Cada línea marcada se convierte en un grupo. Si un canal de Twitch y uno de YouTube tienen el mismo nombre, se ofrece «Misma persona»: márcalo para unir ambos en un grupo; si no, serán dos grupos.",
+  "Search": "Buscar",
+  "Tick all shown": "Marcar todos los mostrados",
+  "Untick all": "Desmarcar todo",
+  "Same person": "Misma persona",
+  "Folder:": "Carpeta:",
+  "or a new folder": "o una carpeta nueva",
+  "Reading your follows…": "Leyendo tus seguidos…",
+  "No channel was ticked": "No se marcó ningún canal",
+  "{n} groups added": "{n} grupos añadidos"
 }

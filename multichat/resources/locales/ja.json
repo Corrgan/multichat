@@ -462,5 +462,21 @@
   "Rename group": "グループ名を変更",
   "Name of the group:": "グループ名：",
   "At least one group stays open": "少なくとも1つのグループは開いたままになります",
-  "Group sidebar": "グループサイドバー"
+  "Group sidebar": "グループサイドバー",
+  "Create groups from your follows": "フォロー中のチャンネルからグループを作成",
+  "{platform}: not logged in – log in to list your follows.": "{platform}：ログインしていません。フォロー一覧を取得するにはログインしてください。",
+  "{platform}: please log in again – the permission to read your follows is missing.": "{platform}：再ログインしてください。フォロー一覧を読み取る権限がありません。",
+  "{platform}: could not read your follows ({error}).": "{platform}：フォロー一覧を読み取れませんでした（{error}）。",
+  "Kick has no list of followed channels – add Kick channels by hand in the group.": "Kick にはフォロー一覧がありません。Kick のチャンネルはグループに手動で追加してください。",
+  "{n} channels are already in a group and not listed.": "{n} 件のチャンネルは既にグループにあるため一覧に表示されません。",
+  "Each ticked line becomes one group. Where a Twitch and a YouTube channel have the same name, “Same person” is offered: tick it to put both in one group, otherwise they become two groups.": "チェックした行はそれぞれ1つのグループになります。Twitch と YouTube のチャンネル名が同じ場合は「同一人物」が表示されます。チェックすると1つのグループにまとめられ、チェックしない場合は2つのグループになります。",
+  "Search": "検索",
+  "Tick all shown": "表示中をすべて選択",
+  "Untick all": "すべて選択解除",
+  "Same person": "同一人物",
+  "Folder:": "フォルダ：",
+  "or a new folder": "または新しいフォルダ",
+  "Reading your follows…": "フォロー一覧を読み込み中…",
+  "No channel was ticked": "チャンネルが選択されていません",
+  "{n} groups added": "{n} 個のグループを追加しました"
 }

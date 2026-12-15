@@ -17,6 +17,7 @@ MAX_EMOTES = 5000  # emote suggestions per channel
 CHATTERS_TTL = 60  # seconds a channel's chatter list is reused for routing "@" mentions
 MODERATED_RETRY = 600  # s until a login without user:read:moderated_channels is asked again
 MAX_CHATTER_PAGES = 20  # 1000 per page
+FOLLOWS_LIMIT = 3000  # followed channels listed at most
 
 
 class TwitchAccount(Account):
@@ -30,11 +31,12 @@ class TwitchAccount(Account):
     # moderator:read:chatters → who is in the chat, to send "@" mentions to the right platform,
     # channel:read:redemptions/polls/predictions/hype_train/ads → EventSub lines in your own channel (older logins lack these)
     # channel:manage:polls/predictions → start and end Twitch polls and predictions from MultiChat (older logins lack these)
+    # user:read:follows → "From follows…" lists the channels you follow (older logins lack this: log in again)
     scopes = (
         "user:write:chat moderator:manage:banned_users moderator:manage:chat_messages "
         "moderator:read:followers user:read:moderated_channels user:read:emotes moderator:read:chatters "
         "channel:read:redemptions channel:read:polls channel:read:predictions channel:read:hype_train channel:read:ads "
-        "channel:manage:polls channel:manage:predictions"
+        "channel:manage:polls channel:manage:predictions user:read:follows"
     )
     pkce = False
     API = "https://api.twitch.tv/helix"
@@ -67,6 +69,22 @@ class TwitchAccount(Account):
                 if isinstance(s, dict) and s.get("type", "live") == "live" and s.get("user_login"):
                     live[str(s["user_login"]).lower()] = (str(s.get("started_at") or ""), viewer_count(s.get("viewer_count")))
         return live
+
+    async def followed_channels(self, limit: int = FOLLOWS_LIMIT) -> list[tuple[str, str]]:
+        """(login, display name) of the channels the logged-in user follows. ApiError with status
+        401/403 for a login from before the user:read:follows scope (log in again)."""
+        out: list[tuple[str, str]] = []
+        cursor = None
+        for _page in range(limit // 100 + 1):
+            params = {"user_id": self.user_id, "first": "100", **({"after": cursor} if cursor else {})}
+            res = await self.request("GET", f"{self.API}/channels/followed", params=params) or {}
+            for c in res.get("data") or []:
+                if isinstance(c, dict) and c.get("broadcaster_login"):
+                    out.append((str(c["broadcaster_login"]).lower(), str(c.get("broadcaster_name") or c["broadcaster_login"])))
+            cursor = (res.get("pagination") or {}).get("cursor")
+            if not cursor or len(out) >= limit:
+                break
+        return out[:limit]
 
     async def send(self, channel: str, text: str) -> None:
         bid = await self.broadcaster_id(channel)

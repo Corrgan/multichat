@@ -108,7 +108,6 @@ class GroupSidebar(QWidget):
         self.import_btn = QToolButton(text=_("From follows…"))
         self.import_btn.setToolTip(_("Create groups from the channels you follow"))
         self.import_btn.clicked.connect(self.import_follows)
-        self.import_btn.setVisible(False)  # shown once the main window can import (window_follows)
         bar = QHBoxLayout()
         bar.setContentsMargins(0, 0, 0, 0)
         for w in (add, folder, self.watch_btn):

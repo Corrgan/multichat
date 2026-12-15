@@ -64,6 +64,10 @@ def test_config_file_round_trip(tmp_path, monkeypatch):
 # ---- the window: open/close, folders, sorting ---------------------------------------- #
 def make_groups(w, names):
     """The window's first group plus more, all open; returns their IDs."""
+    w.folders[:] = w.folders[:1]  # settings of earlier tests are shared: start with one folder
+    w.catalog[:] = [g for g in w.catalog if w.panel_of(g["id"]) is not None]
+    for g in w.catalog:
+        g["folder"] = w.folders[0]["id"]
     w.panels[0].name.setText(names[0])
     for name in names[1:]:
         w.add_group().name.setText(name)

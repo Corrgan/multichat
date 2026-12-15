@@ -462,5 +462,21 @@
   "Rename group": "Gruppe umbenennen",
   "Name of the group:": "Name der Gruppe:",
   "At least one group stays open": "Mindestens eine Gruppe bleibt geöffnet",
-  "Group sidebar": "Gruppen-Seitenleiste"
+  "Group sidebar": "Gruppen-Seitenleiste",
+  "Create groups from your follows": "Gruppen aus deinen Gefolgten anlegen",
+  "{platform}: not logged in – log in to list your follows.": "{platform}: nicht angemeldet – melde dich an, um deine Gefolgten aufzulisten.",
+  "{platform}: please log in again – the permission to read your follows is missing.": "{platform}: bitte neu anmelden – die Berechtigung, deine Gefolgten zu lesen, fehlt.",
+  "{platform}: could not read your follows ({error}).": "{platform}: Gefolgte konnten nicht gelesen werden ({error}).",
+  "Kick has no list of followed channels – add Kick channels by hand in the group.": "Kick hat keine Liste gefolgter Kanäle – Kick-Kanäle trägst du in der Gruppe von Hand ein.",
+  "{n} channels are already in a group and not listed.": "{n} Kanäle sind schon in einer Gruppe und stehen nicht in der Liste.",
+  "Each ticked line becomes one group. Where a Twitch and a YouTube channel have the same name, “Same person” is offered: tick it to put both in one group, otherwise they become two groups.": "Jede angehakte Zeile wird eine Gruppe. Haben ein Twitch- und ein YouTube-Kanal denselben Namen, wird „Dieselbe Person“ angeboten: anhaken, um beide in eine Gruppe zu legen, sonst werden es zwei Gruppen.",
+  "Search": "Suchen",
+  "Tick all shown": "Alle angezeigten anhaken",
+  "Untick all": "Alle abwählen",
+  "Same person": "Dieselbe Person",
+  "Folder:": "Ordner:",
+  "or a new folder": "oder ein neuer Ordner",
+  "Reading your follows…": "Lese deine Gefolgten …",
+  "No channel was ticked": "Es wurde kein Kanal angehakt",
+  "{n} groups added": "{n} Gruppen hinzugefügt"
 }

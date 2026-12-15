@@ -462,5 +462,21 @@
   "Rename group": "重命名分组",
   "Name of the group:": "分组名称：",
   "At least one group stays open": "至少保留一个打开的分组",
-  "Group sidebar": "分组侧边栏"
+  "Group sidebar": "分组侧边栏",
+  "Create groups from your follows": "根据你的关注创建分组",
+  "{platform}: not logged in – log in to list your follows.": "{platform}：未登录——登录后才能列出你的关注。",
+  "{platform}: please log in again – the permission to read your follows is missing.": "{platform}：请重新登录——缺少读取你关注列表的权限。",
+  "{platform}: could not read your follows ({error}).": "{platform}：无法读取你的关注（{error}）。",
+  "Kick has no list of followed channels – add Kick channels by hand in the group.": "Kick 没有关注列表——请在分组中手动添加 Kick 频道。",
+  "{n} channels are already in a group and not listed.": "{n} 个频道已在某个分组中，未列出。",
+  "Each ticked line becomes one group. Where a Twitch and a YouTube channel have the same name, “Same person” is offered: tick it to put both in one group, otherwise they become two groups.": "每个勾选的行会成为一个分组。如果 Twitch 和 YouTube 频道同名，会提供“同一人”选项：勾选后两者合为一个分组，否则成为两个分组。",
+  "Search": "搜索",
+  "Tick all shown": "勾选所有显示项",
+  "Untick all": "全部取消勾选",
+  "Same person": "同一人",
+  "Folder:": "文件夹：",
+  "or a new folder": "或新建文件夹",
+  "Reading your follows…": "正在读取你的关注…",
+  "No channel was ticked": "未勾选任何频道",
+  "{n} groups added": "已添加 {n} 个分组"
 }
