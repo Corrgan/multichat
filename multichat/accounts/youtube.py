@@ -64,6 +64,19 @@ class YouTubeAccount(Account):
                 break
         return out[:limit]
 
+    async def channel_handles(self, ids: list[str]) -> dict[str, str]:
+        """{channel ID: @handle without the "@", lower case} for the channels that have one – one request per
+        50 IDs (1 quota unit each). The subscriptions list itself doesn't say the handle."""
+        out: dict[str, str] = {}
+        for i in range(0, len(ids), 50):
+            res = await self.request("GET", f"{self.API}/channels", params={
+                "part": "snippet", "id": ",".join(ids[i:i + 50]), "maxResults": "50"}) or {}
+            for item in res.get("items") or []:
+                url = str((item.get("snippet") or {}).get("customUrl") or "")
+                if item.get("id") and url.startswith("@"):
+                    out[str(item["id"])] = url[1:].casefold()
+        return out
+
     async def current_video(self, value: str) -> str:
         """The video ID directly, or for a channel input the running live stream (cached 60 s)."""
         kind, target = youtube_target(value)

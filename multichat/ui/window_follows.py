@@ -23,7 +23,9 @@ class FollowsMixin:
             return
         self._follows_busy = True
         self.statusBar().showMessage(_("Reading your follows…"), 15000)
-        self.run(follows.fetch(self.accounts), then=self._follows_ready, on_error=self._follows_failed)
+        entered = [c["channel"] for g in self.catalog for c in g["channels"] if c["platform"] == "youtube"]
+        entered += [panel.rows["youtube"].edit.text() for panel in self.panels]
+        self.run(follows.fetch(self.accounts, entered), then=self._follows_ready, on_error=self._follows_failed)
 
     def _follows_failed(self) -> None:
         self._follows_busy = False

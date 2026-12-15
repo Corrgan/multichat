@@ -5,11 +5,12 @@ No Qt here: fetching, name matching and building the group entries. Kick has no 
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass, field
+from urllib.parse import unquote
 
 from ..accounts import ApiError
 from ..chat.models import source_key
+from ..chat.youtube import youtube_target
 from ..core.config import new_id
 
 log = logging.getLogger("multichat")
@@ -49,6 +50,7 @@ class Row:
 class Follows:
     twitch: list[Entry] = field(default_factory=list)
     youtube: list[Entry] = field(default_factory=list)
+    already: int = 0  # subscriptions left out because a group has the channel (by ID, URL or @handle)
     # platform → "ok" | "login" (not logged in) | "relogin" (login lacks the permission) | "error"
     state: dict[str, str] = field(default_factory=dict)
     error: dict[str, str] = field(default_factory=dict)
@@ -100,6 +102,36 @@ def build_groups(chosen: list[tuple[Row, bool]], folder: str) -> list[dict]:
     return out
 
 
+def known_youtube(values) -> tuple[set[str], set[str]]:
+    """(channel IDs, @handles without "@", lower case) of YouTube channels entered in groups – as ID, @handle or
+    channel URL. Videos and the old /c/ and /user/ URLs say nothing the subscriptions could be compared with."""
+    ids, handles = set(), set()
+    for value in values:
+        if not value.strip():
+            continue
+        kind, target = youtube_target(value)
+        tail = target.split("youtube.com/", 1)[-1] if kind == "channel" else ""
+        if tail.startswith("channel/"):
+            ids.add(tail[len("channel/"):])
+        elif tail.startswith("@"):
+            handles.add(unquote(tail[1:]).casefold())
+    return ids, handles
+
+
+async def drop_known_youtube(yt, subs: list[Entry], values) -> list[Entry]:
+    """The subscriptions without those a group already has. Handles need one request per 50 candidates
+    (only when a group has a handle at all)."""
+    ids, handles = known_youtube(values)
+    rest = [e for e in subs if e.channel not in ids]
+    if handles and rest:
+        try:
+            found = await yt.channel_handles([e.channel for e in rest])
+            rest = [e for e in rest if found.get(e.channel) not in handles]
+        except Exception as e:  # noqa: BLE001
+            log.debug("Handles of the subscriptions unavailable: %s", e)  # then they may be offered twice
+    return rest
+
+
 def _problem(follows: Follows, platform: str, e: Exception) -> None:
     if isinstance(e, ApiError) and e.status in (401, 403):
         follows.state[platform] = "relogin"
@@ -109,8 +141,9 @@ def _problem(follows: Follows, platform: str, e: Exception) -> None:
     log.info("Follows of %s unavailable: %s", platform, e)
 
 
-async def fetch(accounts: dict) -> Follows:
-    """Asks the logged-in platforms. Never raises: a platform that can't answer is left out and says why."""
+async def fetch(accounts: dict, youtube_entered=()) -> Follows:
+    """Asks the logged-in platforms. Never raises: a platform that can't answer is left out and says why.
+    youtube_entered: the YouTube channels as typed in the groups (not offered again)."""
     follows = Follows()
     tw = accounts.get("twitch")
     if tw is None or not tw.logged_in:
@@ -134,7 +167,9 @@ async def fetch(accounts: dict) -> Follows:
         follows.state["youtube"] = "login"
     else:
         try:
-            follows.youtube = [Entry("youtube", cid, name) for cid, name in await yt.subscriptions()]
+            subs = [Entry("youtube", cid, name) for cid, name in await yt.subscriptions()]
+            follows.youtube = await drop_known_youtube(yt, subs, youtube_entered)
+            follows.already += len(subs) - len(follows.youtube)
             follows.state["youtube"] = "ok"
         except Exception as e:  # noqa: BLE001
             _problem(follows, "youtube", e)

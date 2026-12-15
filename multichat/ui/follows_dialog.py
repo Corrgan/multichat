@@ -5,8 +5,19 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..core.i18n import _
@@ -37,7 +48,7 @@ class FollowsDialog(QDialog):
         self.resize(760, 560)
         self.rows = suggest([e for e in follows.twitch if e.key not in existing],
                             [e for e in follows.youtube if e.key not in existing])
-        skipped = len(follows.twitch) + len(follows.youtube) - sum(bool(r.twitch) + bool(r.youtube) for r in self.rows)
+        skipped = follows.already + len(follows.twitch) + len(follows.youtube) - sum(bool(r.twitch) + bool(r.youtube) for r in self.rows)
         lay = QVBoxLayout(self)
         notes = [t for p in NEEDS_PLATFORM if (t := state_text(follows, p))]
         notes.append(_("Kick has no list of followed channels – add Kick channels by hand in the group."))

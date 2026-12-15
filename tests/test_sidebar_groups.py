@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Groups in folders: the sidebar model (all groups, open ones are tabs), its migration from older
 settings, unlimited groups, and the live status looking at all groups (Twitch) or ⭐ groups only."""
-import pytest
 from PyQt6.QtWidgets import QMessageBox
+from test_gui import app, window  # noqa: F401 – shared fixtures
 
 from multichat.core import config as cfgmod
 from multichat.core.config import clean_folders, clean_groups, organize
 from multichat.ui import live_watch
 from multichat.ui.groups import config_sources
 from multichat.ui.sidebar import ABOVE, BELOW, ON_ITEM, ON_VIEWPORT, drop_allowed
-from test_gui import app, window  # noqa: F401 – shared fixtures
 
 
 def group(name, **channels):
@@ -92,7 +91,7 @@ def test_closing_a_tab_keeps_the_group_and_opening_puts_it_back_in_place(window)
 
 def test_the_last_open_group_cannot_be_closed_and_closing_does_not_delete(window):
     w = window
-    a, b = make_groups(w, ["A", "B"])
+    make_groups(w, ["A", "B"])
     assert w.close_group(w.panels[0])
     assert not w.close_group(w.panels[0]) and len(w.panels) == 1
     assert len(w.catalog) == 2
@@ -188,7 +187,6 @@ def test_live_targets(window):
     a, b, c = make_groups(w, ["A", "B", "C"])
     w.panel_of(a).rows["youtube"].edit.setText("@open_yt")
     for gid, tw, yt in ((b, "tw_b", "@yt_b"), (c, "tw_c", "@yt_c")):
-        cfg = w.group_cfg(gid)
         w.panel_of(gid).rows["twitch"].edit.setText(tw)
         w.panel_of(gid).rows["youtube"].edit.setText(yt)
     w.close_group(w.panel_of(b))

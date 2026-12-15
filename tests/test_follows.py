@@ -1,17 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Import of followed channels: the API calls (fake answers only), name matching, the dialog and the groups it adds."""
 import asyncio
-from types import SimpleNamespace
 
-import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QDialog, QLabel
+from test_gui import app, window  # noqa: F401 – shared fixtures
 
 from multichat.accounts import ApiError, FileBackend, SecretStore, TwitchAccount, YouTubeAccount
-from multichat.ui import follows, window_follows
+from multichat.ui import follows
 from multichat.ui.follows import Entry, Follows
 from multichat.ui.follows_dialog import FollowsDialog
-from test_gui import app, window  # noqa: F401 – shared fixtures
 
 
 def account(cls, tmp_path):
@@ -167,7 +165,7 @@ def test_dialog_lists_unknown_channels_and_collects_ticks(app):
     dlg.table.item(2, 0).setCheckState(Qt.CheckState.Checked)
     assert [(r.title, same) for r, same in dlg.chosen()] == [("Alice", False), ("Zed", False)]  # the match is not confirmed
     dlg.table.item(0, 3).setCheckState(Qt.CheckState.Checked)
-    assert [(r.title, same) for r, same in dlg.chosen()][0] == ("Alice", True)
+    assert next((r.title, same) for r, same in dlg.chosen()) == ("Alice", True)
     dlg.filter.setText("zed")
     assert [dlg.table.isRowHidden(i) for i in range(3)] == [True, True, False]
     dlg._tick_all(False)
@@ -226,9 +224,102 @@ def test_window_cancel_adds_nothing(window, monkeypatch):
 def test_import_runs_fetch_on_the_loop(window, monkeypatch):
     w = window
     seen = []
-    monkeypatch.setattr(follows, "fetch", lambda accounts: seen.append(set(accounts)) or asyncio.sleep(0))
+    monkeypatch.setattr(follows, "fetch", lambda accounts, entered=(): seen.append(set(accounts)) or asyncio.sleep(0))
     monkeypatch.setattr(w, "run", lambda coro, **kw: (coro.close(), seen.append(kw["then"].__name__))[0])
     w.import_follows()
     w.import_follows()  # while one is running a second click does nothing
     assert seen[1] == "_follows_ready" and len(seen) == 2 and {"twitch", "youtube", "kick"} <= seen[0]
     w._follows_busy = False
+
+
+# ---- not offered again: channels a group already has ------------------------------ #
+def test_known_youtube_reads_ids_handles_and_urls():
+    ids, handles = follows.known_youtube([
+        "UCabcdefghijklmnopqrstuv", "https://www.youtube.com/channel/UC0123456789abcdefghijkl", "@Some_Handle",
+        "https://www.youtube.com/@Other.Handle/live", "dQw4w9WgXcQ", "https://www.youtube.com/c/oldname", "", "  "])
+    assert ids == {"UCabcdefghijklmnopqrstuv", "UC0123456789abcdefghijkl"}
+    assert handles == {"some_handle", "other.handle"}  # videos and the old /c/ names say nothing to compare
+
+
+def test_channel_handles_ask_per_fifty_ids(tmp_path):
+    acc = account(YouTubeAccount, tmp_path)
+    asked = []
+
+    async def fake(method, url, params=None, **kw):
+        asked.append(params["id"].split(","))
+        return {"items": [{"id": i, "snippet": {"customUrl": "@H" + i}} for i in params["id"].split(",")[:2]]
+                + [{"id": "x", "snippet": {"customUrl": "oldcustom"}}, {"id": "y", "snippet": {}}]}
+
+    acc.request = fake
+    got = asyncio.run(acc.channel_handles([f"UC{i}" for i in range(120)]))
+    assert [len(a) for a in asked] == [50, 50, 20] and got["UC0"] == "huc0" and "x" not in got and len(got) == 6
+
+
+def fake_youtube(subs, handles=None, fail=False):
+    asked = []
+
+    class Yt:
+        logged_in = True
+
+        async def subscriptions(self):
+            return subs
+
+        async def channel_handles(self, ids):
+            asked.append(list(ids))
+            if fail:
+                raise ApiError("quota", status=403)
+            return handles or {}
+
+    yt = Yt()
+    yt.asked = asked
+    return yt
+
+
+def uc(n):
+    return "UC" + str(n).ljust(22, "x")
+
+
+UC1, UC2, UC3, UC4, UC9 = (uc(n) for n in (1, 2, 3, 4, 9))
+
+
+def test_subscriptions_already_in_a_group_are_left_out():
+    subs = [(UC1, "One"), (UC2, "Two"), (UC3, "Three"), (UC4, "Four")]
+    yt = fake_youtube(subs, {UC2: "two_handle", UC3: "other"})
+    result = asyncio.run(follows.fetch({"youtube": yt}, [UC1, "https://www.youtube.com/@Two_Handle", "dQw4w9WgXcQ"]))
+    assert [e.channel for e in result.youtube] == [UC3, UC4] and result.already == 2
+    assert yt.asked == [[UC2, UC3, UC4]]  # only the candidates, and only because a group has a handle
+
+
+def test_no_handle_in_the_groups_means_no_extra_request():
+    yt = fake_youtube([(UC1, "One"), (UC2, "Two")])
+    result = asyncio.run(follows.fetch({"youtube": yt}, [UC2, "https://www.youtube.com/channel/" + UC9]))
+    assert [e.channel for e in result.youtube] == [UC1] and yt.asked == []
+
+
+def test_handle_lookup_failing_keeps_the_list():
+    yt = fake_youtube([(UC1, "One")], fail=True)
+    result = asyncio.run(follows.fetch({"youtube": yt}, ["@someone"]))
+    assert [e.channel for e in result.youtube] == [UC1] and result.state["youtube"] == "ok"
+
+
+def test_twitch_names_are_compared_without_case_and_as_urls(window, monkeypatch):
+    w = window
+    w.panels[0].rows["twitch"].edit.setText("Alice")  # typed with capitals
+    other = w.add_group()
+    other.rows["twitch"].edit.setText("https://www.twitch.tv/BoB")
+    w.add_group().rows["youtube"].edit.setText("@Zed_Handle")
+    w.save_config()
+    seen = []
+
+    def look(self):
+        seen.append(([r.title for r in self.rows], self.findChildren(QLabel)))
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(FollowsDialog, "exec", look)
+    follows_data = Follows(
+        twitch=[Entry("twitch", "alice", "ALICE"), Entry("twitch", "bob", "Bob"), Entry("twitch", "carol", "Carol")],
+        youtube=[Entry("youtube", "UCz", "Zed")], state={"twitch": "ok", "youtube": "ok"}, already=1)
+    w._follows_ready(follows_data)
+    titles, labels = seen[0]
+    assert titles == ["Carol", "Zed"]  # login and display name differ in case only: the same channel
+    assert any("3 channels are already in a group" in lab.text() for lab in labels)  # 2 Twitch here + 1 left out earlier
