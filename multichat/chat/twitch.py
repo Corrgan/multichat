@@ -14,7 +14,7 @@ from ..platforms.twitch import twitch_channel
 from .cheermotes import cheer_parts
 from .models import Backoff, ChatMessage, Deletion, Emit, Part, Status, roles
 from .models import with_extra_emotes as _extra
-from .twitch_events import (
+from .twitch_events import (  # twitch_event is imported from here elsewhere
     _int,
     message_note,
     moderation_notice,

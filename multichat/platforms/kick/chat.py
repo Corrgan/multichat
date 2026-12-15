@@ -14,7 +14,7 @@ from ...chat.models import Backoff, ChatMessage, Deletion, Emit, Part, Status, T
 from ...chat.models import with_extra_emotes as _extra
 from ...core.i18n import _
 from . import kick_channel
-from .events import ban_notice, kick_event, kick_notice, kick_state
+from .events import ban_notice, kick_event, kick_notice, kick_state  # kick_event is imported from here elsewhere
 
 log = logging.getLogger("multichat.chat")
 

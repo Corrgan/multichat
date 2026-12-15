@@ -273,7 +273,7 @@ class ModActions(QObject):
             QDesktopServices.openUrl(url)
 
     def open_card(self, m: ChatMessage) -> None:
-        from .widgets import UserCard
+        from .widgets import UserCard  # widgets import this module
 
         win = self.win
         if self.card is None:

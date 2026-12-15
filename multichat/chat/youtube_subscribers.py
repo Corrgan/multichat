@@ -59,7 +59,7 @@ class SubscriberWatch:
                 await self.poll()
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except Exception:  # never takes the app down
                 log.exception("YouTube subscribers")
             await asyncio.sleep(EVERY)
 
