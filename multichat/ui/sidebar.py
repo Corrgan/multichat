@@ -57,7 +57,7 @@ class GroupTree(QTreeWidget):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 
-    def dropEvent(self, event) -> None:  # noqa: N802
+    def dropEvent(self, event) -> None:
         item = self.currentItem()
         target = self.itemAt(event.position().toPoint())
         if item is None or not drop_allowed(item.data(0, KIND), target.data(0, KIND) if target else None,
