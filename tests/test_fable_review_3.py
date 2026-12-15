@@ -24,8 +24,8 @@ def test_f3_tag_unescape_is_one_pass():
 
 
 def test_f1_kick_key_rejections_back_off_after_a_full_round():
-    from multichat.platforms.kick import chat as kick
     from multichat.chat.models import Backoff
+    from multichat.platforms.kick import chat as kick
     backoff = Backoff(first=10)
     rounds = len(kick.KICK_PUSHER_FALLBACKS) + 1
     # while there are untried keys: quick 1 s retries
@@ -45,6 +45,7 @@ def test_f4_cancelled_oauth_login_shows_a_failure_page(tmp_path, monkeypatch):
 
     import aiohttp
     import pytest
+
     from multichat.accounts import FileBackend, SecretStore, TwitchAccount, oauth
 
     seen = {}
@@ -75,7 +76,9 @@ def test_f4_cancelled_oauth_login_shows_a_failure_page(tmp_path, monkeypatch):
 
 def test_f5_failed_eventsub_subscription_is_retried(monkeypatch):
     import asyncio
-    from test_twitch_eventsub import FakeAccount, SUBSCRIPTIONS, es, run
+
+    from test_twitch_eventsub import SUBSCRIPTIONS, FakeAccount, es, run
+
     from multichat.accounts.oauth import ApiError
 
     class Flaky(FakeAccount):

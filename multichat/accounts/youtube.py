@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
+from typing import ClassVar
 
 from ..chat.models import ChatMessage
 from ..core.i18n import _
@@ -20,7 +21,7 @@ class YouTubeAccount(Account):
     auth_url = "https://accounts.google.com/o/oauth2/v2/auth"
     token_url = "https://oauth2.googleapis.com/token"
     scopes = "https://www.googleapis.com/auth/youtube.force-ssl"
-    auth_extra = {"access_type": "offline", "prompt": "consent"}
+    auth_extra: ClassVar[dict] = {"access_type": "offline", "prompt": "consent"}
     API = "https://www.googleapis.com/youtube/v3"
 
     async def whoami(self) -> dict:

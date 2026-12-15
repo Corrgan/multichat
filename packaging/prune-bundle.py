@@ -54,7 +54,7 @@ def size(root: Path) -> int:
 
 
 def main(root: Path) -> None:
-    keep = re.compile(r"^(%s)\.so(\.[0-9.]+)?$" % "|".join(KEEP))
+    keep = re.compile(rf"^({'|'.join(KEEP)})\.so(\.[0-9.]+)?$")
     removed = []
     (root / FALLBACK_DIR).mkdir(exist_ok=True)
     for name in FALLBACK:
@@ -85,12 +85,12 @@ def main(root: Path) -> None:
 
     # every remaining ELF file must find its libraries in the bundle or on a normal host
     bundled = {f.name for f in root.rglob("*.so*")}
-    host = subprocess.run(["ldconfig", "-p"], capture_output=True, text=True).stdout
+    host = subprocess.run(["ldconfig", "-p"], check=False, capture_output=True, text=True).stdout
     missing = set()
     for f in root.rglob("*.so*"):
         if not f.is_file():
             continue
-        out = subprocess.run(["readelf", "-d", str(f)], capture_output=True, text=True).stdout
+        out = subprocess.run(["readelf", "-d", str(f)], check=False, capture_output=True, text=True).stdout
         for need in re.findall(r"NEEDED.*\[(.+)\]", out):
             if need not in bundled and need not in host:
                 missing.add(f"{f.name} → {need}")

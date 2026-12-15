@@ -8,11 +8,11 @@ from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
 
-from multichat.platforms.kick.chat import kick_parts
 from multichat.chat.models import ChatMessage, Deletion
 from multichat.chat.twitch import twitch_parts
 from multichat.core import i18n
 from multichat.core.config import clean_groups, load_config
+from multichat.platforms.kick.chat import kick_parts
 from multichat.ui import main_window
 from multichat.ui.dialogs import AboutDialog
 
@@ -1103,7 +1103,7 @@ def test_twitch_prediction_lock_and_resolve(window, app, monkeypatch):
         "Lock bets", "Winner: Ja", "Winner: Nein", "Cancel (points back)"]
     w.prediction_bar.buttons[0].click()
     _wait(app, lambda: w.prediction["locked"])
-    assert [b.text() for b in w.prediction_bar.buttons][0] == "Winner: Ja"
+    assert next(b.text() for b in w.prediction_bar.buttons) == "Winner: Ja"
     w.prediction_bar.buttons[1].click()  # Nein wins
     _wait(app, lambda: w.prediction is None)
     assert calls[-1] == ("end", "pr1", "RESOLVED", "o2") and not w.prediction_bar.isVisibleTo(w)
@@ -1403,6 +1403,7 @@ def test_insults_are_translated_with_the_glossary(window, app, monkeypatch):
     """A short abusive line in an enabled language is recognised and translated, with the insult glossary;
     the glossary is set up once per key, and a failure leaves translation working without it."""
     import json
+
     from multichat.chat import translate
     from multichat.core.paths import resource
     data = json.loads(resource("insults.json").read_text(encoding="utf-8"))

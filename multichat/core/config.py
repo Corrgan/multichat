@@ -102,7 +102,7 @@ def load_config() -> dict:
     try:
         data = json.loads(CONFIG.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            raise ValueError("not a JSON object")
+            raise ValueError("not a JSON object")  # noqa: TRY004 – handled with the JSON errors below
     except (OSError, ValueError) as e:
         cfg["_warnings"].append(_backup_broken(str(e)))
         return cfg

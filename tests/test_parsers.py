@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-from multichat.platforms.kick.chat import kick_parts
 from multichat.chat.twitch import parse_irc, twitch_parts
 from multichat.chat.youtube import parse_live_page, youtube_target, youtube_video_id
+from multichat.platforms.kick.chat import kick_parts
 
 YT = "https://www.youtube.com/"
 

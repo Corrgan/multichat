@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from typing import Callable
+from collections.abc import Callable
 
 LEVELS = [("360p", 360), ("480p", 480), ("720p", 720), ("source", 0)]  # low → high; 0 = best
 START = "720p"

@@ -7,10 +7,10 @@ import ctypes.util
 import hashlib
 import json
 import os
-from pathlib import Path
 import platform
 import stat
 import sys
+from pathlib import Path
 
 
 def file_evidence(path) -> dict:
@@ -40,12 +40,12 @@ def collect() -> dict:
             versions, paths = action()
             result["components"].append({"name": name, "versions": versions,
                                          "files": [file_evidence(path) for path in paths]})
-        except Exception as error:  # diagnostics stay explicit and machine readable
+        except Exception as error:  # noqa: BLE001 – diagnostics stay explicit and machine readable
             result["errors"].append({"component": name, "error": f"{type(error).__name__}: {error}"})
 
     def openssl():
-        import ssl
         import _ssl
+        import ssl
 
         return {"openssl": ssl.OPENSSL_VERSION}, [_ssl.__file__]
 
@@ -78,12 +78,12 @@ def collect() -> dict:
     # Otherwise a static XML wheel could look corrected in isolation while globally
     # loaded host libraries interpose older symbols on its later import.
     try:
-        from ..video.player import load_mpv, MPV_ERROR
+        from ..video.player import MPV_ERROR, load_mpv
 
         result["video_loaded"] = bool(load_mpv())
         if not result["video_loaded"]:
             result["errors"].append({"component": "mpv", "error": MPV_ERROR or "application libmpv loader failed"})
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 – reported in the result
         result["errors"].append({"component": "mpv", "error": str(error)})
     probe("python-ssl", openssl)
     probe("cryptography", cryptography)

@@ -3,17 +3,18 @@
 import time
 
 import pytest
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QContextMenuEvent, QTextCursor
 from PyQt6.QtNetwork import QNetworkAccessManager
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QMenu, QMessageBox
+from test_gui import app  # noqa: F401 – shared fixtures
+from test_gui import window as base_window  # noqa: F401 – shared fixtures
+from test_image_limits import ControlledReply
 
-from test_gui import app, window as base_window
 from multichat.chat.models import ChatMessage, Deletion
 from multichat.ui import main_window
 from multichat.ui.main_window import MAX_MESSAGES
-from test_image_limits import ControlledReply
 
 
 @pytest.fixture

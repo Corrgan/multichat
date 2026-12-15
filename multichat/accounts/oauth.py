@@ -18,16 +18,16 @@ import secrets
 import threading
 import time
 import webbrowser
-from typing import Callable
+from collections.abc import Callable
+from typing import ClassVar
 from urllib.parse import urlencode
 
 import aiohttp
 from aiohttp import web
 
-from ..core.i18n import _
 from ..chat.models import ChatMessage
+from ..core.i18n import _
 from .store import TokenStore
-
 
 log = logging.getLogger("multichat.accounts")
 
@@ -110,7 +110,7 @@ class Account:
     async def start_native_poll(self, target: str, question: str, options: list[str], seconds: int) -> tuple:
         """Starts the platform's own poll → the IDs poll_votes / end_poll take (end_poll: the last one)."""
         raise NotImplementedError
-    auth_extra: dict = {}
+    auth_extra: ClassVar[dict] = {}
 
     def __init__(self, store: TokenStore, creds: Creds, session: Callable[[], aiohttp.ClientSession]) -> None:
         self.store = store

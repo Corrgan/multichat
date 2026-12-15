@@ -56,7 +56,7 @@ def native_pins(manifest: str) -> list[dict]:
 
 def lock_pins(lock: str) -> list[dict]:
     return [{"name": match.group(1), "version": match.group(2)}
-            for match in re.finditer(r"^([\w.-]+)==([^\s;\\]+)", lock, re.M)]
+            for match in re.finditer(r"^([\w.-]+)==([^\s;\\]+)", lock, re.MULTILINE)]
 
 
 def artifact_queries(paths: list[Path]) -> tuple[list[dict], list[dict], list[dict], list[str]]:
@@ -165,8 +165,8 @@ def write_reports(output: Path, python: list[dict], native: list[dict], results:
     lines = [
         "# Dependency advisory triage", "", f"UTC: {timestamp}", "", COVERAGE, "",
         "A successful workflow means these queries completed. It is not a security clearance.",
-        "Native commit matches require build-option, patch and application-path review; "
-        "they do not establish an exploitable application vulnerability.",
+        ("Native commit matches require build-option, patch and application-path review; "
+         "they do not establish an exploitable application vulnerability."),
         "See packaging/SECURITY.md for the current FFmpeg triage and uncovered components.", "",
         "| Query | OSV result |", "|---|---|",
     ]

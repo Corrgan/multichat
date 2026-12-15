@@ -13,8 +13,17 @@ from collections import OrderedDict
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSplitter, QStyle, QToolButton,
-    QVBoxLayout, QWidget,
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QSplitter,
+    QStyle,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..chat.models import source_key
@@ -25,6 +34,7 @@ from ..platforms import KEYS, display_name, get_platform
 from . import icons
 from .chat_view import ChatView
 from .widgets import CopyLabel
+
 
 def normalize_channel(platform: str, value: str) -> str | None:
     """Channel as the platform expects it (name from a URL, lower case); "" if empty,

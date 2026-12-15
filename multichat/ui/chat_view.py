@@ -13,17 +13,30 @@ import re
 import time
 from collections import OrderedDict
 
-from PyQt6.QtCore import QBuffer, QByteArray, QEvent, QObject, QPoint, QPointF, QSize, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import (
+    QBuffer,
+    QByteArray,
+    QEvent,
+    QObject,
+    QPoint,
+    QPointF,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+    pyqtSignal,
+    pyqtSlot,
+)
 from PyQt6.QtGui import QColor, QImage, QMovie, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument
 from PyQt6.QtWidgets import QApplication, QTextBrowser, QToolButton, QToolTip
 
 from ..chat import alerts
 from ..chat.models import ChatMessage, user_key
-from . import icons, image_io
-from .image_io import ImageCache, ImageTransfers, raster_reader, read_scaled
 from ..core.constants import BROWSER_UA
 from ..core.i18n import _
 from ..platforms import all_platforms, get_platform
+from . import icons, image_io
+from .image_io import ImageCache, ImageTransfers, raster_reader, read_scaled
 
 EMOTE_H = 22  # emote height at the default font size
 DEFAULT_FONT = 14
@@ -211,7 +224,7 @@ class ChatView(QTextBrowser):
         self._failure_notifications.clear()
         self._loaded_keys.clear()
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         self.shutdown()
         super().closeEvent(event)
 
@@ -363,13 +376,13 @@ class ChatView(QTextBrowser):
         self.jump.show()
         self.jump.raise_()
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if self.follow:
             self.scroll_to_bottom()
         self._update_jump()
 
-    def loadResource(self, rtype, url: QUrl):  # noqa: N802
+    def loadResource(self, rtype, url: QUrl):
         if self._closed and int(getattr(rtype, "value", rtype)) == IMAGE_RES:
             return self.placeholder
         if int(getattr(rtype, "value", rtype)) == IMAGE_RES and url.scheme() == "mcicon":
@@ -655,12 +668,12 @@ class ChatView(QTextBrowser):
                 elif not self._movie_resume[key].isActive():
                     movie.setPaused(False)
 
-    def showEvent(self, event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         if not self._closed:
             self._anim.start()
 
-    def hideEvent(self, event) -> None:  # noqa: N802
+    def hideEvent(self, event) -> None:
         super().hideEvent(event)
         self.update_animations()
 
@@ -826,7 +839,7 @@ class ChatView(QTextBrowser):
         uid = self.cursorForPosition(pos).block().userState()
         return QUrl(f"msg:{uid}") if uid > 0 else None
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event) -> None:
         target = self.message_at(event.position().toPoint()) if event.button() == Qt.MouseButton.LeftButton else None
         super().mouseReleaseEvent(event)  # ends a selection drag; its anchorClicked isn't used
         if target is not None:
@@ -863,7 +876,7 @@ class ChatView(QTextBrowser):
         else:
             hide_tooltip_now()
 
-    def viewportEvent(self, event) -> bool:  # noqa: N802
+    def viewportEvent(self, event) -> bool:
         kind = event.type()
         if kind == QEvent.Type.MouseMove:
             self._show_emote_tip(event.position().toPoint(), event.globalPosition().toPoint())
@@ -874,7 +887,7 @@ class ChatView(QTextBrowser):
             return True  # Qt's delayed tooltip: the emote tip is already shown on mouse move
         return super().viewportEvent(event)
 
-    def contextMenuEvent(self, event) -> None:  # noqa: N802
+    def contextMenuEvent(self, event) -> None:
         target = self.message_at(event.pos())
         if target is not None:
             self.name_context.emit(target)

@@ -17,13 +17,12 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from typing import Callable
+from collections.abc import Callable
 
 import aiohttp
 
 from ..platforms import get_platform
 from .models import Part
-
 
 log = logging.getLogger("multichat.emotes")
 

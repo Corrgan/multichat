@@ -3,10 +3,11 @@
 """Small shared widgets."""
 from __future__ import annotations
 
-
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QApplication, QLabel, QMenu,
+    QApplication,
+    QLabel,
+    QMenu,
 )
 
 from ..core.i18n import _

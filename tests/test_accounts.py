@@ -9,8 +9,8 @@ import aiohttp
 from aiohttp import web
 
 from multichat.accounts import FileBackend, SecretStore, TwitchAccount, oauth
-from multichat.platforms.kick.account import KickAccount
 from multichat.chat.models import ChatMessage
+from multichat.platforms.kick.account import KickAccount
 
 
 def test_accounts(tmp_path, monkeypatch):
@@ -51,12 +51,11 @@ async def _run(tmp_dir: Path):
     await web.TCPSite(runner, "127.0.0.1", 18999).start()
     session = aiohttp.ClientSession()
     store = SecretStore("tokens", FileBackend(tmp_dir))
-    tmp = tmp_dir / "tokens.json"
     creds = lambda p: ("CID", "SECRET")
 
     # simulate the browser: call the callback with code + state
     def fake_open(url):
-        from urllib.parse import urlparse, parse_qs
+        from urllib.parse import parse_qs, urlparse
         q = parse_qs(urlparse(url).query)
         assert q["redirect_uri"][0] == oauth.REDIRECT_URI
         fake_open.q = q
@@ -76,9 +75,9 @@ async def _run(tmp_dir: Path):
     await tw.send("examplechan", "hello")
     await tw.delete(msg); await tw.timeout(msg, 600); await tw.ban(msg)
     api = [c for c in calls if c[0] != "token"]
-    send = [c for c in api if c[1] == "/helix/chat/messages"][0]
+    send = next(c for c in api if c[1] == "/helix/chat/messages")
     assert json.loads(send[3]) == {"broadcaster_id": "999", "sender_id": "1", "message": "hello"} and send[5] == "CID"
-    dele = [c for c in api if c[1] == "/helix/moderation/chat"][0]
+    dele = next(c for c in api if c[1] == "/helix/moderation/chat")
     assert dele[0] == "DELETE" and dele[2] == {"broadcaster_id": "999", "moderator_id": "1", "message_id": "m1"}
     bans = [c for c in api if c[1] == "/helix/moderation/bans"]
     assert json.loads(bans[0][3]) == {"data": {"user_id": "666", "duration": 600}} and json.loads(bans[1][3]) == {"data": {"user_id": "666"}}
@@ -148,7 +147,7 @@ def test_logout_during_refresh_stays_logged_out(tmp_path):
         gate.set()
         try:
             await refresh
-        except Exception:  # noqa: BLE001 – "session expired" is fine
+        except Exception:  # noqa: BLE001, S110 – "session expired" is fine
             pass
         assert not acc.logged_in and store.get("twitch") == {}
         assert SecretStore("tokens", FileBackend(tmp_path)).get("twitch") == {}  # also on disk

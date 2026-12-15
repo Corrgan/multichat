@@ -13,49 +13,71 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 import aiohttp
-
 from PyQt6.QtCore import QEvent, QObject, QProcess, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QImageReader, QKeySequence
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPushButton, QSplitter, QStyle, QTabBar, QToolButton, QVBoxLayout, QWidget,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QStyle,
+    QTabBar,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
 
+from .. import __version__ as APP_VERSION
 from ..accounts import SecretStore
 from ..accounts.store import choose_backend
 from ..accounts.web import WebLogins
 from ..chat import EmoteStore
-from ..chat.first_chatters import FirstChatters
 from ..chat.chat_log import CHATLOG_DIR, KEEP_DAYS, ChatLog
+from ..chat.first_chatters import FirstChatters
 from ..chat.message_log import MessageLog
 from ..core import i18n
-from ..core.config import CONF_DIR, OVERLAY_PORT, clean_groups, clean_words, load_config, load_config_apps, save_config
-from .. import __version__ as APP_VERSION
+from ..core.config import (
+    CONF_DIR,
+    MAX_GROUPS,
+    OVERLAY_PORT,
+    clean_groups,
+    clean_words,
+    load_config,
+    load_config_apps,
+    save_config,
+)
 from ..core.constants import LOGIN_DOCS, REPO_SLUG, REPO_URL, version_tuple
 from ..core.i18n import _
-from ..core.single_instance import release_active
 from ..core.logsetup import LOG_DIR, LOG_FILE, asyncio_exception_handler, set_debug, tail
+from ..core.single_instance import release_active
 from ..overlay.server import OverlayServer
+from ..platforms import KEYS, all_platforms, display_name
 from ..video.player import load_mpv
 from ..video.tiles import AudioHub
 from .chat_view import DEFAULT_FONT, own_pattern
+from .dialogs import AboutDialog, AlertsDialog, AppsDialog, OverlayLinkDialog, QuietDialog, TranslateDialog
 from .emote_complete import EmoteCompleter
 from .groups import GroupPanel
 from .incoming import IncomingEvents
-from .dialogs import AboutDialog, AlertsDialog, AppsDialog, OverlayLinkDialog, QuietDialog, TranslateDialog
-from .moderation import ModActions, ModNotes
 from .live_watch import LiveWatch
+from .moderation import ModActions, ModNotes
+from .poll import PollMixin
 from .translation import Translations
+from .vote import VoteMixin
 from .watchdog import Watchdog
 from .window_connections import ConnectionsMixin
 from .window_groups import MAX_MESSAGES, GroupsMixin
 from .window_messages import FLUSH_MS, MessagesMixin
 from .window_send import SendMixin
-from .poll import PollMixin
-from .vote import VoteMixin
-from ..core.config import MAX_GROUPS
-from ..platforms import KEYS, all_platforms, display_name
 
 log = logging.getLogger("multichat")
 
@@ -562,7 +584,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                         stats[f"{name} speed"] = tile.catch_up.speed
         return stats
 
-    def changeEvent(self, event) -> None:  # noqa: N802
+    def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
             for v in self.views():
@@ -779,7 +801,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.statusBar().showMessage(_("Copied: {url}").format(url=url) + hint, 8000)
 
     # ---- Shutdown -------------------------------------------------------- #
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         if self._closing:
             super().closeEvent(event)
             return
@@ -818,7 +840,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
 
         try:
             asyncio.run_coroutine_threadsafe(shutdown(), self.loop).result(3)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._loop_thread.join(timeout=1)

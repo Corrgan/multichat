@@ -13,14 +13,13 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 from urllib.parse import urljoin
 
 from ..chat.youtube import youtube_target
 from ..core.i18n import _
 from ..platforms import get_platform
-
 
 log = logging.getLogger("multichat.streams")
 
@@ -59,7 +58,7 @@ class Stream:
     ytdl_format: str | None = None  # set → mpv loads the URL itself via yt-dlp (ytdl_hook)
     closer: Callable[[], None] | None = None  # stops a Streamlink data stream
     pipe_fd: int | None = None  # read end of the pipe (owned by mpv once loaded)
-    ads: "AdWatch | None" = None  # reports skipped Twitch ads
+    ads: AdWatch | None = None  # reports skipped Twitch ads
     heights: tuple = ()  # heights of the variants on offer, where known (Twitch, Kick)
     height: int = 0  # height of the chosen variant, where known
 
@@ -158,7 +157,7 @@ def _ytdlp(url: str, max_h: int) -> Stream:
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         msg = str(e)
         low = msg.lower()
         if any(h in low for h in _OFFLINE_HINTS):
@@ -262,7 +261,7 @@ def _twitch(channel: str, max_h: int, low_latency: bool = False) -> Stream:
         plugin = plugin_cls(session, resolved,
                             options=Options({"disable-ads": True, "low-latency": bool(low_latency)}))
         streams = plugin.streams()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         msg = str(e)
         log.info("Streamlink %s: %s", url, msg)
         if "offline" in msg.lower() or "no playable streams" in msg.lower():
@@ -274,7 +273,7 @@ def _twitch(channel: str, max_h: int, low_latency: bool = False) -> Stream:
     title = ""
     try:
         title = plugin.get_title() or ""
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
         pass
 
     ads = AdWatch()
@@ -284,7 +283,7 @@ def _twitch(channel: str, max_h: int, low_latency: bool = False) -> Stream:
     sl_log.addHandler(ads)
     try:
         src = streams[name].open()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logging.getLogger("streamlink").removeHandler(ads)
         raise RuntimeError(_("Streamlink: the stream cannot be opened ({error})").format(error=e)) from e
     log.info("Twitch %s: Streamlink variant %s (ad filter on%s)", channel, name,
@@ -312,7 +311,7 @@ def _twitch(channel: str, max_h: int, low_latency: bool = False) -> Stream:
             for f in (src.close, lambda: os.close(wfd)):
                 try:
                     f()
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
                     pass
             logging.getLogger("streamlink").removeHandler(ads)
 
@@ -322,7 +321,7 @@ def _twitch(channel: str, max_h: int, low_latency: bool = False) -> Stream:
         stop.set()
         try:
             src.close()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
 
     return Stream(f"fdclose://{rfd}", title, closer=close, pipe_fd=rfd, ads=ads,
