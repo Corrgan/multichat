@@ -26,9 +26,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      # Pinned: new ruff releases add rules, so a bump is a deliberate change (rules in pyproject.toml)
-      - name: Install ruff
-        run: pip install ruff==0.17.5
+      # Pinned with hashes (packaging/requirements-lint.txt; Dependabot bumps it): new ruff releases add rules
+      - name: Install ruff (hash-checked)
+        run: pip install --require-hashes -r packaging/requirements-lint.txt
       - name: Ruff
         run: ruff check .
 
