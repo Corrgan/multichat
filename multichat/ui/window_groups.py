@@ -10,7 +10,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QCheckBox, QMessageBox, QTabBar
 
-from ..core.config import MAX_GROUPS
+from ..core.config import new_id
 from ..core.i18n import _
 from ..platforms import display_name
 from ..video.tiles import VideoPanel
@@ -67,16 +67,17 @@ class GroupsMixin:
         """The groups ticked on their tab – those are shown side by side (all, if none is)."""
         return [pn for pn in self.panels if pn.side] or list(self.panels)
 
-    def _add_tab(self, panel: GroupPanel) -> None:
-        """A tab for the group, with a tick box: show it side by side or not."""
-        self.tabs.addTab(panel.title())  # may switch the tab → _tab_changed shows the right panel
+    def _add_tab(self, panel: GroupPanel, index: int | None = None) -> None:
+        """A tab for the group (at index, default last), with a tick box: show it side by side or not."""
+        index = self.tabs.count() if index is None else index
+        self.tabs.insertTab(index, panel.title())  # may switch the tab → _tab_changed shows the right panel
         tick = QCheckBox()
         tick.setChecked(panel.side)
         tick.setToolTip(_("Show this group side by side"))
         tick.toggled.connect(lambda on, pn=panel, t=tick: self._side_ticked(pn, t, on))
         panel.tick = tick
         if self.side_by_side:
-            self.tabs.setTabButton(self.tabs.count() - 1, QTabBar.ButtonPosition.LeftSide, tick)
+            self.tabs.setTabButton(index, QTabBar.ButtonPosition.LeftSide, tick)
 
     def _set_ticks(self) -> None:
         """Tick boxes on the tabs only side by side. A hidden tab button still takes its
@@ -116,7 +117,7 @@ class GroupsMixin:
         self._show_panels()
         self._schedule_save()
 
-    def _add_panel(self, cfg: dict) -> GroupPanel:
+    def _add_panel(self, cfg: dict, index: int | None = None) -> GroupPanel:
         video = None
         if self.video_ok:
             video = VideoPanel(self.run, self.config["video"], self.audio)
@@ -154,23 +155,27 @@ class GroupsMixin:
         panel.rows_changed.connect(lambda _p: self._rows_changed())
         if video is not None and hasattr(self, "video_action"):
             video.setVisible(self.video_action.isChecked())
-        return self._append_panel(panel)
+        return self._append_panel(panel, index)
 
-    def _append_panel(self, panel: GroupPanel) -> GroupPanel:
-        """Last group: in the splitter (re-adding only moves it to the end), as a tab, titles updated."""
-        self.panels.append(panel)
-        self.side.addWidget(panel)
+    def _append_panel(self, panel: GroupPanel, index: int | None = None) -> GroupPanel:
+        """The group at index (default: last): in the splitter (re-adding only moves it), as a tab, titles updated."""
+        index = len(self.panels) if index is None else index
+        self.panels.insert(index, panel)
+        self.side.insertWidget(index, panel)
         panel.setVisible(self.side_by_side)
-        self._add_tab(panel)
+        self._add_tab(panel, index)
+        for j, pn in enumerate(self.panels):
+            pn.set_index(j)
         self._rows_changed()
         self._update_titles()
         return panel
 
-    def _reuse_panel(self) -> GroupPanel | None:
-        """A removed group, emptied, as the new last group (see remove_group)."""
+    def _reuse_panel(self, cfg: dict, index: int | None = None) -> GroupPanel | None:
+        """A closed group, emptied, taking over cfg (see _detach)."""
         if not self._spare:
             return None
         panel = self._spare.pop()
+        panel.load(cfg)
         panel.set_index(len(self.panels))
         first = self.panels[0].view
         panel.view.set_font_px(first.font_px)  # may have changed meanwhile
@@ -181,7 +186,7 @@ class GroupsMixin:
         panel.view.max_animated = first.max_animated
         if panel.video is not None:
             panel.video.setVisible(self.video_action.isChecked())
-        return self._append_panel(panel)  # already in the splitter: only moves to the end (same parent)
+        return self._append_panel(panel, index)  # already in the splitter: only moves (same parent)
 
     def _split_moved(self, panel: GroupPanel) -> None:
         """Chat/video width: the same for all groups (side by side each keeps its own until
@@ -191,34 +196,65 @@ class GroupsMixin:
             self.config["video"]["sizes"] = sizes
             self._schedule_save()
 
-    def add_group(self) -> GroupPanel | None:
-        if len(self.panels) >= MAX_GROUPS:
-            self.statusBar().showMessage(_("At most {n} groups").format(n=MAX_GROUPS), 5000)
-            return None
-        panel = self._reuse_panel() or self._add_panel({"name": "", "channels": []})
+    # ---- the catalog: all groups; the panels are the open ones ------------------- #
+    def group_cfg(self, gid: str) -> dict | None:
+        return next((g for g in self.catalog if g["id"] == gid), None)
+
+    def panel_of(self, gid: str) -> GroupPanel | None:
+        return next((pn for pn in self.panels if pn.gid == gid), None)
+
+    def sync_catalog(self) -> None:
+        """The open groups' entries take over their panels' settings. The panels are in the
+        order of the catalog (see open_group), a dragged tab swaps the open entries' places."""
+        slots = [i for i, g in enumerate(self.catalog) if self.panel_of(g["id"]) is not None]
+        for i, panel in zip(slots, self.panels):
+            self.catalog[i] = panel.to_config()
+
+    def open_group(self, gid: str) -> GroupPanel | None:
+        """The group as a tab (placed as in the catalog) and selected."""
+        panel = self.panel_of(gid)
+        cfg = self.group_cfg(gid)
+        if panel is None:
+            if cfg is None:
+                return None
+            index = sum(1 for g in self.catalog[:self.catalog.index(cfg)] if self.panel_of(g["id"]) is not None)
+            cfg["open"] = True
+            panel = self._reuse_panel(cfg, index) or self._add_panel(cfg, index)
+            self.sidebar_changed(rebuild=False)
         self._side_active = panel
-        self.tabs.setCurrentIndex(len(self.panels) - 1)
+        self.tabs.setCurrentIndex(self.panels.index(panel))
         self.side_action.setEnabled(len(self.panels) > 1)
         if self.side_by_side:
             self._fit_width()
-        panel.rows["twitch"].edit.setFocus()
         self.save_config()
         return panel
 
-    def remove_group(self, panel: GroupPanel) -> None:
-        if len(self.panels) <= 1:
-            return
-        if panel.keys() and QMessageBox.question(
-            self, _("Remove group"), _("Remove the group “{name}” and its channel list?").format(name=panel.title())
-        ) != QMessageBox.StandardButton.Yes:
-            return
+    def add_group(self, folder: str | None = None) -> GroupPanel | None:
+        """A new, empty group (in the selected folder), open as the last tab."""
+        folder = folder or self.current_folder()
+        cfg = {"id": new_id(), "name": "", "channels": [], "side": True, "quiet": False,
+               "folder": folder, "open": False, "watch": False}
+        self.catalog.append(cfg)
+        panel = self.open_group(cfg["id"])
+        self.sidebar_changed()
+        if panel is not None:
+            panel.rows["twitch"].edit.setFocus()
+        return panel
+
+    def _detach(self, panel: GroupPanel) -> dict | None:
+        """The group leaves the tabs: its settings go back to the catalog, the panel is kept
+        hidden and reused for the next group that is opened."""
         self.disconnect_group(panel)
+        cfg = self.group_cfg(panel.gid)
+        if cfg is not None:
+            cfg.update(panel.to_config())
+            cfg["open"] = False
         i = self.panels.index(panel)
         self.panels.remove(panel)
         self.tabs.blockSignals(True)
         self.tabs.removeTab(i)
         self.tabs.blockSignals(False)
-        # Kept hidden and reused for the next new group: destroying its video players
+        # Kept hidden and reused for the next group: destroying its video players
         # blocked the window for ~0.3 s (GPU decoder teardown on the UI thread).
         panel.hide()
         panel.reset(len(self.panels))
@@ -233,6 +269,32 @@ class GroupsMixin:
         self.side_action.setEnabled(len(self.panels) > 1)
         self._rows_changed()
         self._show_panels()
+        return cfg
+
+    def close_group(self, panel: GroupPanel) -> bool:
+        """Tab closed: the group stays in the sidebar (its chat history of this session is gone).
+        One group always stays open."""
+        if len(self.panels) <= 1:
+            self.statusBar().showMessage(_("At least one group stays open"), 5000)
+            return False
+        self._detach(panel)
+        self.sidebar_changed()
+        self.save_config()
+        return True
+
+    def remove_group(self, panel: GroupPanel) -> None:
+        """Deletes the group and its channel list for good."""
+        if len(self.panels) <= 1:
+            return
+        if panel.keys() and QMessageBox.question(
+            self, _("Remove group"), _("Remove the group “{name}” and its channel list?").format(name=panel.title())
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        gid = panel.gid
+        self._detach(panel)
+        self.catalog[:] = [g for g in self.catalog if g["id"] != gid]
+        self._all_catalog_changed()
+        self.sidebar_changed()
         self.save_config()
 
     def toggle_side_by_side(self, on: bool) -> None:
@@ -326,6 +388,7 @@ class GroupsMixin:
                 self.tabs.setTabIcon(i, live_icon() if live else QIcon())
                 self.tabs.setTabToolTip(i, _("Live: {channels}").format(channels=", ".join(names)) if live else "")
             panel.remove_btn.setVisible(len(self.panels) > 1)
+        self.sidebar_changed(rebuild=False)
 
     def _is_live(self, key: str) -> bool:
         watch = getattr(self, "live_watch", None)
@@ -345,7 +408,7 @@ class GroupsMixin:
         for panel in self.panels:
             for row in panel.all_rows():
                 row.set_live(self._is_live(row.key()), self._uptime(row.key()))
-        self._update_titles()
+        self._update_titles()  # also the sidebar's dots
 
     def _tab_moved(self, source: int, target: int) -> None:
         """A tab was dragged to another place: the groups follow – in the list (what is
@@ -356,9 +419,32 @@ class GroupsMixin:
         for j, panel in enumerate(self.panels):
             panel.set_index(j)
             self.side.insertWidget(j, panel)  # same parent: only its place changes
+        self.sync_catalog()
+        self.sidebar_changed()
         self._rows_changed()
         self._show_panels()
         self._schedule_save()
+
+    def resort_panels(self) -> None:
+        """The catalog was sorted in the sidebar: the tabs follow (their order is the catalog's)."""
+        order = {g["id"]: i for i, g in enumerate(self.catalog)}
+        want = sorted(self.panels, key=lambda pn: order.get(pn.gid, len(order)))
+        if want == self.panels:
+            return
+        active = self.active_panel()
+        self.tabs.blockSignals(True)
+        for i, panel in enumerate(want):
+            j = self.panels.index(panel)
+            if j != i:
+                self.panels.insert(i, self.panels.pop(j))
+                self.tabs.moveTab(j, i)
+        self.tabs.blockSignals(False)
+        for j, panel in enumerate(self.panels):
+            panel.set_index(j)
+            self.side.insertWidget(j, panel)
+        self.tabs.setCurrentIndex(self.panels.index(active))
+        self._rows_changed()
+        self._show_panels()
 
     def _rows_changed(self) -> None:
         """A channel was edited: routing, titles, buttons and send targets follow."""

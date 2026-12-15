@@ -12,6 +12,7 @@ from ..core.i18n import _
 from .oauth import Account, ApiError
 
 log = logging.getLogger("multichat.accounts")
+SUBSCRIPTIONS_LIMIT = 1000  # subscribed channels listed at most
 from ..chat.youtube import find_live_video, youtube_target
 
 
@@ -42,6 +43,38 @@ class YouTubeAccount(Account):
             snip = item.get("subscriberSnippet") or {}
             if cid := snip.get("channelId"):
                 out.append((str(cid), str(snip.get("title") or cid)))
+        return out
+
+    async def subscriptions(self, limit: int = SUBSCRIPTIONS_LIMIT) -> list[tuple[str, str]]:
+        """(channel ID, name) of the channels the logged-in user subscribed to, alphabetical. 1 quota
+        unit per page of 50; at most `limit` (YouTube lists at most 1000 per run through the pages)."""
+        out: list[tuple[str, str]] = []
+        token = None
+        for _page in range(limit // 50 + 1):
+            params = {"part": "snippet", "mine": "true", "maxResults": "50", "order": "alphabetical",
+                      **({"pageToken": token} if token else {})}
+            res = await self.request("GET", f"{self.API}/subscriptions", params=params) or {}
+            for item in res.get("items") or []:
+                snip = item.get("snippet") or {}
+                cid = (snip.get("resourceId") or {}).get("channelId")
+                if cid:
+                    out.append((str(cid), str(snip.get("title") or cid)))
+            token = res.get("nextPageToken")
+            if not token or len(out) >= limit:
+                break
+        return out[:limit]
+
+    async def channel_handles(self, ids: list[str]) -> dict[str, str]:
+        """{channel ID: @handle without the "@", lower case} for the channels that have one – one request per
+        50 IDs (1 quota unit each). The subscriptions list itself doesn't say the handle."""
+        out: dict[str, str] = {}
+        for i in range(0, len(ids), 50):
+            res = await self.request("GET", f"{self.API}/channels", params={
+                "part": "snippet", "id": ",".join(ids[i:i + 50]), "maxResults": "50"}) or {}
+            for item in res.get("items") or []:
+                url = str((item.get("snippet") or {}).get("customUrl") or "")
+                if item.get("id") and url.startswith("@"):
+                    out[str(item["id"])] = url[1:].casefold()
         return out
 
     async def current_video(self, value: str) -> str:
