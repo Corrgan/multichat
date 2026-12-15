@@ -129,7 +129,7 @@ class FakeSession:
 
 
 def test_deepl_request_and_answer():
-    s = FakeSession(data={"translations": [{"text": "Hallo‮ Streamer", "detected_source_language": "ZH"}]})
+    s = FakeSession(data={"translations": [{"text": "Hallo‮ Streamer", "detected_source_language": "ZH"}]})  # noqa: PLE2502 – bidi controls are the test input
     out = asyncio.run(tr.deepl(s, "abc:fx", ["主播你好"], "de", "zh"))
     assert out == [("Hallo Streamer", "zh")]  # direction overrides from the answer are removed
     url, body, headers = s.calls[0]

@@ -2,8 +2,8 @@
 import asyncio
 
 from multichat.chat.emotes import EmoteStore
-from multichat.platforms.kick.chat import kick_parts
 from multichat.chat.twitch import twitch_parts
+from multichat.platforms.kick.chat import kick_parts
 
 
 def seven(name, eid, files=("1x.webp","2x.webp","1x.png","2x.png")):
@@ -43,7 +43,7 @@ async def _run():
     kinds = [(k, a or v) for k, v, a in p]
     assert kinds == [("emote","Kappa"),("text"," "),("emote","EZ"),("text","  "),("emote","catJAM"),("text"," KEKW, "),("emote","KEKW")], kinds
     assert "".join(a if k=="emote" else v for k,v,a in p) == text
-    assert dict((a,v) for k,v,a in p if k=="emote")["catJAM"] == "https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2970/2x"
+    assert {a: v for k,v,a in p if k=="emote"}["catJAM"] == "https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2970/2x"
     p = s.apply("kick", "examplekick", kick_parts("kickHype [emote:5:KEKW] peepoHey"))
     assert [a for k,v,a in p if k=="emote"] == ["kickHype","KEKW"], p   # peepoHey is a Twitch channel emote only
     s.enabled = False

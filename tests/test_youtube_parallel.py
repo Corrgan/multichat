@@ -4,11 +4,11 @@ import inspect
 import threading
 import time
 
-import pytest
 import pytchat
+import pytest
+from PyQt6.QtWidgets import QApplication
 from pytchat.core.pytchat import PytchatCore
 from pytchat.processors.default.processor import DefaultProcessor
-from PyQt6.QtWidgets import QApplication
 
 from multichat.chat import youtube_innertube
 from multichat.core.config import clean_groups, load_config

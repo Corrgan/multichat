@@ -107,7 +107,7 @@ def test_missing_metadata_root_cannot_use_project_working_directory_license(tmp_
     class NoOwnMetadata:
         metadata = package.metadata
         version = package.version
-        files = []
+        files = []  # noqa: RUF012 – throwaway stand-in class
 
     missing_metadata = NoOwnMetadata()
     if metadata_location is not None:
@@ -324,6 +324,7 @@ def test_native_provenance_cannot_hide_an_older_library_selected_at_runtime(tmp_
 def test_component_probe_loads_video_before_measuring_xml(monkeypatch, tmp_path):
     import sys
     import types
+
     from multichat.core import component_probe
     from multichat.video import player
 
@@ -352,6 +353,7 @@ def test_component_probe_skips_mapped_device_nodes(monkeypatch, tmp_path):
     import os
     import threading
     from pathlib import Path
+
     from multichat.core import component_probe
     from multichat.video import player
 

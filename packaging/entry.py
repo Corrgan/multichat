@@ -38,10 +38,10 @@ if sys.platform.startswith("linux"):
 elif sys.platform == "win32":
     _utf8_output()
 
-from multichat.core.tls import ensure_ca_certificates  # noqa: E402
+from multichat.core.tls import ensure_ca_certificates
 
 ensure_ca_certificates()  # before any library builds its SSL context (aiohttp does so on import)
 
-from multichat.app import main  # noqa: E402
+from multichat.app import main
 
 main()

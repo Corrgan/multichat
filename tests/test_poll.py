@@ -79,7 +79,8 @@ def test_platform_polls_add_their_votes_and_replace_the_chat_there():
 def test_account_calls_for_polls_and_predictions():
     import asyncio
 
-    from multichat.accounts import twitch as tw, youtube as yt
+    from multichat.accounts import twitch as tw
+    from multichat.accounts import youtube as yt
 
     calls = []
 

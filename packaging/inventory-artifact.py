@@ -16,16 +16,16 @@ import importlib.metadata
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import sysconfig
+from pathlib import Path
 from urllib.parse import quote
 
 REPORT_NAMES = {"inventory.json", "inventory.cdx.json", "inventory-summary.json", "build-context.json"}
-LICENSE_RE = re.compile(r"licen[cs]e|copying|copyright|notice", re.I)
+LICENSE_RE = re.compile(r"licen[cs]e|copying|copyright|notice", re.IGNORECASE)
 
 
 def digest(path: Path) -> str:
@@ -38,7 +38,7 @@ def digest(path: Path) -> str:
 
 def command(args: list[str]) -> dict:
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=60)
+        result = subprocess.run(args, check=False, capture_output=True, text=True, timeout=60)
         return {"argv": args, "returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
     except (OSError, subprocess.TimeoutExpired) as error:
         return {"argv": args, "returncode": None, "error": str(error)}
@@ -186,7 +186,7 @@ def secure_lxml_license_alias(root: Path, pins: list[dict], packages: list[dict]
 
         def recorded(path):
             path = path.resolve()
-            entry = owned.get(path)
+            entry = owned.get(path)  # noqa: B023 – called within the same iteration
             if entry is None or not path.is_relative_to(root) or not path.is_file() or entry.hash is None:
                 return None
             checksum = digest(path)
@@ -196,7 +196,7 @@ def secure_lxml_license_alias(root: Path, pins: list[dict], packages: list[dict]
         def exported(path, checksum, kind):
             if checksum is None:
                 return None
-            source = owned[path.resolve()].as_posix()
+            source = owned[path.resolve()].as_posix()  # noqa: B023 – called within the same iteration
             for entry in licenses:
                 if (entry["package"].lower() == "lxml" and entry.get("kind", "license") == kind and
                         entry.get("source", "").replace("\\", "/") == source and entry.get("sha256") == checksum):
@@ -258,7 +258,7 @@ def frozen_archive(root: Path) -> tuple[dict | None, list[str]]:
         return {"path": binary.relative_to(root).as_posix(), "sha256": digest(binary),
                 "reader": f"PyInstaller {PyInstaller.__version__}", "pyz_modules": modules,
                 "members": {name: {"size": value[2], "type": value[-1]} for name, value in archive.toc.items()}}, []
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 – reported in the result
         return None, [f"frozen-archive-inspection-failed:{type(error).__name__}:{error}"]
 
 
@@ -342,7 +342,7 @@ def native_ownership(root: Path, native: list[dict], packages: list[dict], expor
                 owners.append(package["name"])
             for evidence in package.get("evidence", []) if isinstance(package.get("evidence"), list) else []:
                 target = evidence["target"].replace("\\", "/")
-                if item["sha256"] == evidence.get("sha256") or item["path"].endswith("/" + target):
+                if item["sha256"] == evidence.get("sha256") or item["path"].endswith("/" + target):  # noqa: SIM114 – separate branches are clearer
                     owners.append(package["name"])
                 elif evidence["kind"] == "BOOTLOADER" and evidence.get("build_id") and evidence["build_id"] == item.get("build_id"):
                     owners.append(package["name"])
@@ -421,9 +421,9 @@ def inventory(root: Path, kind: str, output: Path, runtime: dict | None = None,
                 confirmed = []
                 for source in evidence:
                     target = source["target"].replace("\\", "/")
-                    if source["kind"] == "PYMODULE" and target in archive["pyz_modules"]:
+                    if source["kind"] == "PYMODULE" and target in archive["pyz_modules"]:  # noqa: SIM114 – separate branches are clearer
                         confirmed.append(source)
-                    elif source["kind"] in {"PYSOURCE", "BOOTLOADER"} and (
+                    elif source["kind"] in {"PYSOURCE", "BOOTLOADER"} and (  # noqa: SIM114 – separate branches are clearer
                         target in archive["members"] or source["kind"] == "BOOTLOADER"
                     ):
                         confirmed.append(source)

@@ -16,7 +16,7 @@ os.environ["MULTICHAT_TEST_LOOPBACK_IMAGES"] = "1"  # image tests use servers on
 os.environ["MULTICHAT_NO_LIVE_CHECK"] = "1"  # no "is the channel live?" lookups from tests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import pytest  # noqa: E402
+import pytest
 
 
 @pytest.fixture(scope="session", autouse=True)

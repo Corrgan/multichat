@@ -11,7 +11,7 @@ from ...chat import youtube as _chat
 from ...chat import youtube_subscribers as _subs
 from ...video import streams as _streams
 
-__all__ = ["Account", "live", "run_chat", "run_account_events", "stream", "web_vote"]  # see base.Runtime
+__all__ = ["Account", "live", "run_account_events", "run_chat", "stream", "web_vote"]  # see base.Runtime
 
 
 def run_chat(value: str, emit, status, emotes):

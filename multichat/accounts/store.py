@@ -90,7 +90,7 @@ class KeyringBackend:
     def delete(self, key: str) -> None:
         try:
             self.kr.delete_password(SERVICE, key)
-        except Exception:  # noqa: BLE001 – not present
+        except Exception:  # noqa: BLE001, S110 – not present
             pass
 
 
@@ -205,7 +205,7 @@ class SecretStore:
         """Whether the new state was saved; memory changes survive a failed save."""
         try:
             self.backend.save(self.key, self.data)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             if getattr(self.backend, "strict", False):
                 # MULTICHAT_SECRETS=keyring: never a file – the change lives in memory until the app closes
                 log.error("Secrets: saving %s in the %s failed (%s) – not saved (keyring-only mode)",
@@ -217,7 +217,7 @@ class SecretStore:
             log.error("Secrets: saving %s in the %s failed (%s) – using the file", self.key, self.backend.name, e)
             try:  # the old entry must not come back at the next start (a logout would be undone)
                 self.backend.delete(self.key)
-            except Exception:  # noqa: BLE001 – the file wins at the next start anyway (_migrate_files)
+            except Exception:  # noqa: BLE001, S110 – the file wins at the next start anyway (_migrate_files)
                 pass
             self.backend = self.files
             self.files.save(self.key, self.data)

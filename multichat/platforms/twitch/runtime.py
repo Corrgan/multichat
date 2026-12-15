@@ -14,7 +14,7 @@ from ...core.i18n import _
 from ...video import streams as _streams
 from . import twitch_channel
 
-__all__ = ["Account", "live", "run_chat", "stream", "run_account_events"]  # see base.Runtime
+__all__ = ["Account", "live", "run_account_events", "run_chat", "stream"]  # see base.Runtime
 
 log = logging.getLogger("multichat.chat")
 

@@ -88,8 +88,8 @@ MAX_MODELS = 4  # models kept loaded (each a few hundred MB of RAM); the least r
 
 _UK_LETTERS = re.compile("[іїєґІЇЄҐ]")
 _RU_LETTERS = re.compile("[ыэъёЫЭЪЁ]")
-_UK_WORDS = set("що це як дуже чому де коли хто тебе мені вже треба його її або але дякую привіт будь".split())
-_RU_WORDS = set("что это как очень почему где когда кто тебя мне уже надо его её или но спасибо привет".split())
+_UK_WORDS = set("що це як дуже чому де коли хто тебе мені вже треба його її або але дякую привіт будь".split())  # noqa: SIM905 – a plain word list reads better
+_RU_WORDS = set("что это как очень почему где когда кто тебя мне уже надо его её или но спасибо привет".split())  # noqa: SIM905 – a plain word list reads better
 
 
 def models_dir() -> Path:
@@ -271,8 +271,7 @@ class BPE:
             if rank == 1 << 30:
                 break
             parts[i:i + 2] = [parts[i] + parts[i + 1]]
-        if parts[-1].endswith("</w>"):
-            parts[-1] = parts[-1][:-4]
+        parts[-1] = parts[-1].removesuffix("</w>")
         parts = [p for p in parts if p]
         out = [p + "@@" for p in parts[:-1]] + parts[-1:]
         if len(self.cache) < 50000:

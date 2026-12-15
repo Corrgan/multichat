@@ -9,7 +9,7 @@ def test_messages_are_clamped_and_cleaned():
     m = ChatMessage("twitch", "c", "A" * 500, "x" * 100_000)
     assert len(m.user) == MAX_USER and len(m.text) == MAX_TEXT
     assert sum(len(p[1]) for p in m.parts) == MAX_TEXT
-    spoof = ChatMessage("twitch", "c", "‮resu‬\x00\n", "hi\x00\x07 there\nnext")
+    spoof = ChatMessage("twitch", "c", "‮resu‬\x00\n", "hi\x00\x07 there\nnext")  # noqa: PLE2502 – bidi controls are the test input
     assert spoof.user == "resu" and spoof.text == "hi there\nnext"  # no direction override, no control characters
     assert ChatMessage("twitch", "c", "\x00", "hi").user == "?"
     many = ChatMessage("kick", "c", "u", "t", parts=[("emote", "https://e/x.png", "E")] * 5000 + ["junk", ("text", 5, "")])

@@ -11,10 +11,10 @@ from PyQt6.QtCore import QByteArray, QCoreApplication, QEvent, QUrl
 from PyQt6.QtGui import QMovie
 from PyQt6.QtTest import QSignalSpy, QTest
 from PyQt6.QtWidgets import QLineEdit
-
-from multichat.ui.chat_view import ChatView, IMAGE_RES
-from multichat.ui.emote_complete import EmoteCompleter
 from test_image_limits import GIF2, png
+
+from multichat.ui.chat_view import IMAGE_RES, ChatView
+from multichat.ui.emote_complete import EmoteCompleter
 
 
 def wait_until(app, predicate):
@@ -72,7 +72,7 @@ def test_real_chat_close_aborts_reply_discards_queue_and_stops_animation(_sessio
     first, second = base + "/active.png", base + "/queued.png"
     view.document().resource(IMAGE_RES, QUrl(first))
     view.document().resource(IMAGE_RES, QUrl(second))
-    wait_until(app, lambda: first in transfers.active and transfers.active[first].data.size() == 16)
+    wait_until(app, lambda: first in transfers.active and transfers.active[first].data.size() == 16)  # noqa: F821 – ruff reads the later `del transfers` as "gone"; the lambda runs at once
     state = transfers.active[first]
     assert transfers._queued == {second} and requested == ["/active.png"]
 

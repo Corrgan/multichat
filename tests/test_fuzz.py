@@ -23,17 +23,15 @@ import threading
 from html.parser import HTMLParser
 
 import pytest
-from hypothesis import HealthCheck, example, given, settings, strategies as st
+from hypothesis import HealthCheck, example, given, settings
+from hypothesis import strategies as st
 
-import multichat.chat.alerts as alerts
-import multichat.chat.cheermotes as cheermotes
 import multichat.chat.emotes as emotes_mod
-import multichat.platforms.kick.chat as kick
-import multichat.platforms.kick.events as kick_events
-import multichat.chat.twitch as twitch
-import multichat.chat.twitch_events as twitch_events
 import multichat.chat.youtube_innertube as yti
 import multichat.chat.youtube_notices as ytn
+import multichat.platforms.kick.chat as kick
+import multichat.platforms.kick.events as kick_events
+from multichat.chat import alerts, cheermotes, twitch, twitch_events
 from multichat.chat.models import ChatMessage, Deletion, roles
 from multichat.chat.twitch_hermes_events import TOPICS, HermesEvents
 from multichat.overlay import server as overlay
@@ -109,12 +107,12 @@ class _Scan(HTMLParser):
                 k == "src"
                 and tag == "img"
                 and self.strict_src
-                and not (v.startswith("mcicon:") or v.startswith("https://"))
+                and not (v.startswith(("mcicon:", "https://")))
             ):
                 self.problems.append(f"unexpected img src {v!r}")
             if k == "src" and v and self.strict_src and not v.isascii():
                 self.problems.append(f"non-ASCII img src {v!r}")
-            if k == "style" and re.search(r"[<>\"'(]|url|expression", v or "", re.I):
+            if k == "style" and re.search(r"[<>\"'(]|url|expression", v or "", re.IGNORECASE):
                 self.problems.append(f"suspicious style {v!r}")
 
     handle_startendtag = handle_starttag
@@ -168,7 +166,7 @@ CANARIES = [
     "{__class__}",
     "%s%d",
     "\x00\x1b[31m",
-    "‮⁦",
+    "‮⁦",  # noqa: PLE2502 – bidi controls are the test input
 ]
 canary = st.sampled_from(CANARIES)
 tricky = st.text(
@@ -485,7 +483,7 @@ def test_twitch_irc_line(view, line):
 @given(st.text(max_size=300))
 @guarded
 def test_twitch_parse_irc_raw(line):
-    tags, prefix, cmd, params = twitch.parse_irc(line)
+    tags, _prefix, cmd, params = twitch.parse_irc(line)
     assert isinstance(tags, dict) and isinstance(cmd, str) and all(isinstance(p, str) for p in params)
 
 
@@ -964,18 +962,20 @@ def test_overlay_broadcast_delivers_valid_json(srv, msgs):
 
     async def run():
         got = []
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as s:
-            async with s.ws_connect(f"http://127.0.0.1:{srv.port}/ws") as ws:
-                for _ in range(100):
-                    if srv.server.clients:
-                        break
-                    await asyncio.sleep(0.01)
-                for user, text, parts in msgs:
-                    srv.server.publish(
-                        overlay.message_payload(ChatMessage("twitch", "c", user, text, parts=parts), {}, [1])
-                    )
-                for _ in msgs:
-                    got.append(json.loads(await asyncio.wait_for(ws.receive_str(), 3)))
+        async with (
+            aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as s,
+            s.ws_connect(f"http://127.0.0.1:{srv.port}/ws") as ws,
+        ):
+            for _ in range(100):
+                if srv.server.clients:
+                    break
+                await asyncio.sleep(0.01)
+            for user, text, parts in msgs:
+                srv.server.publish(
+                    overlay.message_payload(ChatMessage("twitch", "c", user, text, parts=parts), {}, [1])
+                )
+            for _ in msgs:
+                got.append(json.loads(await asyncio.wait_for(ws.receive_str(), 3)))
         return got
 
     got = srv.call(run(), timeout=15)

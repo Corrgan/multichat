@@ -73,7 +73,7 @@ def test_f4_odd_ids_from_a_platform_become_none():
         "id": 5, "authorName": {"simpleText": "@x"}, "authorExternalChannelId": {"a": 1},
         "message": {"runs": [{"text": "got a membership"}]}}}, "vid")
     assert n.user_id is None and n.msg_id is None
-    {(n.platform, n.user_id): 1}  # hashable: user history and notes key on it
+    {(n.platform, n.user_id): 1}  # noqa: B018 – hashable: user history and notes key on it
     m = ChatMessage("twitch", "c", "u", "hi", user_id=123, msg_id=["x"])
     assert (m.user_id, m.msg_id) == (None, None)
 

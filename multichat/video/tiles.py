@@ -12,16 +12,26 @@ import time
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QSlider, QStackedWidget, QStyle, QToolButton, QVBoxLayout, QWidget,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QSlider,
+    QStackedWidget,
+    QStyle,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..core.i18n import _
 from ..platforms import KEYS, display_name, get_platform
 from ..ui.widgets import CopyLabel
 from . import player
-from .player import DEFAULT_UA, MpvWidget, load_mpv
 from .auto_quality import AutoQuality
 from .catch_up import CatchUp
+from .player import DEFAULT_UA, MpvWidget, load_mpv
 from .streams import AUTO, DEFAULT_QUALITY, LOW_LATENCY_MPV, QUALITIES, Offline, normalize_quality, resolve
 
 LOW_RESOURCES_QUALITY = "360p"
@@ -75,8 +85,8 @@ class VideoTile(QFrame):
         self.status.setStyleSheet("color:#888")
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.qbox = QComboBox()
-        for key, _height, label in QUALITIES:
-            self.qbox.addItem(_(label), key)
+        for quality_key, _height, label in QUALITIES:
+            self.qbox.addItem(_(label), quality_key)
         self.qbox.setCurrentIndex(max(0, self.qbox.findData(self.quality)))
         self.qbox.setToolTip(_("Quality"))
         self._show_auto_level()
@@ -190,7 +200,7 @@ class VideoTile(QFrame):
             def close() -> None:
                 try:
                     closer()
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
                     pass
 
             threading.Thread(target=close, name=f"close-{self.platform}", daemon=True).start()
@@ -230,7 +240,7 @@ class VideoTile(QFrame):
         self._release()
         try:
             self.video.player.command_async("stop")  # doesn't wait for mpv
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
         self.stop_btn.setIcon(self.icon_play)
         self.set_status(_("stopped"))
@@ -248,7 +258,7 @@ class VideoTile(QFrame):
             return "ok", await asyncio.to_thread(resolve, self.platform, self.value, self.level(), self.low_latency)
         except Offline:
             return "offline", None
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             # "not found", Streamlink and yt-dlp errors carry their own message – a traceback
             # only for the unexpected ones
             log.warning("Video %s %r: %s", self.platform, self.value, e,
@@ -265,7 +275,7 @@ class VideoTile(QFrame):
                     for f in (closer, lambda: fd is not None and os.close(fd)):
                         try:
                             f and f()
-                        except Exception:  # noqa: BLE001
+                        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
                             pass
 
                 threading.Thread(target=discard, name=f"discard-{self.platform}", daemon=True).start()
@@ -446,7 +456,7 @@ class VideoTile(QFrame):
     def _apply_volume(self) -> None:
         try:  # async: a synchronous property set waits for mpv, which may be busy stopping
             self.video.player.command_async("set", "volume", str(self.volume))
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
 
     def set_muted(self, muted: bool) -> None:
@@ -456,7 +466,7 @@ class VideoTile(QFrame):
         self._mute_sent = True
         try:
             self.video.player.command_async("set", "mute", "yes" if muted else "no")  # doesn't wait for mpv
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
         self.audio_btn.setIcon(self.icon_off if muted else self.icon_on)
         self.setStyleSheet("" if muted else "VideoTile { border: 2px solid #4a9eff; }")
@@ -488,7 +498,7 @@ class AudioHub(QObject):
         self.owner: VideoPanel | None = None  # the group whose tile it is (same channel in two groups)
         self.panels: list[VideoPanel] = []
 
-    def toggle(self, panel: "VideoPanel", key: str) -> None:
+    def toggle(self, panel: VideoPanel, key: str) -> None:
         if self.audio == key and self.owner in (None, panel):
             self.audio, self.owner = None, None
         else:

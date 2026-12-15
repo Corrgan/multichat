@@ -7,7 +7,8 @@ import types
 
 from aiohttp import web
 
-from multichat.chat import youtube, youtube_innertube as it
+from multichat.chat import youtube
+from multichat.chat import youtube_innertube as it
 from multichat.chat.models import ChatMessage, Deletion
 
 PORT = 18994

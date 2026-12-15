@@ -12,12 +12,12 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterable
 from importlib.metadata import Distribution, distributions
 from pathlib import Path
-from typing import Iterable
 
 SKIP = {"pip", "setuptools", "wheel", "pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "packaging"}
-LICENSE_NAME = re.compile(r"(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|AUTHORS)", re.I)
+LICENSE_NAME = re.compile(r"(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|AUTHORS)", re.IGNORECASE)
 PACKAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
@@ -173,7 +173,7 @@ def collect_licenses(output: Path, packages: Iterable[Distribution] | None = Non
         def export(source, entry, relative, kind="license", mapping=None, content=None, source_header=None):
             if not relative or any(part in {"", ".", ".."} for part in relative):
                 raise ValueError(f"Unsafe license path: {entry}")
-            destination = output / name / Path(*relative)
+            destination = output / name / Path(*relative)  # noqa: B023 – called within the same iteration
             digest = hashlib.sha256(source.read_bytes() if content is None else content).hexdigest()
             key = destination.relative_to(output).as_posix()
             if destination.exists() and hashlib.sha256(destination.read_bytes()).hexdigest() != digest:
@@ -186,8 +186,8 @@ def collect_licenses(output: Path, packages: Iterable[Distribution] | None = Non
             else:
                 destination.write_bytes(content)
             exported[key] = {
-                "package": name, "version": package.version,
-                "license": package.metadata.get("License-Expression") or package.metadata.get("License"),
+                "package": name, "version": package.version,  # noqa: B023 – called within the same iteration
+                "license": package.metadata.get("License-Expression") or package.metadata.get("License"),  # noqa: B023 – called within the same iteration
                 "source": str(entry), "path": key, "sha256": digest, "kind": kind,
             }
             if mapping is not None:

@@ -4,18 +4,24 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import re
-import logging
 
 import websockets
 
 from ..platforms.twitch import twitch_channel
-from .models import Backoff, ChatMessage, Deletion, Emit, Part, Status, roles, with_extra_emotes as _extra
-
 from .cheermotes import cheer_parts
-from .twitch_events import (  # noqa: F401 – twitch_event is imported from here elsewhere
-    _int, message_note, moderation_notice, remember_room, shared_from, shared_id, twitch_event,
+from .models import Backoff, ChatMessage, Deletion, Emit, Part, Status, roles
+from .models import with_extra_emotes as _extra
+from .twitch_events import (  # twitch_event is imported from here elsewhere
+    _int,
+    message_note,
+    moderation_notice,
+    remember_room,
+    shared_from,
+    shared_id,
+    twitch_event,
 )
 
 log = logging.getLogger("multichat.chat")
@@ -26,7 +32,7 @@ TWITCH_EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{}/default/dark/2.
 
 # IRCv3 tag values: one left-to-right pass, so an escaped backslash followed by "s" stays "\\s" (chained replace() made it a space);
 # unknown escapes drop the backslash, a trailing lone backslash is dropped as well.
-_TAG_ESCAPE = re.compile(r"\\(.?)", re.S)
+_TAG_ESCAPE = re.compile(r"\\(.?)", re.DOTALL)
 _TAG_UNESCAPE = {"s": " ", ":": ";", "\\": "\\", "r": "\r", "n": "\n"}
 
 
@@ -175,7 +181,7 @@ async def run_twitch(channel: str, emit: Emit, status: Status, emotes=None) -> N
                             raise ConnectionError("Twitch requested a reconnect")
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.warning("Twitch chat #%s: %s", channel, e, exc_info=not isinstance(e, ValueError))
             delay = backoff.next()
             status("twitch", "error: {error} – retrying in {seconds} s", error=e, seconds=delay)

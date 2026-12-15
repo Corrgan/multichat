@@ -5,8 +5,8 @@ import asyncio
 from PyQt6.QtCore import QPoint, Qt, QUrl
 from PyQt6.QtGui import QIcon, QImage, QInputMethodEvent
 from PyQt6.QtTest import QTest
+from test_gui import app, window  # reusable offline application fixtures  # noqa: F401
 
-from test_gui import app, window  # reusable offline application fixtures
 from multichat.chat.models import ChatMessage
 from multichat.platforms import favicons
 from multichat.ui import chat_view

@@ -14,11 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from PyQt6.QtCore import QUrl
 from PyQt6.QtTest import QTest
-
-from multichat.ui.chat_view import ChatView, IMAGE_RES
-from multichat.ui.image_io import ImageTransfers
-from test_image_limits import png
 from test_gui import app  # noqa: F401 – shared QApplication fixture
+from test_image_limits import png
+
+from multichat.ui.chat_view import IMAGE_RES, ChatView
+from multichat.ui.image_io import ImageTransfers
 
 
 @pytest.fixture

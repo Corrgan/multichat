@@ -10,10 +10,10 @@ from __future__ import annotations
 import ctypes.util
 import logging
 import os
-import time
 import re
 import sys
 import threading
+import time
 from collections import deque
 from pathlib import Path
 
@@ -21,7 +21,8 @@ from PyQt6.QtCore import QByteArray, Qt, pyqtSignal
 from PyQt6.QtGui import QOpenGLContext
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import (
-    QSizePolicy, QWidget,
+    QSizePolicy,
+    QWidget,
 )
 
 from ..core.constants import BROWSER_UA
@@ -222,7 +223,7 @@ class MpvWidget(QOpenGLWidget):
     def set_speed(self, speed: float) -> None:
         try:  # async like every call into the player: it may be busy stopping
             self.player.command_async("set", "speed", f"{speed:.2f}")
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
 
     def _on_height(self, _name, value) -> None:
@@ -267,7 +268,7 @@ class MpvWidget(QOpenGLWidget):
         except Exception:  # noqa: BLE001
             return 0
 
-    def initializeGL(self) -> None:  # noqa: N802
+    def initializeGL(self) -> None:
         self._free_ctx()
         self.ctx = mpv.MpvRenderContext(self.player, "opengl", opengl_init_params={"get_proc_address": self._proc})
         self.ctx.update_cb = self._frame_ready  # called from the mpv thread → queued
@@ -290,7 +291,7 @@ class MpvWidget(QOpenGLWidget):
         if self.ctx:
             try:
                 self.ctx.update_cb = None  # no more frame callbacks into this widget
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
                 pass
             self.makeCurrent()
             self.ctx.free()
@@ -308,10 +309,10 @@ class MpvWidget(QOpenGLWidget):
         if self.ctx:
             try:
                 self.ctx.report_swap()
-            except Exception:  # noqa: BLE001 – timing info only
+            except Exception:  # noqa: BLE001, S110 – timing info only
                 pass
 
-    def paintGL(self) -> None:  # noqa: N802
+    def paintGL(self) -> None:
         self.frames += 1
         t0 = time.perf_counter()
         try:
@@ -332,7 +333,7 @@ class MpvWidget(QOpenGLWidget):
                 block_for_target_time=False,
             )
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802
+    def mousePressEvent(self, event) -> None:
         self.clicked.emit()
 
     def shutdown(self) -> None:

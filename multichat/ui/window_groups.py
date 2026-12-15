@@ -369,7 +369,7 @@ class GroupsMixin:
                     row.set_live(self._is_live(row.key()), self._uptime(row.key()))
         self._route = {}
         for panel in self.panels:
-            for key in panel.keys():
+            for key in panel.keys():  # noqa: SIM118 – GroupPanel.keys() is a method, not a dict
                 self._route.setdefault(key, []).append(panel)
             if panel.video is not None:
                 panel.video.forget(panel.keys())  # tiles of channels the group doesn't have any more

@@ -61,7 +61,7 @@ def test_enter_picks_the_emote_without_sending(app):
 
 
 def test_full_code_with_colons_is_replaced(app):
-    edit, c, _sent = make(app)
+    edit, _c, _sent = make(app)
     QTest.keyClicks(edit, "look :catjam:")
     assert edit.text() == "look catJAM "
     QTest.keyClicks(edit, ":nothing:")

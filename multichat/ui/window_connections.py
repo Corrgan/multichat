@@ -98,7 +98,7 @@ class ConnectionsMixin:
 
     def disconnect_group(self, panel: GroupPanel) -> None:
         """Stops the group's channels – except those another group shows as well."""
-        others = {k for pn in self.panels if pn is not panel for k in pn.keys()}
+        others = {k for pn in self.panels if pn is not panel for k in pn.keys()}  # noqa: SIM118 – GroupPanel.keys() is a method, not a dict
         for key in panel.keys() - others:
             self.disconnect_key(key)
         self._after_connection_change()

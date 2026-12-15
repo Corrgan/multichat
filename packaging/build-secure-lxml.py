@@ -29,7 +29,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LICENSE_FILE = re.compile(r"^(?:LICEN[CS]E|COPYING|COPYRIGHT|NOTICE)", re.I)
+LICENSE_FILE = re.compile(r"^(?:LICEN[CS]E|COPYING|COPYRIGHT|NOTICE)", re.IGNORECASE)
 MAX_ARCHIVE = 64 * 1024 * 1024
 
 
@@ -77,7 +77,7 @@ def native_version_check(python_path: Path) -> dict:
     env = os.environ | {"PYTHONPATH": str(python_path)}
     result = subprocess.run(
         [sys.executable, "-c",
-         "import ctypes,ctypes.util,json;"
+         ("import ctypes,ctypes.util,json;"
          "preloaded=[ctypes.CDLL(path,mode=ctypes.RTLD_GLOBAL) "
          "for name in ('xml2','xslt') if (path:=ctypes.util.find_library(name))];"
          "from lxml import etree as e;"
@@ -89,7 +89,7 @@ def native_version_check(python_path: Path) -> dict:
          "assert t(e.XML('<a/>')).getroot().tag == 'ok';"
          "from lxml import objectify;assert objectify.fromstring(b'<root><n>7</n></root>').n == 7;"
          "print(json.dumps({'libxml2':e.LIBXML_VERSION,'libxslt':e.LIBXSLT_VERSION,"
-         "'module':e.__file__,'host_preload':[lib._name for lib in preloaded]}))"],
+         "'module':e.__file__,'host_preload':[lib._name for lib in preloaded]}))")],
         env=env, text=True, capture_output=True, check=True,
     )
     versions = json.loads(result.stdout)
@@ -99,7 +99,7 @@ def native_version_check(python_path: Path) -> dict:
     else:
         dynamic = subprocess.run(["readelf", "-d", str(binary)], capture_output=True, text=True, check=True).stdout
         needed = re.findall(r"NEEDED.*\[(.+?)\]", dynamic)
-    if any(re.match(r"(?:lib)?(?:xml2|xslt|exslt)", name, re.I) for name in needed):
+    if any(re.match(r"(?:lib)?(?:xml2|xslt|exslt)", name, re.IGNORECASE) for name in needed):
         raise ValueError("lxml still depends on a shared/host XML library instead of the pinned static build")
     versions["elf_sha256"] = digest(binary.read_bytes())
     versions["needed"] = needed
@@ -136,7 +136,7 @@ def build_windows_static(sources: dict[str, Path], build: Path, prefix: Path, en
     # lxml links libxslt_a, libexslt_a, libxml2_a, iconv_a, zlib (+ WS2_32) in a static Windows build
     for wanted, pattern in (("libxml2_a", r"(?:lib)?xml2s?\.lib"), ("libxslt_a", r"(?:lib)?xslts?\.lib"),
                             ("libexslt_a", r"(?:lib)?exslts?\.lib")):
-        found = [path for path in libdir.glob("*.lib") if re.fullmatch(pattern, path.name, re.I)]
+        found = [path for path in libdir.glob("*.lib") if re.fullmatch(pattern, path.name, re.IGNORECASE)]
         if len(found) != 1:
             raise ValueError(f"Expected one static library for {wanted}, found {[p.name for p in found]}")
         shutil.copyfile(found[0], libdir / f"{wanted}.lib")
