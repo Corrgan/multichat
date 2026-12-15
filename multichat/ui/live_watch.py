@@ -12,6 +12,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from ..chat import live
 from ..platforms import KEYS, get_platform
+from .groups import config_sources
 
 log = logging.getLogger("multichat")
 
@@ -24,6 +25,8 @@ TICK_MS = 5000
 CLOCK_MS = 30_000  # how often the "live for …" displays are refreshed (they show minutes)
 BUSY_SECONDS = 60  # a lookup that has not answered by then no longer holds up the next one
 HOLD_SECONDS = 300  # a video that plays proves "live"; a lagging "not live" answer is ignored that long
+MAX_PER_RUN = 300  # channels of one platform per lookup (Twitch: 3 requests of 100) – with many follows the rest
+# follows in the next run (a tick later), so a run stays inside live.TIMEOUT
 FORGET_AFTER = 2  # failed lookups in a row after which "live" is no longer claimed
 
 
@@ -69,13 +72,21 @@ class LiveWatch(QObject):
         return self.viewers.get(key) if self.live.get(key) else None
 
     def targets(self) -> dict[str, tuple[str, str]]:
-        """{source key: (platform, channel)} of every channel entered in any group."""
+        """{source key: (platform, channel)} to look at: every channel of the open groups, and of
+        all other groups the Twitch ones (one bundled request per 100) – YouTube and Kick
+        (one request per channel) only of the groups marked ⭐."""
         out: dict[str, tuple[str, str]] = {}
         for panel in self.win.panels:
             for row in panel.all_rows():
                 key = row.key()
                 if key:
                     out.setdefault(key, (row.platform, row.value()))
+        for cfg in getattr(self.win, "catalog", []):
+            if self.win.panel_of(cfg["id"]) is not None:
+                continue  # open: already above, with what is typed in right now
+            for platform, value, key in config_sources(cfg):
+                if platform == "twitch" or cfg.get("watch"):
+                    out.setdefault(key, (platform, value))
         return out
 
     def rows_changed(self) -> None:
@@ -131,6 +142,7 @@ class LiveWatch(QObject):
                    if p == platform and self._due.get(key, 0) <= now]
             if not due:
                 continue
+            due = due[:MAX_PER_RUN]
             self._busy[platform] = now
             for key, _p, _value in due:
                 self._due[key] = now + get_platform(platform).live_every  # also when the answer never comes
