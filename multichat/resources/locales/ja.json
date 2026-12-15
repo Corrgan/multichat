@@ -440,6 +440,8 @@
   "Ask YouTube for new subscribers": "YouTube に新規登録者を問い合わせる",
   "YouTube has no live follow event: the app asks once a minute while a YouTube chat is connected. Every request uses the daily API quota that all users of this app's Google project share, and only subscribers with a public subscription list are reported.": "YouTube にはライブのフォロー通知がないため、YouTube チャットに接続中は 1 分に 1 回問い合わせます。リクエストごとに、このアプリの Google プロジェクトを使う全ユーザーで共有する API の 1 日の割り当てを消費します。登録チャンネル一覧が公開されている登録者のみ通知されます。",
   "Search groups": "グループを検索",
+  "Favorites": "お気に入り",
+  "Star a group (⭐) to list it here": "グループに ⭐ を付けるとここに表示されます",
   "New folder": "新しいフォルダ",
   "Watch the selected group: its YouTube and Kick channels are checked for live status even when it is not open (Twitch is always checked)": "選択したグループを監視：開いていなくても YouTube と Kick のチャンネルの配信状況を確認します（Twitch は常に確認されます）",
   "From follows…": "フォロー中から…",

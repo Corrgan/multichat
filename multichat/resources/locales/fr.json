@@ -440,6 +440,8 @@
   "Ask YouTube for new subscribers": "Demander à YouTube les nouveaux abonnés",
   "YouTube has no live follow event: the app asks once a minute while a YouTube chat is connected. Every request uses the daily API quota that all users of this app's Google project share, and only subscribers with a public subscription list are reported.": "YouTube n'a pas d'événement d'abonnement en direct : l'app interroge une fois par minute tant qu'un chat YouTube est connecté. Chaque requête consomme le quota quotidien de l'API partagé par tous les utilisateurs du projet Google de l'app ; seuls les abonnés dont la liste d'abonnements est publique sont signalés.",
   "Search groups": "Rechercher des groupes",
+  "Favorites": "Favoris",
+  "Star a group (⭐) to list it here": "Marquez un groupe avec ⭐ pour l’afficher ici",
   "New folder": "Nouveau dossier",
   "Watch the selected group: its YouTube and Kick channels are checked for live status even when it is not open (Twitch is always checked)": "Surveiller le groupe sélectionné : ses chaînes YouTube et Kick sont vérifiées même s'il n'est pas ouvert (Twitch l'est toujours)",
   "From follows…": "Depuis les suivis…",

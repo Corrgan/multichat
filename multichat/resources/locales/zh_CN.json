@@ -440,6 +440,8 @@
   "Ask YouTube for new subscribers": "向 YouTube 查询新订阅者",
   "YouTube has no live follow event: the app asks once a minute while a YouTube chat is connected. Every request uses the daily API quota that all users of this app's Google project share, and only subscribers with a public subscription list are reported.": "YouTube 没有实时关注事件：连接 YouTube 聊天期间，应用每分钟查询一次。每次请求都会消耗本应用 Google 项目所有用户共享的每日 API 配额，且只会提示订阅列表公开的订阅者。",
   "Search groups": "搜索分组",
+  "Favorites": "收藏",
+  "Star a group (⭐) to list it here": "给分组加上 ⭐，它就会显示在这里",
   "New folder": "新建文件夹",
   "Watch the selected group: its YouTube and Kick channels are checked for live status even when it is not open (Twitch is always checked)": "监视所选分组：即使未打开，也会检查其 YouTube 和 Kick 频道的直播状态（Twitch 始终会检查）",
   "From follows…": "从关注列表…",
