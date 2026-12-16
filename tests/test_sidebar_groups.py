@@ -339,3 +339,126 @@ def test_search_hides_favorites_without_a_match(window):
     assert not fav.isHidden() and not fav.child(0).isHidden()
     w.sidebar.filter.setText("")
     assert not fav.isHidden()
+
+
+# ---- live groups first inside Favorites and every folder, saved order untouched ------------- #
+def setup_live(w, monkeypatch, names=("A", "B", "C", "D")):
+    ids = make_groups(w, list(names))
+    keys = {}
+    for gid, name in zip(ids, names):
+        w.panel_of(gid).rows["twitch"].edit.setText("tw_" + name.lower())
+        keys[gid] = "twitch:tw_" + name.lower()
+    live = set()
+    monkeypatch.setattr(w, "_is_live", lambda key: key in live)
+
+    def set_live(*gids):
+        live.clear()
+        live.update(keys[g] for g in gids)
+        w.refresh_sidebar_marks()
+    return ids, set_live
+
+
+def folder_ids(w, fid=None):
+    return dict(w.sidebar.structure())[fid or w.folders[0]["id"]]
+
+
+def drag(w, gid, to_folder, index):
+    """What a drop does to the tree, then the same signal chain as the real drag."""
+    tree = w.sidebar.tree
+    item = next(it for f in tree.folder_items() for it in (f.child(j) for j in range(f.childCount()))
+                if it.data(0, ITEM_ID) == gid)
+    item.parent().removeChild(item)
+    dest = next(f for f in tree.folder_items() if f.data(0, ITEM_ID) == to_folder)
+    dest.insertChild(index, item)
+    tree.setCurrentItem(item)
+    tree.dragged = ("group", gid)
+    tree.restructured.emit()
+
+
+def test_live_groups_come_first_in_folder_and_favorites_in_stable_order(window, monkeypatch):
+    w = window
+    (a, b, c, d), set_live = setup_live(w, monkeypatch)
+    for g in (a, b, c, d):
+        w.set_watch(g, True)
+    set_live(d, b)
+    assert folder_ids(w) == [b, d, a, c] and fav_ids(w) == [b, d, a, c]  # live block and offline block keep A<B<C<D
+    assert [g["id"] for g in w.catalog] == [a, b, c, d]  # the saved order is untouched
+    w.set_watch(b, False)
+    assert folder_ids(w) == [b, d, a, c] and fav_ids(w) == [d, a, c]  # B stays live in its folder
+    w.sidebar_changed()  # a full rebuild shows the same picture
+    assert folder_ids(w) == [b, d, a, c]
+    assert [g["id"] for g in w.catalog] == [a, b, c, d]
+
+
+def test_live_first_applies_per_folder_and_folders_keep_their_order(window, monkeypatch):
+    w = window
+    (a, b, c, d), set_live = setup_live(w, monkeypatch)
+    w.folders.append({"id": "f2", "name": "Two"})
+    w.group_cfg(c)["folder"] = "f2"
+    w.group_cfg(d)["folder"] = "f2"
+    w.sidebar_changed()
+    set_live(d, b)
+    assert [fid for fid, _g in w.sidebar.structure()] == [w.folders[0]["id"], "f2"]
+    assert folder_ids(w, "f2") == [d, c] and folder_ids(w) == [b, a]
+    assert w.sidebar.tree.topLevelItem(0) is w.sidebar.tree.favorites_item()
+
+
+def test_live_to_offline_returns_to_the_saved_place_and_selection_stays(window, monkeypatch):
+    w = window
+    (a, b, c, d), set_live = setup_live(w, monkeypatch)
+    tree = w.sidebar.tree
+    set_live(c)
+    assert folder_ids(w) == [c, a, b, d]
+    item = next(it for it in (tree.folder_items()[0].child(j) for j in range(4)) if it.data(0, ITEM_ID) == b)
+    tree.setCurrentItem(item)
+    set_live(c, a)
+    assert folder_ids(w) == [a, c, b, d] and tree.currentItem() is item and w.sidebar.selected() == ("group", b)
+    set_live()
+    assert folder_ids(w) == [a, b, c, d] and tree.currentItem() is item
+
+
+def test_reorder_does_nothing_when_nothing_changes(window, monkeypatch):
+    w = window
+    (_a, b, _c, _d), set_live = setup_live(w, monkeypatch)
+    set_live(b)
+    first = tree_item = w.sidebar.tree.folder_items()[0].child(0)
+    set_live(b)  # same state again: same objects, no rebuild
+    assert w.sidebar.tree.folder_items()[0].child(0) is first and tree_item.data(0, ITEM_ID) == b
+
+
+def test_drag_with_mixed_status_does_not_save_the_live_order(window, monkeypatch):
+    w = window
+    (a, b, c, d), set_live = setup_live(w, monkeypatch)
+    fid = w.folders[0]["id"]
+    set_live(b)
+    assert folder_ids(w) == [b, a, c, d]
+    drag(w, c, fid, 1)  # C before A (behind the live B)
+    assert [g["id"] for g in w.catalog] == [c, a, b, d]  # offline C moved before offline A; B kept its place
+    assert folder_ids(w) == [b, c, a, d]
+    set_live()
+    assert folder_ids(w) == [c, a, b, d]
+
+
+def test_dragging_a_live_group_is_placed_among_live_neighbours(window, monkeypatch):
+    w = window
+    (a, b, c, d), set_live = setup_live(w, monkeypatch)
+    fid = w.folders[0]["id"]
+    set_live(b, d)
+    assert folder_ids(w) == [b, d, a, c]
+    drag(w, d, fid, 0)  # D before B
+    assert [g["id"] for g in w.catalog] == [a, d, b, c] and folder_ids(w) == [d, b, a, c]
+
+
+def test_drag_between_folders_and_favorites_follow(window, monkeypatch):
+    w = window
+    (a, b, c, _d), set_live = setup_live(w, monkeypatch)
+    w.folders.append({"id": "f2", "name": "Two"})
+    w.group_cfg(c)["folder"] = "f2"
+    w.sidebar_changed()
+    for g in (a, c):
+        w.set_watch(g, True)
+    set_live(c)
+    assert fav_ids(w) == [c, a]
+    drag(w, b, "f2", 1)
+    assert folder_ids(w, "f2") == [c, b] and w.group_cfg(b)["folder"] == "f2"
+    assert [g["id"] for g in w.catalog if g["folder"] == "f2"] == [c, b]

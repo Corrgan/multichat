@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QInputDialog, QMenu, QMessageBox
 from ..core.config import new_id
 from ..core.i18n import _
 from .groups import config_sources
-from .sidebar import GroupRow, GroupSidebar
+from .sidebar import GroupRow, GroupSidebar, merge_saved_order
 from .window_groups import live_icon
 
 
@@ -95,16 +95,22 @@ class SidebarMixin:
 
     # ---- sorting ------------------------------------------------------------- #
     def sidebar_sorted(self) -> None:
-        """Items were dragged: folders and groups take the order of the tree, the tabs follow."""
+        """Items were dragged: folders take the order of the tree, the tabs follow. The tree shows live groups first,
+        so the groups' saved order is not the tree order: see merge_saved_order (only the dragged group moves)."""
         self.sync_catalog()
         by_id = {g["id"]: g for g in self.catalog}
         folders = {f["id"]: f for f in self.folders}
+        kind, dragged = self.sidebar.tree.dragged
+        dragged = dragged if kind == "group" else None
+        self.sidebar.tree.dragged = ("", "")
+        live = {g["id"] for g in self.catalog if self._row(g).live}
+        saved = {fid: [g["id"] for g in self.catalog if g["folder"] == fid] for fid in folders}
         new_folders, new_catalog = [], []
-        for fid, gids in self.sidebar.structure():
+        for fid, shown in self.sidebar.structure():
             if fid not in folders:
                 continue
             new_folders.append(folders[fid])
-            for gid in gids:
+            for gid in merge_saved_order(saved[fid], shown, dragged, live):
                 cfg = by_id.pop(gid, None)
                 if cfg is not None:
                     cfg["folder"] = fid
