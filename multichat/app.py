@@ -22,15 +22,15 @@ if getattr(sys, "frozen", False):
     else:
         os.environ.pop("LD_LIBRARY_PATH", None)
 
-from PyQt6.QtGui import QIcon  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QApplication
 
-from .core import i18n  # noqa: E402
-from .core.config import load_config  # noqa: E402
-from .core.constants import APP_ID  # noqa: E402
-from .core.logsetup import install_qt_handler, log_system_info, setup_logging  # noqa: E402
-from .core.paths import app_icon_path  # noqa: E402
-from .core.tls import ensure_ca_certificates, openssl_info  # noqa: E402
+from .core import i18n
+from .core.config import load_config
+from .core.constants import APP_ID
+from .core.logsetup import install_qt_handler, log_system_info, setup_logging
+from .core.paths import app_icon_path
+from .core.tls import ensure_ca_certificates, openssl_info
 
 log = logging.getLogger("multichat")
 
@@ -155,9 +155,11 @@ def selftest_net(url: str = "https://api.github.com/") -> None:
     import aiohttp
 
     async def fetch() -> int:
-        async with aiohttp.ClientSession(trust_env=True, timeout=aiohttp.ClientTimeout(total=20)) as s:
-            async with s.get(url, headers={"User-Agent": f"MultiChat/{APP_VERSION}"}) as r:
-                return r.status
+        async with (
+            aiohttp.ClientSession(trust_env=True, timeout=aiohttp.ClientTimeout(total=20)) as s,
+            s.get(url, headers={"User-Agent": f"MultiChat/{APP_VERSION}"}) as r,
+        ):
+            return r.status
 
     try:
         status = asyncio.run(fetch())

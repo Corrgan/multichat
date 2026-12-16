@@ -13,8 +13,17 @@ from collections import OrderedDict
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSplitter, QStyle, QToolButton,
-    QVBoxLayout, QWidget,
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QSplitter,
+    QStyle,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..chat.models import source_key
@@ -25,6 +34,7 @@ from ..platforms import KEYS, display_name, get_platform
 from . import icons
 from .chat_view import ChatView
 from .widgets import CopyLabel
+
 
 def normalize_channel(platform: str, value: str) -> str | None:
     """Channel as the platform expects it (name from a URL, lower case); "" if empty,
@@ -122,6 +132,9 @@ class GroupPanel(QWidget):
     def __init__(self, config: dict, index: int, video: QWidget | None = None) -> None:
         super().__init__()
         self.index = index
+        self.gid = str(config.get("id", ""))  # sidebar identity (see core/config.organize)
+        self.folder = str(config.get("folder", ""))
+        self.watch = bool(config.get("watch"))  # ⭐: YouTube/Kick live status also while the group is not open
         self.side = bool(config.get("side", True))  # one of the groups shown side by side (tick on its tab)
         self.quiet = QuietMode()  # View → Quiet mode …: only for the groups ticked there
         self.quiet.enabled = bool(config.get("quiet"))
@@ -250,10 +263,31 @@ class GroupPanel(QWidget):
         self.unread = self.mentions = 0
         self.fold.setChecked(True)
         self.side = True
+        self.gid = self.folder = ""
+        self.watch = False
         rate = self.quiet.on_rate
         self.quiet = QuietMode(rate)  # a new group starts without quiet mode
         self.stats = None
         self.set_index(index)
+
+    def load(self, config: dict) -> None:
+        """A (reset) group takes over a saved group's name, channels and flags."""
+        self.gid = str(config.get("id", ""))
+        self.folder = str(config.get("folder", ""))
+        self.watch = bool(config.get("watch"))
+        self.side = bool(config.get("side", True))
+        self.quiet.enabled = bool(config.get("quiet"))
+        widgets = [self.name, *(w for r in self.all_rows() for w in (r.edit, r.video))]
+        for w in widgets:
+            w.blockSignals(True)  # one update afterwards, not one per field
+        self.name.setText(config.get("name", ""))
+        for row in self.all_rows():
+            c = next((c for c in config.get("channels", []) if c.get("platform") == row.platform), {})
+            row.edit.setText(c.get("channel", ""))
+            row.video.setChecked(c.get("video", True))
+        for w in widgets:
+            w.blockSignals(False)
+        self._update_placeholder()
 
     def set_index(self, index: int) -> None:
         self.index = index
@@ -261,4 +295,15 @@ class GroupPanel(QWidget):
 
     def to_config(self) -> dict:
         return {"name": self.name.text().strip(), "channels": [r.to_config() for r in self.all_rows() if r.edit.text().strip()],
-                "side": self.side, "quiet": self.quiet.enabled}
+                "side": self.side, "quiet": self.quiet.enabled,
+                "id": self.gid, "folder": self.folder, "open": True, "watch": self.watch}
+
+
+def config_sources(group: dict) -> list[tuple[str, str, str]]:
+    """(platform, channel, source key) of the valid channels of a saved group (not an open one)."""
+    out = []
+    for c in group.get("channels", []):
+        value = normalize_channel(c.get("platform", ""), c.get("channel", "")) if c.get("platform") in KEYS else None
+        if value:
+            out.append((c["platform"], value, source_key(c["platform"], value)))
+    return out

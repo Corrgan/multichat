@@ -18,9 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 import aiohttp
 from PyQt6.QtCore import QTimer
 
-from ..chat import ChatMessage
-from ..chat import offline
-from ..chat import insults
+from ..chat import ChatMessage, insults, offline
 from ..chat import translate as tr
 from ..core import i18n
 from ..core.i18n import _

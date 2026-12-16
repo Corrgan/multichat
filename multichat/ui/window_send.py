@@ -12,7 +12,6 @@ from ..chat.models import mention_name, user_key
 from ..core.i18n import _
 from ..platforms import KEYS, display_name, get_platform
 
-
 MAX_MENTION_NAMES = 500  # chatters offered after "@"
 MENTION = re.compile(r"(?<![\w@])@(\w(?:[\w.\-]*\w)?)")  # an "@name" as typed (names with spaces: see route_mentions)
 

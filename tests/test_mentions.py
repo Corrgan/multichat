@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 from PyQt6.QtWidgets import QComboBox, QLineEdit
 
-from multichat.chat.models import ChatMessage
 from multichat.accounts import ApiError, FileBackend, SecretStore, TwitchAccount
+from multichat.chat.models import ChatMessage
 from multichat.ui.window_send import SendMixin, route_mentions
 
 

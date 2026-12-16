@@ -130,7 +130,7 @@ def message(channel, text, msg_id):
 @pytest.mark.parametrize("new_channel_before_card", [False, True])
 @pytest.mark.parametrize("action", ["timeout", "ban"])
 def test_real_card_actions_keep_the_selected_channel(window, app, monkeypatch, new_channel_before_card, action):
-    w, acc = window, window.accounts["twitch"]
+    w = window
     w.panels[0].rows["twitch"].edit.setText("alpha")
     other = w.add_group()
     other.rows["twitch"].edit.setText("beta")

@@ -207,7 +207,7 @@ def test_chat_and_icons_bound_active_and_waiting_requests_before_qt(app, monkeyp
     assert len(view.failed) <= chat_view.MAX_FAILED
     assert len(view._failure_notifications) <= chat_view.MAX_FAILED
     edit = QLineEdit()
-    completer = emote_complete.EmoteCompleter(edit, lambda: {})
+    completer = emote_complete.EmoteCompleter(edit, dict)
     icons = ReplyFactory(completer._net)
     monkeypatch.setattr(completer._net, "get", icons.get)
     for i in range(200):
@@ -245,7 +245,7 @@ def test_pixel_header_is_rejected_before_any_decode_for_chat_and_icons(app, monk
     view = chat_view.ChatView()
     assert view._decode("https://cdn.invalid/huge", huge) is None
     edit = QLineEdit()
-    completer = emote_complete.EmoteCompleter(edit, lambda: {})
+    completer = emote_complete.EmoteCompleter(edit, dict)
     completer._loaded("https://cdn.invalid/huge", huge)
     assert not decoded and not completer.icons
     view.close()

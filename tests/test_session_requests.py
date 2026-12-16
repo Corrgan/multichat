@@ -9,11 +9,11 @@ from urllib.request import urlopen
 
 import pytest
 from PyQt6.QtCore import QUrl
+from test_moderation_context import app, wait_for, window  # noqa: F401 – shared fixtures
 
 from multichat.accounts import oauth
 from multichat.accounts.store import SecretStore
 from multichat.chat.models import ChatMessage
-from test_moderation_context import app, window, wait_for
 
 
 def prepare_kick_login(w, monkeypatch, token_request=None):

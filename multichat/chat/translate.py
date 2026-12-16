@@ -83,7 +83,7 @@ def load_identifier() -> bool:
                 # all of its ~97 languages: a language we do not offer must win as itself instead of
                 # being counted for its closest offered neighbour (Croatian as Slovenian)
                 ident = LanguageIdentifier.from_model_file(MODEL_FILE, norm_probs=True)
-            except Exception:  # noqa: BLE001 – without it only Latin-script detection is off
+            except Exception:  # without it only Latin-script detection is off
                 log.exception("Language identifier unavailable")
                 _load_failed = True
                 return False

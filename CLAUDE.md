@@ -16,7 +16,7 @@ python -m pytest -q tests/test_gui.py -k moderation_menu
 MULTICHAT_REQUIRE_MPV=1 python -m pytest -q tests   # fail instead of skip when libmpv is missing (as in CI)
 # CI runs under xvfb: xvfb-run -a env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 python -m pytest -q tests
 
-ruff check .                        # line-length = 120 (only ruff setting, in pyproject.toml); ruff is not in CI or deps
+ruff check .                        # line-length = 120, per-file-ignores in pyproject.toml; CI runs it (job lint, ruff pinned in tests.yml)
 
 PYTHON=python3.12 packaging/build-appimage.sh   # needs Python 3.12, gcc, make, pkg-config, binutils, zlib headers;
                                                 # output MultiChat-x86_64.AppImage, work dir build-appimage/

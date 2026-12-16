@@ -19,7 +19,6 @@ from pathlib import Path
 
 from .. import __version__ as APP_VERSION
 
-
 LOG_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "multichat"
 LOG_FILE = LOG_DIR / "multichat.log"
 
@@ -175,7 +174,7 @@ def _js_runtimes() -> str:
         if not path:
             continue
         try:
-            out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=3)
+            out = subprocess.run([path, "--version"], check=False, capture_output=True, text=True, timeout=3)
             v = (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr) else "?"
         except Exception:  # noqa: BLE001
             v = "?"

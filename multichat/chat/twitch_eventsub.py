@@ -172,8 +172,15 @@ class EventSubClient:
                     self.emit(replace(state), key)
         if not text:
             return
+        follower = event if sub_type == "channel.follow" and isinstance(event, dict) else None
         for key, channel in self.channels().items():  # a channel that was disconnected meanwhile gets nothing
             if channel == login:
+                if follower is not None:  # a real alert, shown under the follower's name
+                    name = str(follower.get("user_name") or follower.get("user_login") or "")
+                    self.emit(ChatMessage(platform="twitch", channel=channel, user=name or "Twitch", text="",
+                                          user_id=str(follower.get("user_id") or "") or None,
+                                          event="follow", event_text=text), key)
+                    continue
                 self.emit(ChatMessage(platform="twitch", channel=channel, user="Twitch", text="",
                                       event="notice", event_text=text), key)
 

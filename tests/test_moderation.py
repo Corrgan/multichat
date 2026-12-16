@@ -7,8 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from multichat.chat.models import ChatMessage, Deletion
-from multichat.ui.moderation import ModActions, ModNotes, UserHistory, since_text
-from multichat.ui.moderation import store
+from multichat.ui.moderation import ModActions, ModNotes, UserHistory, since_text, store
 
 
 def test_history_is_bounded_and_marks_deletions(monkeypatch):

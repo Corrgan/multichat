@@ -101,7 +101,7 @@ def test_network_error_is_unknown(monkeypatch, capsys, error):
 
 
 @pytest.mark.parametrize("body", [
-    REMOTE + "\n" + re.search(r"  - name: luajit\b.*?(?=\n  - )", REMOTE, re.S).group(),
+    REMOTE + "\n" + re.search(r"  - name: luajit\b.*?(?=\n  - )", REMOTE, re.DOTALL).group(),
     REMOTE.replace("tag: n9.0.2", "tag: n9.0.2\n        tag: n9.0.3"),
     REMOTE.replace("https://github.com/libass/libass.git", "https://example.invalid/libass.git"),
     REMOTE.replace("        commit: 946fcce07b6dcd0331c8cc609192aeff5e1924f8\n", ""),
@@ -119,7 +119,7 @@ def test_duplicate_unknown_or_unpinned_sources_never_report_match(body, monkeypa
 
 
 @pytest.mark.parametrize("body", ["modules: []\n", LOCAL + "\n" + re.search(
-    r"  - name: luajit\b.*?(?=\n  - )", LOCAL, re.S).group()])
+    r"  - name: luajit\b.*?(?=\n  - )", LOCAL, re.DOTALL).group()])
 def test_local_manifest_is_also_validated_before_network(body, tmp_path, monkeypatch, capsys):
     module = checker()
     path = tmp_path / "manifest.yml"
@@ -141,7 +141,7 @@ def test_missing_local_manifest_is_unknown(tmp_path, monkeypatch, capsys):
 
 def test_real_submodule_shape_is_resolved_at_its_parent_commit(monkeypatch, capsys):
     module = checker()
-    block = re.search(r"  - name: luajit\b.*?(?=\n  - )", REMOTE, re.S).group()
+    block = re.search(r"  - name: luajit\b.*?(?=\n  - )", REMOTE, re.DOTALL).group()
     tag = re.search(r"        tag: (\S+)", block).group(1)
     commit = re.search(r"        commit: (\S+)", block).group(1)
     remote = REMOTE.replace(block, "  - shared-modules/luajit/luajit.json\n")
@@ -159,7 +159,7 @@ def test_real_submodule_shape_is_resolved_at_its_parent_commit(monkeypatch, caps
 
 def test_submodule_provenance_mismatch_is_unknown_and_not_followed(monkeypatch, capsys):
     module = checker()
-    block = re.search(r"  - name: luajit\b.*?(?=\n  - )", REMOTE, re.S).group()
+    block = re.search(r"  - name: luajit\b.*?(?=\n  - )", REMOTE, re.DOTALL).group()
     remote = REMOTE.replace(block, "  - shared-modules/luajit/luajit.json\n")
     calls = http(monkeypatch, module, remote, submodule={
         "type": "submodule", "sha": SUBMODULE, "submodule_git_url": "https://example.invalid/untrusted.git",
@@ -182,7 +182,7 @@ def test_conflicting_architecture_versions_are_unknown(monkeypatch, capsys):
 
 def test_nested_monitored_duplicate_is_unknown(monkeypatch, capsys):
     module = checker()
-    ffmpeg = re.search(r"  - name: ffmpeg\b.*?(?=\n  - )", REMOTE, re.S).group()
+    ffmpeg = re.search(r"  - name: ffmpeg\b.*?(?=\n  - )", REMOTE, re.DOTALL).group()
     nested = "\n".join(("    " + line) if line else line for line in ffmpeg.splitlines())
     remote = REMOTE + "\n  - name: helper\n    modules:\n" + nested + "\n"
     http(monkeypatch, module, remote)
@@ -200,7 +200,7 @@ def test_included_module_files_with_nested_modules_are_followed(monkeypatch, cap
     """Flathub's layout since 11/2026: the manifest includes modules/mpv.yaml, which nests the
     libraries (some of them nested again) and includes modules/ffmpeg.yaml and LuaJIT itself."""
     module = checker()
-    blocks = {name: re.search(rf"  - name: {name}\b.*?(?=\n  - |\Z)", REMOTE, re.S).group().rstrip()
+    blocks = {name: re.search(rf"  - name: {name}\b.*?(?=\n  - |\Z)", REMOTE, re.DOTALL).group().rstrip()
               for name in module.MODULES}
     luajit = blocks["luajit"]
     tag = re.search(r"        tag: (\S+)", luajit).group(1)
@@ -250,7 +250,7 @@ def workflow_script(step):
     import textwrap
 
     source = (ROOT / ".github/workflows/flatpak-upstream.yml").read_text(encoding="utf-8")
-    block = re.search(r"      - name: " + re.escape(step) + r"\n(.*?)(?=\n      -|\Z)", source, re.S).group(1)
+    block = re.search(r"      - name: " + re.escape(step) + r"\n(.*?)(?=\n      -|\Z)", source, re.DOTALL).group(1)
     return textwrap.dedent(block.split("        run: |\n", 1)[1])
 
 
@@ -276,7 +276,7 @@ def test_workflow_separates_unknown_from_real_version_difference(tmp_path, code,
     script = f"python3() {{ return {code}; }}\n" + workflow_script("Compare with Flathub's io.mpv.Mpv")
     result = subprocess.run(
         [bash(), "--noprofile", "--norc", "-e", "-c", script], cwd=tmp_path,
-        env=os.environ | {"GITHUB_OUTPUT": output.as_posix()}, capture_output=True, text=True,
+        env=os.environ | {"GITHUB_OUTPUT": output.as_posix()}, check=False, capture_output=True, text=True,
     )
     assert (result.returncode == 0) is success, result.stdout + result.stderr
     assert output.read_text(encoding="utf-8").strip() == f"result={status}"
@@ -305,7 +305,7 @@ def test_issue_lookup_errors_do_not_masquerade_as_existing_issue(tmp_path, respo
     result = subprocess.run(
         [bash(), "--noprofile", "--norc", "-e", "-c", script], cwd=tmp_path,
         env=os.environ | {"GITHUB_REPOSITORY": "test/repo", "TITLE": "fixture reminder",
-                          "TEST_GH_CALLS": calls.as_posix()}, capture_output=True, text=True,
+                          "TEST_GH_CALLS": calls.as_posix()}, check=False, capture_output=True, text=True,
     )
     assert (result.returncode == 0) is success, result.stdout + result.stderr
     assert calls.exists() is creates

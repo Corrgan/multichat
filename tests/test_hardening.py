@@ -7,10 +7,10 @@ import aiohttp
 from aiohttp import web
 
 from multichat.accounts import FileBackend, SecretStore, TwitchAccount
-from multichat.platforms.kick.chat import _find_pusher_creds
 from multichat.chat.models import Backoff
 from multichat.chat.twitch import twitch_parts
 from multichat.overlay.server import OverlayServer
+from multichat.platforms.kick.chat import _find_pusher_creds
 
 
 def test_backoff_grows_and_resets(monkeypatch):
@@ -83,13 +83,12 @@ def test_overlay_keeps_order():
         ov = OverlayServer(asyncio.get_running_loop())
         await ov.start(18996)
         try:
-            async with aiohttp.ClientSession() as s:
-                async with s.ws_connect("http://127.0.0.1:18996/ws") as ws:
-                    await asyncio.sleep(0.05)
-                    for i in range(200):
-                        ov._broadcast(str(i))
-                    got = [(await asyncio.wait_for(ws.receive(), 3)).data for _ in range(200)]
-                    assert got == [str(i) for i in range(200)]
+            async with aiohttp.ClientSession() as s, s.ws_connect("http://127.0.0.1:18996/ws") as ws:
+                await asyncio.sleep(0.05)
+                for i in range(200):
+                    ov._broadcast(str(i))
+                got = [(await asyncio.wait_for(ws.receive(), 3)).data for _ in range(200)]
+                assert got == [str(i) for i in range(200)]
         finally:
             await ov.stop()
 

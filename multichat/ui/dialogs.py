@@ -9,20 +9,35 @@ import threading
 from PyQt6.QtCore import QT_VERSION_STR, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QLineEdit,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
     QWidget,
 )
 
 from .. import __version__ as APP_VERSION
 from ..accounts.oauth import REDIRECT_URI
-from ..core.constants import AUTHOR_URL, LOGIN_DOCS, REPO_URL
 from ..chat import offline, translate
 from ..core import i18n
+from ..core.constants import AUTHOR_URL, LOGIN_DOCS, REPO_URL
 from ..core.i18n import _
 from ..core.paths import app_icon_path
 from ..platforms import KEYS, display_name, get_platform
-
 
 DEEPL_SIGNUP = "https://www.deepl.com/pro-api"
 
@@ -192,12 +207,14 @@ class AlertsDialog(QDialog):
             ("bits", _("Bits (Twitch) / Kicks (Kick)"), "min_bits", _("from {n}")),
             ("superchat", _("Super Chats and Super Stickers (YouTube)"), "min_superchat", _("from {n} (any currency)")),
             ("member", _("New members and milestones (YouTube)"), None, ""),
+            ("follow", _("Follows (Twitch, YouTube)"), None, ""),
+            ("yt_subs", _("Ask YouTube for new subscribers"), None, ""),
         ]
         self.checks: dict[str, QCheckBox] = {}
         self.mins: dict[str, QSpinBox] = {}
         for row, (key, label, min_key, min_label) in enumerate(rows):
             cb = QCheckBox(label)
-            cb.setChecked(bool(cfg.get(key, True)))
+            cb.setChecked(bool(cfg.get(key, key != "yt_subs")))
             self.checks[key] = cb
             grid.addWidget(cb, row, 0)
             if min_key:
@@ -212,6 +229,13 @@ class AlertsDialog(QDialog):
                 self.mins[min_key] = spin
                 grid.addWidget(spin, row, 1)
         lay.addLayout(grid)
+        hint = QLabel(_(
+            "YouTube has no live follow event: the app asks once a minute while a YouTube chat is connected. "
+            "Every request uses the daily API quota that all users of this app's Google project share, and only "
+            "subscribers with a public subscription list are reported."
+        ))
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -454,8 +478,8 @@ class AboutDialog(QDialog):
             _("Free software under the {license}.").format(license=license_link) + "<br>"
             + _("Uses third-party libraries under their own licenses – see {notices}.").format(notices=notices_link),
             _("Not affiliated with Twitch, Kick, YouTube/Google, 7TV, BetterTTV or FrankerFaceZ."),
-            f"<span style='color:#888'>Qt {QT_VERSION_STR} · Python {py_platform.python_version()} · "
-            f"{QApplication.platformName()}</span>",
+            (f"<span style='color:#888'>Qt {QT_VERSION_STR} · Python {py_platform.python_version()} · "
+             f"{QApplication.platformName()}</span>"),
         ]
         for text in paragraphs:
             label = QLabel(text)

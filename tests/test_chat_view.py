@@ -5,10 +5,10 @@ from PyQt6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QPoint, QPointF
 from PyQt6.QtGui import QColor, QImage, QTextCursor
 from PyQt6.QtNetwork import QNetworkReply
 from PyQt6.QtWidgets import QApplication
+from test_image_limits import ControlledReply
 
 from multichat.ui import chat_view
 from multichat.ui.chat_view import EMOTE_H, ChatView
-from test_image_limits import ControlledReply
 
 
 @pytest.fixture(scope="module")
@@ -121,9 +121,8 @@ def test_name_links_find_their_message_without_unique_urls(app):
     assert v.message_at(pos).toString() == f"msg:{msgs[-1].uid}"
     hits = []
     v.name_clicked.connect(lambda url: hits.append(url.toString()))
-    from PyQt6.QtCore import QPointF, Qt
+    from PyQt6.QtCore import QEvent, QPointF, Qt
     from PyQt6.QtGui import QMouseEvent
-    from PyQt6.QtCore import QEvent
 
     for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
         ev = QMouseEvent(kind, QPointF(pos), QPointF(v.viewport().mapToGlobal(pos)), Qt.MouseButton.LeftButton,
@@ -206,8 +205,8 @@ class ImageReply(ControlledReply):
 
 
 def test_transient_image_failure_expires_and_refreshes_existing_line(app, monkeypatch):
-    from types import SimpleNamespace
     import time
+    from types import SimpleNamespace
 
     now = [time.monotonic()]
     monkeypatch.setattr(chat_view, "time", SimpleNamespace(monotonic=lambda: now[0]))
@@ -250,8 +249,8 @@ def test_transient_image_failure_expires_and_refreshes_existing_line(app, monkey
 def test_image_that_never_loads_leaves_an_idle_chat_alone(app, monkeypatch):
     """Each retry used to re-render the image's lines twice (empty image, then the name
     again) – every 30 seconds, for a platform icon on every line of every group."""
-    from types import SimpleNamespace
     import time
+    from types import SimpleNamespace
 
     now = [time.monotonic()]
     monkeypatch.setattr(chat_view, "time", SimpleNamespace(monotonic=lambda: now[0]))

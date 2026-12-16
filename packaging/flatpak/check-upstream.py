@@ -13,8 +13,8 @@ import posixpath
 import re
 import sys
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 OURS = Path(__file__).resolve().parent / "io.github.Corrgan.MultiChat.yml"
 API = "https://api.github.com/repos/flathub/io.mpv.Mpv"

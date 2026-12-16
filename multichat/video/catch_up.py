@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from typing import Callable
+from collections.abc import Callable
 
 WINDOW = 12.0  # seconds the smallest buffer is taken over (longer than a segment anywhere)
 RESERVE = 2.0  # seconds to keep buffered at the worst moment

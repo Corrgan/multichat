@@ -3,14 +3,14 @@
 import asyncio
 
 from PyQt6.QtTest import QTest
+from test_gui import app, window  # noqa: F401 – shared fixtures
+from test_window_lifecycle import spin
 
-from multichat.platforms.kick import chat as kick_chat
 from multichat.chat import live
 from multichat.chat import youtube as youtube_chat
 from multichat.platforms import get_platform
+from multichat.platforms.kick import chat as kick_chat
 from multichat.ui import live_watch
-from test_gui import app, window  # noqa: F401 – shared fixtures
-from test_window_lifecycle import spin
 
 
 class FakeTwitch:
@@ -80,7 +80,7 @@ def test_twitch_live_channels_is_one_request_per_hundred(tmp_path):
     assert result == {f"chan{i}" for i in range(150) if str(i).endswith("7")}
 
 
-def test_live_channels_show_a_dot_on_the_row_and_the_tab(window, app, monkeypatch):  # noqa: F811
+def test_live_channels_show_a_dot_on_the_row_and_the_tab(window, app, monkeypatch):
     w = window
     watch = w.live_watch
     assert not watch._tick.isActive()  # tests never look channels up on their own
@@ -127,7 +127,7 @@ def test_live_channels_show_a_dot_on_the_row_and_the_tab(window, app, monkeypatc
         watch._due.clear()
         before = len(asked)
         watch.check()
-        assert spin(app, lambda: len(asked) > before and not watch._busy)
+        assert spin(app, lambda: len(asked) > before and not watch._busy)  # noqa: B023 – called within the same iteration
         assert watch.live.get("twitch:examplechan") is expected
     assert w.tabs.tabIcon(0).isNull()
     # … and a channel that keeps failing is asked less and less often
@@ -145,7 +145,7 @@ def test_live_channels_show_a_dot_on_the_row_and_the_tab(window, app, monkeypatc
     assert panel.rows["twitch"].live.text() == "" and w.tabs.tabIcon(0).isNull()
 
 
-def test_a_group_tab_shows_live_when_any_of_its_channels_is(window, app, monkeypatch):  # noqa: F811
+def test_a_group_tab_shows_live_when_any_of_its_channels_is(window, app, monkeypatch):
     w = window
     w.add_group()
     w.panels[0].rows["twitch"].edit.setText("quietchan")
@@ -220,7 +220,7 @@ def test_twitch_live_streams_carry_the_start(tmp_path):
         "examplechan": ("2026-11-10T21:04:11Z", None), "nostart": ("", None)}
 
 
-def test_tab_shows_how_long_the_streamer_has_been_live(window, app, monkeypatch):  # noqa: F811
+def test_tab_shows_how_long_the_streamer_has_been_live(window, app, monkeypatch):
     """One channel's answer is enough for the group; the tooltips say it per channel."""
     import time
 
@@ -272,7 +272,7 @@ def test_tab_shows_how_long_the_streamer_has_been_live(window, app, monkeypatch)
     assert w.tabs.tabText(0) == "Main" and not watch.since and w.tabs.tabIcon(0).isNull()
 
 
-def test_twitch_is_asked_more_often_and_does_not_wait_for_the_others(window, app, monkeypatch):  # noqa: F811
+def test_twitch_is_asked_more_often_and_does_not_wait_for_the_others(window, app, monkeypatch):
     """A streamer who goes live should show up soon: Twitch (one request for all channels)
     is asked every 30 s, and its answer does not wait for slow Kick or YouTube lookups."""
     import time
@@ -309,7 +309,7 @@ def test_twitch_is_asked_more_often_and_does_not_wait_for_the_others(window, app
     assert spin(app, lambda: watch.live.get("kick:examplekick") is True and not watch._busy)
 
 
-def test_a_playing_video_shows_live_at_once(window, app, monkeypatch):  # noqa: F811
+def test_a_playing_video_shows_live_at_once(window, app, monkeypatch):
     """The platform's "is live" answer lags behind the start of a stream. A video tile that
     already plays is proof enough – and a late "not live" must not take the dot away again."""
     import time
@@ -395,7 +395,7 @@ def test_twitch_live_info_carries_viewers(tmp_path):
     assert asyncio.run(acc.live_info(["examplechan", "odd"])) == {"examplechan": ("", 4321), "odd": ("", None)}
 
 
-def test_tab_shows_the_audience_over_all_platforms(window, app, monkeypatch):  # noqa: F811
+def test_tab_shows_the_audience_over_all_platforms(window, app, monkeypatch):
     from multichat.ui.groups import viewers_text
 
     assert [viewers_text(n) for n in (0, 999, 1000, 1234, 45678, 999_600, 1_234_567)] == \

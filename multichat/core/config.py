@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
+import uuid
 from pathlib import Path
 
 from ..platforms import KEYS
@@ -13,6 +15,7 @@ from ..platforms import KEYS
 # defaults for the alert highlighting (multichat.chat.alerts imports them from here)
 DEFAULT_ALERTS = {
     "sub": True, "gift": True, "raid": True, "bits": True, "superchat": True, "member": True,
+    "follow": True, "yt_subs": False,  # yt_subs: ask YouTube for new subscribers (costs API quota, off by default)
     "min_bits": 1, "min_gift": 1, "min_raid": 1, "min_superchat": 0,
 }
 
@@ -80,7 +83,11 @@ def load_config() -> dict:
         "chat_font": 14,
         "usercard_docked": False,
         "web_vote": False,  # vote buttons in the poll box with the website login (ui/vote.py)
-        "groups": clean_groups(None, {}),  # [{"name": str, "channels": [{"platform", "channel", "video"}], "side": bool}]
+        # all groups: [{"id", "name", "channels": [{"platform", "channel", "video"}], "side", "quiet", "folder", "open",
+        # "watch"}]; "open" groups are the tabs, the others only live in the sidebar
+        "groups": clean_groups(None, {}),
+        "folders": [],  # [{"id", "name"}] – the sidebar's folders in their order (see organize)
+        "sidebar": True,  # View → Group sidebar
         "active_group": 0,
         "side_by_side": False,
         "alerts": dict(DEFAULT_ALERTS),
@@ -96,12 +103,13 @@ def load_config() -> dict:
         "chat_log": False,  # View → Save chat log on this computer (chat/chat_log.py)
         "_warnings": [],
     }
+    organize(cfg)  # the default group gets its ID and folder
     if not CONFIG.exists():
         return cfg
     try:
         data = json.loads(CONFIG.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            raise ValueError("not a JSON object")
+            raise ValueError("not a JSON object")  # noqa: TRY004 – handled with the JSON errors below
     except (OSError, ValueError) as e:
         cfg["_warnings"].append(_backup_broken(str(e)))
         return cfg
@@ -123,6 +131,9 @@ def load_config() -> dict:
         cfg["channels"][p] = pick((data.get("channels") or {}).get(p) if isinstance(data.get("channels"), dict) else None, cfg["channels"][p])
         cfg["show"][p] = pick((data.get("show") or {}).get(p) if isinstance(data.get("show"), dict) else None, True)
     cfg["groups"] = clean_groups(data.get("groups"), cfg["channels"])
+    cfg["folders"] = clean_folders(data.get("folders"))
+    cfg["sidebar"] = pick(data.get("sidebar"), True)
+    organize(cfg)
     cfg["active_group"] = max(0, min(len(cfg["groups"]) - 1, pick(data.get("active_group"), 0)))
     cfg["side_by_side"] = pick(data.get("side_by_side"), False)
     for key in ("on_top", "extra_emotes", "debug_log", "check_updates", "web_vote", "chat_log"):
@@ -161,7 +172,6 @@ def load_config() -> dict:
     return cfg
 
 
-MAX_GROUPS = 10
 MAX_PER_PLATFORM = 1  # channels per platform in one group (more channels: more groups)
 MAX_CHANNEL_LEN = 200  # YouTube video URLs are the longest entries
 
@@ -187,7 +197,7 @@ def clean_groups(raw, old_channels: dict) -> list[dict]:
     the first group. There is always at least one group."""
     groups = []
     for g in raw if isinstance(raw, list) else []:
-        if not isinstance(g, dict) or len(groups) >= MAX_GROUPS:
+        if not isinstance(g, dict):
             continue
         name = g.get("name") if isinstance(g.get("name"), str) else ""
         channels, count = [], {p: 0 for p in KEYS}
@@ -203,7 +213,12 @@ def clean_groups(raw, old_channels: dict) -> list[dict]:
                              "video": c.get("video") if isinstance(c.get("video"), bool) else True})
         side = g.get("side") if isinstance(g.get("side"), bool) else True  # shown side by side
         quiet = g.get("quiet") is True  # quiet mode during raids/spam (off unless chosen for the group)
-        groups.append({"name": name.strip()[:40], "channels": channels, "side": side, "quiet": quiet})  # "" → "Group N" in the UI language
+        group = {"name": name.strip()[:40], "channels": channels, "side": side, "quiet": quiet}  # "" → "Group N" in the UI language
+        # sidebar fields only where the file has them (older files don't: see organize)
+        for field, kind in (("id", str), ("folder", str), ("open", bool), ("watch", bool)):
+            if isinstance(g.get(field), kind):
+                group[field] = g[field][:40] if kind is str else g[field]
+        groups.append(group)
     if not groups:  # first start or settings from before groups existed
         groups.append({
             "name": "",
@@ -213,6 +228,49 @@ def clean_groups(raw, old_channels: dict) -> list[dict]:
             "quiet": False,
         })
     return groups
+
+
+DEFAULT_FOLDER = "default"  # id of the folder that older settings' groups go into (name "": shown in the UI language)
+_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def clean_folders(raw) -> list[dict]:
+    """Validated sidebar folders [{"id", "name"}]; unique IDs, names up to 40 characters."""
+    out: list[dict] = []
+    for f in raw if isinstance(raw, list) else []:
+        if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not _ID_RE.fullmatch(f["id"]):
+            continue
+        if any(f["id"] == o["id"] for o in out):
+            continue
+        out.append({"id": f["id"], "name": f["name"].strip()[:40] if isinstance(f.get("name"), str) else ""})
+    return out
+
+
+def organize(cfg: dict) -> None:
+    """Brings the groups and folders of cfg into the sidebar model (idempotent) – also the
+    migration of settings from before the sidebar: every group gets an ID, goes into the
+    default folder and stays open (a tab), as it was. Always at least one folder, and at
+    least one open group. Nothing is dropped."""
+    folders = clean_folders(cfg.get("folders"))
+    if not folders:
+        folders = [{"id": DEFAULT_FOLDER, "name": ""}]
+    known = {f["id"] for f in folders}
+    seen: set[str] = set()
+    for g in cfg["groups"]:
+        if not isinstance(g.get("id"), str) or not _ID_RE.fullmatch(g["id"]) or g["id"] in seen:
+            g["id"] = new_id()
+        seen.add(g["id"])
+        if g.get("folder") not in known:
+            g["folder"] = folders[0]["id"]
+        g["open"] = g["open"] if isinstance(g.get("open"), bool) else True
+        g["watch"] = g["watch"] if isinstance(g.get("watch"), bool) else False
+    if not any(g["open"] for g in cfg["groups"]):
+        cfg["groups"][0]["open"] = True
+    cfg["folders"] = folders
 
 
 def save_config(cfg: dict) -> None:

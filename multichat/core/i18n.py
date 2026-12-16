@@ -13,7 +13,6 @@ import logging
 
 from .paths import RESOURCES
 
-
 log = logging.getLogger("multichat.i18n")
 
 # (code, native name) – "auto" follows the system language

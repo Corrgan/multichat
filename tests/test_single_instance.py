@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A second start shows the running window instead of opening another one."""
-import os
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -173,7 +173,7 @@ def test_lock_dies_with_its_process_in_another_pid_namespace(tmp_path):
         for flags in (["--pid", "--fork", "--mount-proc"],
                       ["--user", "--map-root-user", "--pid", "--fork", "--mount-proc"]):
             try:
-                if subprocess.run(["unshare", *flags, "true"], capture_output=True, timeout=10).returncode == 0:
+                if subprocess.run(["unshare", *flags, "true"], check=False, capture_output=True, timeout=10).returncode == 0:
                     namespace = ["unshare", *flags]
                     break
             except (OSError, subprocess.TimeoutExpired):
@@ -181,11 +181,11 @@ def test_lock_dies_with_its_process_in_another_pid_namespace(tmp_path):
         if namespace is None:
             pytest.skip("cannot create a PID namespace here")
         crashed = subprocess.run([*namespace, sys.executable, "-c", child, path, "crash"],
-                                 capture_output=True, text=True, timeout=20)
+                                 check=False, capture_output=True, text=True, timeout=20)
         assert "owner True" in crashed.stdout, crashed.stderr
         assert os.path.exists(path + ".lock")  # left behind by the killed owner
         again = subprocess.run([*namespace, sys.executable, "-c", child, path, "stay"],
-                               capture_output=True, text=True, timeout=20)
+                               check=False, capture_output=True, text=True, timeout=20)
         assert again.returncode == 0 and "owner True" in again.stdout, again.stdout + again.stderr
         # same process ID in both sandboxes – that is what misled the ID-based lock
         assert crashed.stdout.split()[1] == again.stdout.split()[1]

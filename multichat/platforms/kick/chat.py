@@ -14,7 +14,7 @@ from ...chat.models import Backoff, ChatMessage, Deletion, Emit, Part, Status, T
 from ...chat.models import with_extra_emotes as _extra
 from ...core.i18n import _
 from . import kick_channel
-from .events import ban_notice, kick_event, kick_notice, kick_state  # noqa: F401 – kick_event is imported from here elsewhere
+from .events import ban_notice, kick_event, kick_notice, kick_state  # kick_event is imported from here elsewhere
 
 log = logging.getLogger("multichat.chat")
 
@@ -280,7 +280,7 @@ async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> Non
             rejected += 1
             status("kick", "key rejected – trying the next one …")
             await asyncio.sleep(_rejected_delay(rejected, backoff))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             if isinstance(e, websockets.exceptions.ConnectionClosedError) and e.rcvd and e.rcvd.code == 4001:
                 _kick_pusher_bad.add(key)  # the server closes right away with 4001
                 log.warning("Kick: key %s rejected (4001)", key)

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections import OrderedDict
-from typing import Callable
+from collections.abc import Callable
 
 from PyQt6.QtCore import QEvent, QModelIndex, QObject, QSize, Qt
 from PyQt6.QtGui import QIcon, QPixmap, QStandardItem, QStandardItemModel
@@ -29,7 +29,7 @@ MAX_ICON_WAITING = 64
 MAX_ICON_BYTES = 2_000_000
 URL_ROLE = Qt.ItemDataRole.UserRole + 1
 INSERT_ROLE = Qt.ItemDataRole.UserRole + 2  # text an entry inserts (without the space that follows)
-_QUERY = re.compile(r"(?:^|(?<=\s)):([\w\-]{%d,})$" % MIN_CHARS)  # ":kap" right before the cursor
+_QUERY = re.compile(rf"(?:^|(?<=\s)):([\w\-]{{{MIN_CHARS},}})$")  # ":kap" right before the cursor
 _DONE = re.compile(r"(?:^|(?<=\s)):([\w\-]+):$")  # ":kappa:" right before the cursor
 _MENTION = re.compile(r"(?:^|(?<=\s))@([\w.\-]+)$")  # "@ka" right before the cursor
 
@@ -83,7 +83,7 @@ class EmoteCompleter(QObject):
         self._closed = False
         self.edit = edit
         self.provider = provider
-        self.mentions = mentions or (lambda: [])
+        self.mentions = mentions or (list)
         self.model = QStandardItemModel(self)
         self.completer = QCompleter(self)
         self.completer.setModel(self.model)
@@ -125,11 +125,11 @@ class EmoteCompleter(QObject):
         self.edit.removeEventFilter(self)
         self.completer.popup().removeEventFilter(self)
         self.completer.setWidget(None)
-        self.provider = lambda: {}
-        self.mentions = lambda: []
+        self.provider = dict
+        self.mentions = list
 
     # ---- typing ------------------------------------------------------------ #
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+    def eventFilter(self, obj, event) -> bool:
         if obj is self.edit:
             if event.type() == QEvent.Type.Close:
                 self.shutdown()

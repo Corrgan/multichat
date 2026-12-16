@@ -8,8 +8,8 @@ import math
 import random
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable, Union
 
 _uid = itertools.count(1)
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
@@ -33,7 +33,7 @@ class ChatMessage:
     deleted: bool = False
     # normalised roles: "broadcaster", "moderator", "vip", "subscriber" (also YouTube members), "verified"
     badges: tuple = ()
-    # alert-like events (see alerts.py): "sub", "gift", "raid", "bits", "superchat", "member"
+    # alert-like events (see alerts.py): "sub", "gift", "raid", "bits", "superchat", "member", "follow"
     event: str = ""
     event_value: float = 0  # months, gifted subs, raid viewers, bits, Super Chat amount
     event_text: str = ""  # tier, recipient, "€5.00", "Kicks" …
@@ -184,7 +184,7 @@ class TTLCache:
                 self._data.pop(next(iter(self._data)))
 
 
-def mention_name(m: "ChatMessage") -> str:
+def mention_name(m: ChatMessage) -> str:
     """What to write after "@" to address this chatter: the shown name – or the account
     name where the two differ in more than upper/lower case (the platform only recognises
     that one)."""
@@ -193,7 +193,7 @@ def mention_name(m: "ChatMessage") -> str:
     return m.user
 
 
-def user_key(m: "ChatMessage") -> str:
+def user_key(m: ChatMessage) -> str:
     """Stable key for a chatter: platform user ID, else the lower-case name."""
     return m.user_id or m.user.lower()
 
@@ -257,7 +257,7 @@ def source_key(platform: str, channel: str) -> str:
     return f"{platform}:{channel}"
 
 
-Event = Union[ChatMessage, Deletion]
+Event = ChatMessage | Deletion
 Emit = Callable[[Event], None]
 Status = Callable[..., None]  # status(platform, template, **values)
 

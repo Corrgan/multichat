@@ -46,7 +46,7 @@ def limits():
 
 def command(binary: Path, mode: str, env: dict) -> dict:
     try:
-        result = subprocess.run([str(binary), mode], env=env, capture_output=True, text=True,
+        result = subprocess.run([str(binary), mode], env=env, check=False, capture_output=True, text=True,
                                 timeout=2, preexec_fn=limits)
         return {"returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr, "timeout": False}
     except subprocess.TimeoutExpired:
@@ -66,7 +66,7 @@ def redirects(binary: Path, env: dict) -> dict:
         while not stop.is_set():
             try:
                 connection, _ = listener.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break
@@ -86,7 +86,7 @@ def redirects(binary: Path, env: dict) -> dict:
     thread.start()
     try:
         try:
-            result = subprocess.run([str(binary), "rtsp", url], env=env, capture_output=True, text=True, timeout=2)
+            result = subprocess.run([str(binary), "rtsp", url], env=env, check=False, capture_output=True, text=True, timeout=2)
             report = {"returncode": result.returncode, "stderr": result.stderr, "timeout": False}
         except subprocess.TimeoutExpired:
             report = {"timeout": True}
@@ -109,7 +109,7 @@ def pssh(binary: Path, env: dict, directory: Path) -> dict:
     start = time.monotonic()
     try:
         result = subprocess.run([str(binary), "pssh", str(path), str(count)], env=env,
-                                capture_output=True, text=True, timeout=3, preexec_fn=limits)
+                                check=False, capture_output=True, text=True, timeout=3, preexec_fn=limits)
         report = {"returncode": result.returncode, "stderr": result.stderr, "timeout": False}
     except subprocess.TimeoutExpired:
         report = {"timeout": True}

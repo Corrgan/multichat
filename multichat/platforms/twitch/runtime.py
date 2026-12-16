@@ -14,7 +14,7 @@ from ...core.i18n import _
 from ...video import streams as _streams
 from . import twitch_channel
 
-__all__ = ["Account", "live", "run_chat", "stream", "run_account_events"]  # see base.Runtime
+__all__ = ["Account", "live", "run_account_events", "run_chat", "stream"]  # see base.Runtime
 
 log = logging.getLogger("multichat.chat")
 
@@ -23,7 +23,7 @@ def run_chat(value: str, emit, status, emotes):
     return _chat.run_twitch(value, emit, status, emotes)
 
 
-def run_account_events(account, channels, emit, session):
+def run_account_events(account, channels, emit, session, settings=None):
     """EventSub: events of your own channels (polls, predictions, raids …) with the login."""
     return _eventsub.run_twitch_eventsub(account, channels, emit, session)
 

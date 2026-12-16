@@ -39,7 +39,8 @@ class ConnectionsMixin:
                 prefix = platform.key + ":"
                 return {k: platform.channel(k.split(":", 1)[1]) for k in list(self.readers) if k.startswith(prefix)}
 
-            coro = run(self.accounts[platform.key], channels, self._emit, lambda: self.session)
+            coro = run(self.accounts[platform.key], channels, self._emit, lambda: self.session,
+                      lambda: self.config["alerts"])
             self._eventsub = asyncio.run_coroutine_threadsafe(coro, self.loop)  # cancelled with the loop's tasks
 
     def _emit(self, ev, key: str) -> None:
@@ -97,7 +98,7 @@ class ConnectionsMixin:
 
     def disconnect_group(self, panel: GroupPanel) -> None:
         """Stops the group's channels – except those another group shows as well."""
-        others = {k for pn in self.panels if pn is not panel for k in pn.keys()}
+        others = {k for pn in self.panels if pn is not panel for k in pn.keys()}  # noqa: SIM118 – GroupPanel.keys() is a method, not a dict
         for key in panel.keys() - others:
             self.disconnect_key(key)
         self._after_connection_change()

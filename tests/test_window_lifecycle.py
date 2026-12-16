@@ -9,11 +9,11 @@ from urllib.request import urlopen
 
 import pytest
 from PyQt6.QtCore import QCoreApplication, QEvent
+from test_gui import app, window  # shared real MainWindow fixture; no live readers  # noqa: F401
 
 from multichat.accounts import oauth
 from multichat.accounts.store import FileBackend, KeyringBackend, SecretStore
 from multichat.chat.models import ChatMessage, Deletion
-from test_gui import app, window  # shared real MainWindow fixture; no live readers
 
 
 def spin(app, predicate, timeout=3):
@@ -114,7 +114,7 @@ def test_logout_and_refresh_commit_are_one_transaction(window, monkeypatch, tmp_
 def test_strict_keyring_logout_reports_persistence_failure(window, tmp_path):
     class Wallet:
         broken = False
-        data = {}
+        data = {}  # noqa: RUF012 – throwaway fake wallet
         def get_password(self, service, key):
             return self.data.get((service, key))
         def set_password(self, service, key, value):

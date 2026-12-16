@@ -28,7 +28,7 @@ from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 
 log = logging.getLogger("multichat")
 
-_active: "SingleInstance | None" = None  # the one that holds the socket in this process
+_active: SingleInstance | None = None  # the one that holds the socket in this process
 LOCK_WAIT_MS = 3000  # for a process that holds the lock and is still creating its socket
 
 

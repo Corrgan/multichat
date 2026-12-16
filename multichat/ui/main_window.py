@@ -13,54 +13,80 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 import aiohttp
-
 from PyQt6.QtCore import QEvent, QObject, QProcess, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QImageReader, QKeySequence
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPushButton, QSplitter, QStyle, QTabBar, QToolButton, QVBoxLayout, QWidget,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QStyle,
+    QTabBar,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
 
+from .. import __version__ as APP_VERSION
 from ..accounts import SecretStore
 from ..accounts.store import choose_backend
 from ..accounts.web import WebLogins
 from ..chat import EmoteStore
-from ..chat.first_chatters import FirstChatters
 from ..chat.chat_log import CHATLOG_DIR, KEEP_DAYS, ChatLog
+from ..chat.first_chatters import FirstChatters
 from ..chat.message_log import MessageLog
 from ..core import i18n
-from ..core.config import CONF_DIR, OVERLAY_PORT, clean_groups, clean_words, load_config, load_config_apps, save_config
-from .. import __version__ as APP_VERSION
+from ..core.config import (
+    CONF_DIR,
+    OVERLAY_PORT,
+    clean_groups,
+    clean_words,
+    load_config,
+    load_config_apps,
+    organize,
+    save_config,
+)
 from ..core.constants import LOGIN_DOCS, REPO_SLUG, REPO_URL, version_tuple
 from ..core.i18n import _
-from ..core.single_instance import release_active
 from ..core.logsetup import LOG_DIR, LOG_FILE, asyncio_exception_handler, set_debug, tail
+from ..core.single_instance import release_active
 from ..overlay.server import OverlayServer
+from ..platforms import KEYS, all_platforms, display_name
 from ..video.player import load_mpv
 from ..video.tiles import AudioHub
 from .chat_view import DEFAULT_FONT, own_pattern
+from .dialogs import AboutDialog, AlertsDialog, AppsDialog, OverlayLinkDialog, QuietDialog, TranslateDialog
 from .emote_complete import EmoteCompleter
 from .groups import GroupPanel
 from .incoming import IncomingEvents
-from .dialogs import AboutDialog, AlertsDialog, AppsDialog, OverlayLinkDialog, QuietDialog, TranslateDialog
-from .moderation import ModActions, ModNotes
 from .live_watch import LiveWatch
+from .moderation import ModActions, ModNotes
+from .poll import PollMixin
+from .sidebar import GroupSidebar  # noqa: F401  (type of self.sidebar)
 from .translation import Translations
+from .vote import VoteMixin
 from .watchdog import Watchdog
 from .window_connections import ConnectionsMixin
+from .window_follows import FollowsMixin
 from .window_groups import MAX_MESSAGES, GroupsMixin
 from .window_messages import FLUSH_MS, MessagesMixin
 from .window_send import SendMixin
-from .poll import PollMixin
-from .vote import VoteMixin
-from ..core.config import MAX_GROUPS
-from ..platforms import KEYS, all_platforms, display_name
+from .window_sidebar import SidebarMixin
 
 log = logging.getLogger("multichat")
 
 
 MAX_INPUT = 500  # longest message the platforms accept
+MAX_OPEN_GROUPS = 30  # open groups the incoming mailbox is sized for (more groups can exist, only these are tabs)
 
 
 class Bridge(QObject):
@@ -75,7 +101,7 @@ class Bridge(QObject):
     update = pyqtSignal(str, str)  # newer version, release page
 
 
-class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMixin, VoteMixin, QMainWindow):
+class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMixin, VoteMixin, QMainWindow):
     """The window itself: construction, menus, settings, accounts, overlay, shutdown. The
     rest lives in the mixins: groups (window_groups), chat connections (window_connections),
     the message pipeline (window_messages) and the send line (window_send)."""
@@ -87,6 +113,9 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.config = config or load_config()
         if not self.config.get("groups"):
             self.config["groups"] = clean_groups(None, self.config.get("channels") or {})
+        organize(self.config)  # sidebar model: IDs, folders, open flags (also for settings of older versions)
+        self.catalog: list[dict] = [dict(g) for g in self.config["groups"]]  # ALL groups; the panels are the open ones
+        self.folders: list[dict] = self.config["folders"]
 
         self.bridge = Bridge()
         self.bridge.message.connect(self.add_message)
@@ -130,7 +159,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self._route: dict[str, list[GroupPanel]] = {}  # source key → groups that show it
         self.message_log = MessageLog(MAX_MESSAGES)  # each group's newest messages, indexed
         self.messages = self.message_log.messages  # the same OrderedDict (uid → message, oldest first)
-        self._incoming = IncomingEvents(MAX_MESSAGES, MAX_MESSAGES * MAX_GROUPS, MAX_GROUPS * len(KEYS))
+        self._incoming = IncomingEvents(MAX_MESSAGES, MAX_MESSAGES * MAX_OPEN_GROUPS, MAX_OPEN_GROUPS * len(KEYS))
         self._reported_drops = 0
         self._loss_report_at = 0.0
         self._flush_timer = QTimer(self, singleShot=True, interval=FLUSH_MS)
@@ -172,7 +201,10 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         return load_config()
 
     def save_config(self) -> None:
-        self.config["groups"] = [panel.to_config() for panel in self.panels]
+        self.sync_catalog()
+        self.config["groups"] = [dict(g) for g in self.catalog]
+        self.config["folders"] = self.folders
+        self.config["sidebar"] = self.sidebar_action.isChecked()
         self.config["active_group"] = self.panels.index(self.active_panel())
         self.config["side_by_side"] = self.side_action.isChecked()
         first = self.panels[0]  # older versions read this – keeps a downgrade working
@@ -208,7 +240,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         video_on = bool(self.config["video"].get("enabled", True))
         self.video_action.setChecked(video_on)
         self.toggle_video(video_on, resize=False)
-        self.resize(1300 if video_on else 520, 820 if video_on else 780)
+        self.resize((1300 if video_on else 520) + (230 if self.config.get("sidebar", True) else 0), 820 if video_on else 780)
         self.tabs.setCurrentIndex(min(self.config.get("active_group", 0), len(self.panels) - 1))
         self.side_action.setChecked(bool(self.config.get("side_by_side")) and len(self.panels) > 1)
         self._show_panels()
@@ -256,6 +288,8 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.tabs.setExpanding(False)
         self.tabs.setDrawBase(False)
         self.tabs.currentChanged.connect(lambda _i: self._tab_changed())
+        self.tabs.setTabsClosable(True)  # closes the tab only: the group stays in the sidebar
+        self.tabs.tabCloseRequested.connect(lambda i: self.close_group(self.panels[i]) if 0 <= i < len(self.panels) else None)
         add = QToolButton()
         add.setText("+")
         add.setAutoRaise(True)
@@ -270,8 +304,9 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.side.setChildrenCollapsible(False)
         self._side_active: GroupPanel | None = None  # side by side: the group clicked last
         QApplication.instance().focusChanged.connect(self._focus_changed)
-        for g in self.config["groups"]:
-            self._add_panel(g)
+        for g in self.catalog:
+            if g["open"]:
+                self._add_panel(g)
 
         send = QHBoxLayout()
         self.target = QComboBox()
@@ -306,9 +341,18 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         root.addWidget(self.side, 1)
         root.addWidget(self._build_poll())
         root.addLayout(send)
-        central = QWidget()
-        central.setLayout(root)
-        self.setCentralWidget(central)
+        content = QWidget()
+        content.setLayout(root)
+        self.sidebar = self._build_sidebar()
+        self.sidebar.setVisible(bool(self.config.get("sidebar", True)))
+        self.sidebar.rebuild(self._folder_rows())
+        self.main_split = QSplitter(Qt.Orientation.Horizontal)
+        self.main_split.setChildrenCollapsible(False)
+        self.main_split.addWidget(self.sidebar)
+        self.main_split.addWidget(content)
+        self.main_split.setStretchFactor(1, 1)
+        self.main_split.setSizes([230, 1000])
+        self.setCentralWidget(self.main_split)
         self.statusBar().showMessage(_("Tip: click a name to select the user, right-click it for the menu."), 8000)
 
     # ---- Groups ------------------------------------------------------------ #
@@ -319,9 +363,13 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         view.addAction(_("New channel group")).triggered.connect(lambda: self.add_group())
         self.side_action = view.addAction(_("Groups side by side"))
         self.side_action.setCheckable(True)
-        self.side_action.setEnabled(len(self.config["groups"]) > 1)
+        self.side_action.setEnabled(len(self.panels) > 1)
         self.side_action.toggled.connect(self.toggle_side_by_side)
         self.side_action.triggered.connect(self.side_by_side_chosen)  # only from the menu, not on start
+        self.sidebar_action = view.addAction(_("Group sidebar"))
+        self.sidebar_action.setCheckable(True)
+        self.sidebar_action.setChecked(bool(self.config.get("sidebar", True)))
+        self.sidebar_action.toggled.connect(lambda on: (self.sidebar.setVisible(on), self._schedule_save()))
         view.addAction(_("Connect all groups")).triggered.connect(self.connect_all)
         view.addAction(_("Disconnect everything")).triggered.connect(self.disconnect_all)
         view.addSeparator()
@@ -562,7 +610,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
                         stats[f"{name} speed"] = tile.catch_up.speed
         return stats
 
-    def changeEvent(self, event) -> None:  # noqa: N802
+    def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
             for v in self.views():
@@ -779,7 +827,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
         self.statusBar().showMessage(_("Copied: {url}").format(url=url) + hint, 8000)
 
     # ---- Shutdown -------------------------------------------------------- #
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         if self._closing:
             super().closeEvent(event)
             return
@@ -818,7 +866,7 @@ class MainWindow(GroupsMixin, ConnectionsMixin, MessagesMixin, SendMixin, PollMi
 
         try:
             asyncio.run_coroutine_threadsafe(shutdown(), self.loop).result(3)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._loop_thread.join(timeout=1)

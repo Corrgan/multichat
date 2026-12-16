@@ -103,6 +103,7 @@ class Harness:
         monkeypatch.setattr(es, "KEEPALIVE_BUFFER", 0.0)
         monkeypatch.setattr(es, "Backoff", lambda: type("B", (), {"connected": lambda s: None, "next": lambda s: 0})())
         self.sockets, self.events, self.log = [], [], []
+        self.msgs = []
         self.pending = {}  # url → socket prepared by the test
         self.account = account or FakeAccount()
         self.channels = channels or {"twitch:me": "me", "twitch:modchan": "modchan", "twitch:other": "other"}
@@ -114,7 +115,7 @@ class Harness:
             return ws
 
         self.client = es.EventSubClient(self.account, lambda: self.channels,
-                                        lambda ev, key: self.events.append((key, ev.event_text)), connect)
+                                        lambda ev, key: (self.events.append((key, ev.event_text)), self.msgs.append(ev)), connect)
 
     def prepare(self, url):
         ws = self.pending[url] = FakeWS(url, self.log)
@@ -165,6 +166,8 @@ def test_welcome_creates_subscriptions_and_notifications_arrive(monkeypatch):
         await h.until(lambda: len(h.events) >= 2, "events")
         await asyncio.sleep(0.05)
         assert h.events == [("twitch:modchan", "Alice followed"), ("twitch:modchan", "Bob followed")]
+        # a follow is a real alert under the follower's name, no grey notice
+        assert [(m.event, m.user) for m in h.msgs] == [("follow", "Alice"), ("follow", "Bob")]
 
     run(scenario, monkeypatch)
 

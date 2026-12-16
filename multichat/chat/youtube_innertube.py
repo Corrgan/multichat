@@ -53,7 +53,7 @@ def _find_json(page: str, marker: str) -> dict:
 
 
 def _cfg(page: str, key: str) -> str | None:
-    m = re.search(r'"%s"\s*:\s*"([^"]+)"' % re.escape(key), page)
+    m = re.search(rf'"{re.escape(key)}"\s*:\s*"([^"]+)"', page)
     return m.group(1) if m else None
 
 

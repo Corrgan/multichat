@@ -15,7 +15,8 @@ import re
 import time
 
 from ..core.constants import BROWSER_UA
-from .models import Backoff, ChatMessage, Emit, Part, Status, TTLCache, roles, with_extra_emotes as _extra
+from .models import Backoff, ChatMessage, Emit, Part, Status, TTLCache, roles
+from .models import with_extra_emotes as _extra
 from .youtube_innertube import ChatEnded, InnertubeChat, InnertubeError
 
 log = logging.getLogger("multichat.chat")
@@ -194,7 +195,7 @@ async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
     finally:
         try:  # stops pytchat's background fetching (also on disconnect)
             chat.terminate()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
 
 
@@ -264,7 +265,7 @@ async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> No
             await asyncio.sleep(delay)
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.warning("YouTube chat %s: %s", value, e, exc_info=not isinstance(e, ValueError))
             delay = backoff.next()
             status("youtube", "error: {error} – retrying in {seconds} s", error=e, seconds=delay)
