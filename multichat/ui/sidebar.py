@@ -46,11 +46,39 @@ def drop_allowed(dragged: str, target: str | None, position) -> bool:
     return (target == "folder" and position == ON_ITEM) or (target == "group" and position in (ABOVE, BELOW))
 
 
+def live_first(rows: list[GroupRow]) -> list[GroupRow]:
+    """Live groups before offline ones; inside both blocks the given order stays (stable sort)."""
+    return sorted(rows, key=lambda r: not r.live)
+
+
+def merge_saved_order(saved: list[str], shown: list[str], dragged: str | None, live: set[str]) -> list[str]:
+    """The saved order of one folder after a drag. The tree shows live groups first, so its order is NOT the
+    user's order. Rule: every group that was not moved keeps its saved place; a moved group (the dragged one, or
+    one the folder did not have before) is put next to its nearest neighbour in the tree with the same live
+    status (before the next one, else after the previous one), and if there is none, next to its nearest
+    neighbour of any status; else at the end.
+    saved: the folder's groups in saved order; shown: the folder's groups as the tree shows them now."""
+    moved = [g for g in shown if g == dragged or g not in saved]
+    out = [g for g in saved if g in shown and g not in moved]
+    for gid in moved:
+        i = shown.index(gid)
+        after, before = [g for g in shown[i + 1:] if g in out], [g for g in shown[:i][::-1] if g in out]
+        same = [[g for g in ids if (g in live) == (gid in live)] for ids in (after, before)]
+        for anchor, offset in ((same[0], 0), (same[1], 1), (after, 0), (before, 1)):
+            if anchor:
+                out.insert(out.index(anchor[0]) + offset, gid)
+                break
+        else:
+            out.append(gid)
+    return out
+
+
 class GroupTree(QTreeWidget):
     restructured = pyqtSignal()  # an item was moved by dragging
 
     def __init__(self) -> None:
         super().__init__()
+        self.dragged = ("", "")  # (kind, ID) of the item moved by the last drag
         self.setHeaderHidden(True)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
@@ -66,6 +94,7 @@ class GroupTree(QTreeWidget):
                                             self.dropIndicatorPosition()):
             event.ignore()
             return
+        self.dragged = (item.data(0, KIND), item.data(0, ITEM_ID))
         super().dropEvent(event)
         self.restructured.emit()
 
@@ -154,7 +183,8 @@ class GroupSidebar(QWidget):
         fav.setData(0, ITEM_ID, FAVORITES_ID)
         fav.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)  # no drag, no drop
         self.tree.addTopLevelItem(fav)
-        self._fill_favorites(fav, [r for _f, _t, rows in folders for r in rows if r.watch])
+        folders = [(fid, title, live_first(rows)) for fid, title, rows in folders]  # saved order inside each block
+        self._fill_favorites(fav, live_first([r for _f, _t, rows in folders for r in rows if r.watch]))
         fav.setExpanded(self._expanded.get(FAVORITES_ID, True))
         if in_favorites:
             pick = self._favorite_child(fav, selected)
@@ -234,17 +264,48 @@ class GroupSidebar(QWidget):
                 row = by_id.get(item.data(0, ITEM_ID))
                 if row is not None:
                     self._style(item, row)
+            self._reorder_live_first(folder, by_id)
         self._update_favorites(by_id)
         self._sync_watch_button()
 
+    def _reorder_live_first(self, folder: QTreeWidgetItem, by_id: dict[str, GroupRow]) -> None:
+        """Live groups first, otherwise the saved order (the order of by_id = the catalog; the tree's own order is
+        only the last display and no source). Only touches the tree when the order
+        really changes; the same item objects are moved, so selection and scroll position are kept. Not while
+        the user is dragging."""
+        if self.tree.state() == QAbstractItemView.State.DraggingState:
+            return
+        items = [folder.child(j) for j in range(folder.childCount())]
+        rank = {gid: n for n, gid in enumerate(by_id)}
+        wanted = sorted(items, key=lambda it: (not self._is_live(it, by_id), rank.get(it.data(0, ITEM_ID), len(rank))))
+        if wanted == items:
+            return
+        current, bar = self.tree.currentItem(), self.tree.verticalScrollBar()
+        pos = bar.value()
+        self.tree.blockSignals(True)
+        folder.takeChildren()
+        folder.addChildren(wanted)
+        if current is not None:
+            self.tree.setCurrentItem(current)
+        self.tree.blockSignals(False)
+        bar.setValue(pos)
+
+    @staticmethod
+    def _is_live(item: QTreeWidgetItem, by_id: dict[str, GroupRow]) -> bool:
+        row = by_id.get(item.data(0, ITEM_ID))
+        return bool(row and row.live)
+
     def _update_favorites(self, by_id: dict[str, GroupRow]) -> None:
-        """Favorites = the ⭐ groups in the order of the tree. Only when that set changed are its children
+        """Favorites = the ⭐ groups in the order of the tree, live ones first. Only when that set changed are its children
         replaced (⭐ set or removed); otherwise just restyled."""
         fav = self.tree.favorites_item()
         if fav is None:
             return
-        wanted = [by_id[f.child(j).data(0, ITEM_ID)] for f in self.tree.folder_items() for j in range(f.childCount())
-                  if f.child(j).data(0, ITEM_ID) in by_id and by_id[f.child(j).data(0, ITEM_ID)].watch]
+        rank = {gid: n for n, gid in enumerate(by_id)}
+        starred = [[by_id[it.data(0, ITEM_ID)] for it in sorted((f.child(j) for j in range(f.childCount())),
+                                                                key=lambda it: rank.get(it.data(0, ITEM_ID), len(rank)))
+                    if it.data(0, ITEM_ID) in by_id and by_id[it.data(0, ITEM_ID)].watch] for f in self.tree.folder_items()]
+        wanted = live_first([r for rows in starred for r in rows])
         have = [fav.child(j).data(0, ITEM_ID) for j in range(fav.childCount()) if fav.child(j).data(0, KIND) == "favorite"]
         if have != [r.gid for r in wanted]:
             current = self.tree.currentItem()
