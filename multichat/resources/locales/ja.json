@@ -480,5 +480,6 @@
   "or a new folder": "または新しいフォルダ",
   "Reading your follows…": "フォロー一覧を読み込み中…",
   "No channel was ticked": "チャンネルが選択されていません",
-  "{n} groups added": "{n} 個のグループを追加しました"
+  "{n} groups added": "{n} 個のグループを追加しました",
+  "NEW": "新規"
 }

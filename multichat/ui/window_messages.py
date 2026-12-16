@@ -101,6 +101,7 @@ class MessagesMixin:
             # where the platform doesn't flag a chatter's first message itself: derive it from this session
             if not get_platform(msg.platform).marks_first_chat and not msg.event and msg.parts and self.first_chatters.is_first(msg):
                 msg.event, msg.event_text = "notice", _("First message in this session")
+                msg.first_chat = True
             panels = self.panels_for(msg)
             for pn in panels:  # stream summary when the group is disconnected
                 if pn.stats is None:

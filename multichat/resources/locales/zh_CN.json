@@ -480,5 +480,6 @@
   "or a new folder": "或新建文件夹",
   "Reading your follows…": "正在读取你的关注…",
   "No channel was ticked": "未勾选任何频道",
-  "{n} groups added": "已添加 {n} 个分组"
+  "{n} groups added": "已添加 {n} 个分组",
+  "NEW": "新"
 }

@@ -77,6 +77,8 @@ FAILURE_NOTIFY_BATCH = 8
 COMPACT_AFTER = 8000
 MENTION_BG = "#4d1b26"  # lines that name you (the account you are logged in with)
 KEYWORD_BG = "#173a47"  # lines with one of your highlight words (View → Highlight words)
+FIRST_BG = "#1d3a24"  # a chatter's first message (greenish), see ChatMessage.first_chat
+FIRST_LABEL_BG = "#2e8b57"
 
 
 def own_pattern(name: str):
@@ -796,6 +798,8 @@ class ChatView(QTextBrowser):
             bg = alerts.COLORS[m.event][0] if m.event and alerts.is_alert(m, self.alerts_cfg) else None
             if bg is None and self.mentions_me(m):
                 bg = MENTION_BG
+            elif bg is None and m.first_chat:
+                bg = FIRST_BG
             elif bg is None and self.keyword_hit(m):
                 bg = KEYWORD_BG
             out.append((m.uid, self.message_html(m), bg))
@@ -935,6 +939,10 @@ class ChatView(QTextBrowser):
         if selected:
             name_style += ";background:#3a3a55"
         name = f"<a href='msg:' style='{name_style}'>{html.escape(m.user)}</a>"  # see message_at()
+        if m.first_chat:
+            label = html.escape(_("NEW"))
+            name = (f"<span style='background:{FIRST_LABEL_BG};color:#fff;font-weight:bold;font-size:small'>"
+                    f"&nbsp;👋 {label}&nbsp;</span> {name}")
         head = f"<span style='color:#888'>{ts}</span> {badge} "
         if m.event:
             title = html.escape(alerts.headline(m))

@@ -133,6 +133,17 @@ def test_channel_points_bits_and_first_messages_are_marked(monkeypatch):
     assert one("bits=100;first-msg=1", "Cheer100 nice") == ("bits", "Viewer cheered 100 bits")  # bits come first
 
 
+def test_first_message_flag(monkeypatch):
+    """Twitch's first-msg tag (or a user-intro) marks the message for the chat view's highlight."""
+    def first(tags):
+        got = _read(f"@{tags};display-name=Viewer;id=b2;room-id=1;user-id=7 "
+                    f":viewer!viewer@viewer.tmi.twitch.tv PRIVMSG #examplechan :hi", monkeypatch)
+        return got[0].first_chat
+
+    assert first("first-msg=1") and first("msg-id=user-intro")
+    assert not first("first-msg=0") and not first("msg-id=highlighted-message")
+
+
 def test_notices_render_as_a_plain_line_and_are_no_alert(_session_qapplication):
     from multichat.chat import alerts
     from multichat.chat.models import ChatMessage

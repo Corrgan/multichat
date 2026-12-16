@@ -48,6 +48,9 @@ class ChatMessage:
     shared_id: str = ""
     # translation into the app language (chat/translate.py), shown above the original
     translation: str = ""
+    # the chatter's first message (Twitch flags it itself, Kick/YouTube: first in this session) –
+    # the chat view highlights the line and puts a "NEW" label before the name
+    first_chat: bool = False
 
     def __post_init__(self) -> None:
         # Everything here comes from a platform's servers. They limit lengths themselves
