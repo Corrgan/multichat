@@ -233,7 +233,8 @@ class WebLogins:
         if not sapisid:
             raise NotLoggedIn(_("No YouTube website login – take it over under Accounts"))
         ts = str(int(time.time()))
-        digest = hashlib.sha1(f"{ts} {sapisid} {YOUTUBE}".encode()).hexdigest()
+        # SAPISIDHASH mandates SHA-1 from Google – not a security hash, hence usedforsecurity=False (Bandit B324).
+        digest = hashlib.sha1(f"{ts} {sapisid} {YOUTUBE}".encode(), usedforsecurity=False).hexdigest()
         return {"Authorization": f"SAPISIDHASH {ts}_{digest}", "X-Origin": YOUTUBE, "Origin": YOUTUBE,
                 "X-Goog-AuthUser": "0", "User-Agent": BROWSER_UA, "Content-Type": "application/json",
                 "Cookie": "; ".join(f"{k}={v}" for k, v in jar.items())}
