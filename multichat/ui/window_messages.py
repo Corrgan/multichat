@@ -92,6 +92,7 @@ class MessagesMixin:
                 continue
             if isinstance(msg, PollState):
                 self.poll_box_state(msg)
+                self.prediction_state(msg)
                 continue
             self.note_shared(msg)
             if msg.shared_id and not self.panels_for(msg):

@@ -451,6 +451,15 @@ class PollMixin:
         self.run(self.accounts["twitch"].create_prediction(title, outcomes, seconds), then=started,
                  label=_("Prediction started"))
 
+    def prediction_state(self, state) -> None:
+        """The platform reports a poll/prediction: ours may have ended elsewhere (website, a
+        moderator, Twitch itself) – then the bar above the input goes."""
+        p = self.prediction
+        if (p and state.platform == "twitch" and state.kind == "prediction" and state.id == p["id"]
+                and state.status == "ended"):
+            self.prediction = None
+            self.prediction_bar.hide()
+
     def prediction_action(self, status: str, winner: int | None = None) -> None:
         p = self.prediction
         if not p:
