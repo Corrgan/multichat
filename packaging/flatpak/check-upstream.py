@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compare all monitored native versions with Flathub's mpv manifest.
 
+FFmpeg is the exception: Flathub's mpv uses the runtime's FFmpeg and builds none, so ours is compared
+with the latest point release of the same branch in FFmpeg's own repository (n9.0.2 → n9.0.x).
+
 Exit 0: complete comparison, same versions. Exit 1: complete comparison, different
 versions (not necessarily newer). Exit 2: unknown because input/network parsing failed.
 Unsupported formats fail closed; this stdlib checker is not a general YAML parser.
@@ -20,6 +23,8 @@ from pathlib import Path
 OURS = Path(__file__).resolve().parent / "io.github.Corrgan.MultiChat.yml"
 API = "https://api.github.com/repos/flathub/io.mpv.Mpv"
 RAW = "https://raw.githubusercontent.com/flathub/io.mpv.Mpv"
+FFMPEG_API = "https://api.github.com/repos/FFmpeg/FFmpeg"
+NOT_FROM_FLATHUB = ("ffmpeg",)  # not read from Flathub's manifest, whether it builds it or not
 MODULES = ("luajit", "libass", "ffmpeg", "libplacebo", "hwdata", "libdisplay-info", "mpv", "deno")
 GIT_ORIGINS = {
     "luajit": {"https://github.com/openresty/luajit2.git"},
@@ -28,15 +33,20 @@ GIT_ORIGINS = {
     "libplacebo": {"https://code.videolan.org/videolan/libplacebo.git"},
     "mpv": {"https://github.com/mpv-player/mpv.git"},
 }
-ARCHIVE_URLS = {
-    "hwdata": r"https://github\.com/vcrhonek/hwdata/archive/refs/tags/v(\d+(?:\.\d+)+)\.tar\.gz",
+ARCHIVE_URLS = {  # per module: the accepted download URLs, group 1 = the version
+    "hwdata": (
+        r"https://github\.com/vcrhonek/hwdata/archive/refs/tags/v(\d+(?:\.\d+)+)\.tar\.gz",
+        r"https://api\.github\.com/repos/vcrhonek/hwdata/tarball/v(\d+(?:\.\d+)+)",
+    ),
     "libdisplay-info": (
-        r"https://gitlab\.freedesktop\.org/emersion/libdisplay-info/-/archive/"
-        r"(\d+(?:\.\d+)+)/libdisplay-info-\1\.tar\.gz"
+        (r"https://gitlab\.freedesktop\.org/emersion/libdisplay-info/-/archive/"
+         r"(\d+(?:\.\d+)+)/libdisplay-info-\1\.tar\.gz"),
+        (r"https://gitlab\.freedesktop\.org/emersion/libdisplay-info/-/releases/"
+         r"(\d+(?:\.\d+)+)/downloads/libdisplay-info-\1\.tar\.xz"),
     ),
     "deno": (
-        r"https://github\.com/denoland/deno/releases/download/v(\d+(?:\.\d+)+)/"
-        r"deno-(?:x86_64|aarch64)-unknown-linux-gnu\.zip"
+        (r"https://github\.com/denoland/deno/releases/download/v(\d+(?:\.\d+)+)/"
+         r"deno-(?:x86_64|aarch64)-unknown-linux-gnu\.zip"),
     ),
 }
 LUAJIT_INCLUDE = "shared-modules/luajit/luajit.json"
@@ -133,7 +143,7 @@ def _version(name: str, sources: list[dict]) -> str:
                 if kind == "file" and "path" in source:
                     continue  # e.g. mpv's local metainfo
                 raise ManifestError(f"{name}: source lacks a URL")
-            match = re.fullmatch(ARCHIVE_URLS.get(name, r"(?!)"), source["url"])
+            match = next(filter(None, (re.fullmatch(p, source["url"]) for p in ARCHIVE_URLS.get(name, ()))), None)
             if not match or not re.fullmatch(r"[0-9a-f]{64}", source.get("sha256", "")):
                 raise ManifestError(f"{name}: unrecognized or unpinned download")
             candidates.append(match.group(1))
@@ -200,12 +210,13 @@ def _include_path(base: str, raw: str) -> str:
 
 
 def versions(manifest: str, include: Callable[[str], dict | str] | None = None,
-             ignored_includes: tuple[str, ...] = ()) -> dict[str, str]:
+             ignored_includes: tuple[str, ...] = (), skip: tuple[str, ...] = ()) -> dict[str, str]:
     """Extract every monitored module or raise instead of silently comparing a subset.
 
     Modules may be nested (`modules:` inside a module) and the upstream manifest includes
     whole module files (modules/*.yaml, themselves with nested modules) and LuaJIT from
-    shared-modules; include(path) returns a YAML file's text or the shared JSON module."""
+    shared-modules; include(path) returns a YAML file's text or the shared JSON module.
+    skip: monitored modules that are neither read nor required here."""
     lines = _lines(manifest)
     root = _key(lines, "modules")
     if root is None:
@@ -261,7 +272,7 @@ def versions(manifest: str, include: Callable[[str], dict | str] | None = None,
 
     def module(block: list[str], name_field, base: str, depth: int) -> None:
         name = _scalar(name_field.group(1))
-        if name in MODULES:
+        if name in MODULES and name not in skip:
             if any(re.match(r"name:", line) for line in block[1:]):
                 raise ManifestError(f"{name}: duplicate module name field")
             record(name, _sources(_canonical(block)))
@@ -270,7 +281,7 @@ def versions(manifest: str, include: Callable[[str], dict | str] | None = None,
             walk(_items(block, nested), base, depth + 1)
 
     walk(_items(lines, root), "", 0)
-    missing = set(MODULES) - out.keys()
+    missing = set(MODULES) - set(skip) - out.keys()
     if missing:
         raise ManifestError("Missing monitored modules: " + ", ".join(sorted(missing)))
     return out
@@ -295,21 +306,51 @@ def upstream_versions() -> dict[str, str]:
             raise ManifestError("Unrecognized shared-modules provenance")
         return _json(_get(f"https://raw.githubusercontent.com/flathub/shared-modules/{subrevision}/luajit/luajit.json"))
 
-    return versions(_get(f"{RAW}/{revision}/io.mpv.Mpv.yaml"), include=include)
+    return versions(_get(f"{RAW}/{revision}/io.mpv.Mpv.yaml"), include=include, skip=NOT_FROM_FLATHUB)
+
+
+def ffmpeg_branch(tag: str) -> str:
+    """Our release tag → its branch ("n9.0.2" → "n9.0")."""
+    match = re.fullmatch(r"(n\d+\.\d+)(?:\.\d+)?", tag)
+    if not match:
+        raise ManifestError(f"ffmpeg: not a release tag: {tag}")
+    return match.group(1)
+
+
+def latest_ffmpeg(branch: str) -> str:
+    """The highest point release tag of an FFmpeg branch (no -dev or -rc tags)."""
+    url = f"{FFMPEG_API}/git/matching-refs/tags/{branch}"
+    refs = _json(_get(url))
+    releases = {}
+    for ref in refs if isinstance(refs, list) else []:
+        name = ref.get("ref") if isinstance(ref, dict) else None
+        match = re.fullmatch(rf"refs/tags/({re.escape(branch)}(?:\.(\d+))?)", name) if isinstance(name, str) else None
+        if match:
+            releases[int(match.group(2) or 0)] = match.group(1)
+    if not releases:
+        raise ManifestError(f"ffmpeg: no release tag of {branch} in the answer of {url}")
+    return releases[max(releases)]
 
 
 def main() -> int:
     try:
         ours = versions(OURS.read_text(encoding="utf-8"), ignored_includes=("python-deps.json",))
         theirs = upstream_versions()
+        branch = ffmpeg_branch(ours["ffmpeg"])
+        theirs["ffmpeg"] = latest_ffmpeg(branch)
     except (OSError, ValueError, TypeError, AttributeError) as error:
         print(f"Native library comparison UNKNOWN: {error}", file=sys.stderr)
         return 2
     different = [(name, ours[name], theirs[name]) for name in MODULES if ours[name] != theirs[name]]
     for name, local, remote in different:
-        print(f"- **{name}**: we use {local!r}, Flathub's mpv uses {remote!r}")
+        if name == "ffmpeg":
+            print(f"- **ffmpeg**: we use {local!r}, the latest {branch} release of FFmpeg itself is {remote!r} "
+                  "(compared with FFmpeg, not Flathub)")
+        else:
+            print(f"- **{name}**: we use {local!r}, Flathub's mpv uses {remote!r}")
     if not different:
-        print("All monitored native library versions match Flathub's io.mpv.Mpv.")
+        print("All monitored native library versions match Flathub's io.mpv.Mpv; ffmpeg is the latest "
+              f"{branch} release of FFmpeg itself (compared with FFmpeg, not Flathub).")
     return 1 if different else 0
 
 
