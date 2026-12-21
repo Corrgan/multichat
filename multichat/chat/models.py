@@ -269,17 +269,18 @@ class Backoff:
     def __init__(self, first: float = 5, maximum: float = 120, stable: float = 60) -> None:
         self.first, self.maximum, self.stable = first, maximum, stable
         self.failures = 0
-        self.started = time.monotonic()
+        self.started: float | None = None  # when the connection came up; None while there is none
 
     def connected(self) -> None:
         self.started = time.monotonic()
 
     def next(self) -> int:
-        if time.monotonic() - self.started >= self.stable:
+        # only time spent connected counts: slow failing attempts must not start the delays over
+        if self.started is not None and time.monotonic() - self.started >= self.stable:
             self.failures = 0
         delay = min(self.maximum, self.first * 2**self.failures)
         self.failures += 1
-        self.started = time.monotonic()
+        self.started = None
         return max(1, round(delay * random.uniform(0.85, 1.15)))
 
 

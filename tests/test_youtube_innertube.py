@@ -5,6 +5,8 @@ import json
 import sys
 import types
 
+import aiohttp
+import pytest
 from aiohttp import web
 
 from multichat.chat import youtube
@@ -189,6 +191,151 @@ def test_changed_response_shape_falls_back_to_pytchat(monkeypatch):
 
     asyncio.run(run())
     assert len(polls) == 5 and len(created) == 1  # gave up after 5 tries, pytchat was started
+
+
+class _Resp:
+    def __init__(self, status=200, data=None):
+        self.status, self.data = status, data
+
+    async def text(self):
+        return PAGE
+
+    async def json(self, content_type=None):
+        return self.data
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+def _run_offline(monkeypatch, post, rounds=3, page_status=200):
+    """run_youtube against a fake session and clock: every failing request takes 20 s.
+    → (reconnect delays, pytchat starts, messages, statuses)"""
+    from multichat.chat import models
+
+    now, delays, created, got, statuses = [1000.0], [], [], [], []
+    monkeypatch.setattr(models, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(models.random, "uniform", lambda a, b: 1.0)
+    monkeypatch.delenv("MULTICHAT_YT_CHAT", raising=False)
+
+    class Session:
+        def __init__(self, **kw):
+            pass
+
+        def get(self, *a, **kw):
+            return _Resp(page_status)
+
+        def post(self, *a, **kw):
+            try:
+                return post()
+            except BaseException:
+                now[0] += 20
+                raise
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    class FakeChat:
+        def is_alive(self):
+            return False
+
+        def terminate(self):
+            pass
+
+    async def fake_sleep(seconds, _real=asyncio.sleep):
+        if statuses and statuses[-1].startswith(("error:", "stream ended")):
+            delays.append(seconds)
+            if len(delays) >= rounds:
+                raise asyncio.CancelledError
+        await _real(0)
+
+    monkeypatch.setattr(it.aiohttp, "ClientSession", Session)
+    monkeypatch.setattr(it.asyncio, "sleep", fake_sleep)
+    monkeypatch.setitem(sys.modules, "pytchat", types.SimpleNamespace(
+        create=lambda **kw: created.append(kw) or FakeChat(), DefaultProcessor=object))
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(youtube.run_youtube("vid12345678", got.append, lambda p, t, **kw: statuses.append(t.format(**kw))))
+    return delays, len(created), got, statuses
+
+
+def _raise(exc):
+    def post():
+        raise exc
+    return post
+
+
+@pytest.mark.parametrize("post", [
+    _raise(aiohttp.ClientConnectionError("gone")),
+    _raise(asyncio.TimeoutError()),
+    lambda: _Resp(503),
+    lambda: _Resp(429),
+], ids=["connection", "timeout", "503", "429"])
+def test_network_and_server_errors_reconnect_with_growing_delays(monkeypatch, post):
+    delays, pytchat, got, _statuses = _run_offline(monkeypatch, post)
+    assert pytchat == 0
+    assert delays == [15, 30, 60]
+    assert [m.user for m in got] == ["Alice"]  # the page repeats it on every reconnect: shown once
+
+
+@pytest.mark.parametrize("status", [503, 429])
+def test_page_server_error_does_not_switch_to_pytchat(monkeypatch, status):
+    delays, pytchat, _got, _statuses = _run_offline(monkeypatch, None, page_status=status)
+    assert pytchat == 0 and delays == [15, 30, 60]
+
+
+def test_unexpected_status_still_switches_to_pytchat(monkeypatch):
+    _delays, pytchat, _got, _statuses = _run_offline(monkeypatch, lambda: _Resp(404), rounds=1)
+    assert pytchat == 1
+
+
+@pytest.mark.parametrize("after", [1, 5], ids=["between-polls", "between-reconnects"])
+def test_disconnect_takes_effect_while_waiting(monkeypatch, after):
+    """Cancelling during the retry pause or the reconnect delay ends the reader at once."""
+    monkeypatch.delenv("MULTICHAT_YT_CHAT", raising=False)
+    posts, waits = [], []
+
+    class Session:
+        def __init__(self, **kw):
+            pass
+
+        def get(self, *a, **kw):
+            return _Resp()
+
+        def post(self, *a, **kw):
+            posts.append(1)
+            raise aiohttp.ClientConnectionError("gone")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    async def run():
+        real, waiting = asyncio.sleep, asyncio.Event()
+
+        async def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) >= (1 if after == 1 else 5):  # 4 retry pauses, then the reconnect delay
+                waiting.set()
+                await real(3600)
+            await real(0)
+
+        monkeypatch.setattr(it.aiohttp, "ClientSession", Session)
+        monkeypatch.setattr(it.asyncio, "sleep", sleep)
+        task = asyncio.ensure_future(youtube.run_youtube("vid12345678", lambda ev: None, lambda p, t, **kw: None))
+        await asyncio.wait_for(waiting.wait(), 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 1)
+
+    asyncio.run(run())
+    assert (len(posts), waits[-1] > 3) == ((1, False) if after == 1 else (5, True))
 
 
 def test_broken_page_shape_is_an_innertube_error():

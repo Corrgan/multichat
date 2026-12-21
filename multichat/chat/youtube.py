@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import time
+from collections import OrderedDict
 
 from ..core.constants import BROWSER_UA
 from .models import Backoff, ChatMessage, Emit, Part, Status, TTLCache, roles
@@ -199,7 +200,7 @@ async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
             pass
 
 
-async def _read_chat(vid: str, emit: Emit, emotes, connected) -> None:
+async def _read_chat(vid: str, emit: Emit, emotes, connected, seen: OrderedDict | None = None) -> None:
     """Own InnerTube reader; if YouTube's format no longer matches it, pytchat takes over."""
     mode = chat_reader_mode()
     if mode != "pytchat":
@@ -209,7 +210,7 @@ async def _read_chat(vid: str, emit: Emit, emotes, connected) -> None:
             return ev
 
         try:
-            await InnertubeChat(vid, YT_HEADERS, YT_COOKIES).run(emit, connected, with_emotes)
+            await InnertubeChat(vid, YT_HEADERS, YT_COOKIES, seen).run(emit, connected, with_emotes)
             return
         except ChatEnded:
             return
@@ -230,6 +231,7 @@ async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> No
     kind, target = youtube_target(value)
     backoff = Backoff(first=15)
     ended = [0]  # ended/unreachable rounds in a row for a fixed video; reset once the chat connects
+    seen: OrderedDict[str, None] = OrderedDict()  # shown message IDs, kept across reconnects
     while True:
         try:
             if kind == "video":
@@ -253,7 +255,7 @@ async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> No
                 backoff.connected()
                 ended[0] = 0
 
-            await _read_chat(vid, emit, emotes, connected)
+            await _read_chat(vid, emit, emotes, connected, seen)
             delay = 15
             if kind == "video":
                 # A finished stream left connected overnight used to load the live_chat page every 15 s; grow to 2 min.
