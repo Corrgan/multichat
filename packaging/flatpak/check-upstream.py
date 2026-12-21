@@ -12,6 +12,7 @@ import json
 import posixpath
 import re
 import sys
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -73,10 +74,13 @@ def _json(text: str):
 def _get(url: str) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": "MultiChat-native-version-check",
                                                  "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        if getattr(response, "status", 200) != 200:
-            raise ManifestError("Upstream response was not HTTP 200")
-        data = response.read(MAX_RESPONSE + 1)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            if getattr(response, "status", 200) != 200:
+                raise ManifestError(f"Upstream response was not HTTP 200: {url}")
+            data = response.read(MAX_RESPONSE + 1)
+    except urllib.error.HTTPError as error:
+        raise ManifestError(f"HTTP {error.code} {error.reason}: {url}") from error
     if len(data) > MAX_RESPONSE:
         raise ManifestError("Upstream response exceeds the size limit")
     return data.decode("utf-8")
@@ -291,7 +295,7 @@ def upstream_versions() -> dict[str, str]:
             raise ManifestError("Unrecognized shared-modules provenance")
         return _json(_get(f"https://raw.githubusercontent.com/flathub/shared-modules/{subrevision}/luajit/luajit.json"))
 
-    return versions(_get(f"{RAW}/{revision}/io.mpv.Mpv.yml"), include=include)
+    return versions(_get(f"{RAW}/{revision}/io.mpv.Mpv.yaml"), include=include)
 
 
 def main() -> int:

@@ -34,7 +34,7 @@ def http(monkeypatch, module, manifest=REMOTE, *, error=None, submodule=None, in
             raise error
         if url == f"{module.API}/git/ref/heads/master":
             body = json.dumps({"object": {"type": "commit", "sha": PARENT}}).encode()
-        elif url == f"{module.RAW}/{PARENT}/io.mpv.Mpv.yml":
+        elif url == f"{module.RAW}/{PARENT}/io.mpv.Mpv.yaml":
             body = manifest.encode() if isinstance(manifest, str) else manifest
         elif url == f"{module.API}/contents/shared-modules?ref={PARENT}":
             body = json.dumps(submodule or {
@@ -98,6 +98,14 @@ def test_network_error_is_unknown(monkeypatch, capsys, error):
     assert module.main() == 2
     out = capsys.readouterr()
     assert "UNKNOWN" in out.err and not out.out
+
+
+def test_http_error_names_the_url(monkeypatch, capsys):
+    module = checker()
+    http(monkeypatch, module, error=HTTPError("https://example.invalid", 404, "Not Found", {}, None))
+    assert module.main() == 2
+    err = capsys.readouterr().err
+    assert "HTTP 404 Not Found" in err and f"{module.API}/git/ref/heads/master" in err
 
 
 @pytest.mark.parametrize("body", [
