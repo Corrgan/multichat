@@ -273,6 +273,7 @@ async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> Non
                             _handle_event(name, data, slug, emit, emotes)
                     except Exception as e:  # noqa: BLE001
                         log.debug("Kick %s: event %s skipped: %s", slug, name, e)
+                raise ConnectionError("Kick closed the connection")  # an orderly close just ends the loop
         except asyncio.CancelledError:
             raise
         except KickKeyRejected as e:

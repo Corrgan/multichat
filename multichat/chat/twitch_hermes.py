@@ -44,6 +44,7 @@ POLL = 5.0  # seconds between looks at the connected channels
 KEEPALIVE_BUFFER = 5.0  # seconds on top of the announced keepalive before the connection counts as dead
 WELCOME_TIMEOUT = 10.0
 DEFAULT_KEEPALIVE = 15
+STABLE = 60.0  # a reconnect request sooner than this after the welcome gets the growing delay
 CLOSE_TIMEOUT = 0.5  # don't hold up the shutdown waiting for the closing handshake
 # kind → the EventSub subscription that brings it for your own channel
 EVENTSUB_TYPES = {"poll": "channel.poll.begin", "prediction": "channel.prediction.begin",
@@ -95,7 +96,8 @@ class HermesClient:
             backoff.connected()
             subs: dict[str, tuple[str, str]] = {}  # subscription ID → (login, kind)
             joined: set[str] = set()
-            last, due = time.monotonic(), 0.0
+            started = last = time.monotonic()
+            due = 0.0
             while True:
                 if time.monotonic() >= due:
                     logins = set(self.channels().values())
@@ -112,6 +114,9 @@ class HermesClient:
                 if raw is not None:
                     last = now
                     if not self._handle(raw, subs):
+                        if now - started < STABLE:
+                            raise ConnectionError("asked to reconnect right after connecting")
+                        backoff.failures = 0  # it held: the next trouble starts with a short delay
                         return
                 elif now - last > keepalive + KEEPALIVE_BUFFER:
                     raise ConnectionError("no keepalive from Twitch Hermes – reconnecting")
