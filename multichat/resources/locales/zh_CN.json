@@ -498,5 +498,8 @@
   "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform}：无法续期登录 – MultiChat 会重试，你仍处于登录状态（{error}）",
   "Chat log could not be written: {error}": "无法写入聊天记录：{error}",
   "Could not save the developer apps": "无法保存开发者应用",
-  "A folder called “{name}” already exists": "已经有名为“{name}”的文件夹"
+  "A folder called “{name}” already exists": "已经有名为“{name}”的文件夹",
+  "Switch group": "切换分组",
+  "Next group": "下一个分组",
+  "Previous group": "上一个分组"
 }

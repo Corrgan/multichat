@@ -453,6 +453,17 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.sidebar_action.setCheckable(True)
         self.sidebar_action.setChecked(bool(self.config.get("sidebar", True)))
         self.sidebar_action.toggled.connect(self.toggle_sidebar)
+        switch = view.addMenu(_("Switch group"))
+        for label, keys, step in ((_("Next group"), ("Ctrl+Tab",), 1),
+                                  (_("Previous group"), ("Ctrl+Shift+Tab", "Ctrl+Shift+Backtab"), -1)):
+            a = switch.addAction(label)
+            a.setShortcuts([QKeySequence(k) for k in keys])
+            a.triggered.connect(lambda _checked=False, s=step: self.step_group(s))
+        switch.addSeparator()
+        for n in range(1, 10):
+            a = switch.addAction(_("Group {n}").format(n=n))  # the n-th tab
+            a.setShortcut(QKeySequence(f"Ctrl+{n}"))
+            a.triggered.connect(lambda _checked=False, i=n - 1: self.switch_group(i))
         view.addAction(_("Connect all groups")).triggered.connect(self.connect_all)
         view.addAction(_("Disconnect everything")).triggered.connect(self.disconnect_all)
         view.addSeparator()

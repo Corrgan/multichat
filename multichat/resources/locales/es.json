@@ -498,5 +498,8 @@
   "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform}: no se pudo renovar la sesión – MultiChat lo intentará de nuevo, la sesión sigue iniciada ({error})",
   "Chat log could not be written: {error}": "No se pudo escribir el registro del chat: {error}",
   "Could not save the developer apps": "No se pudieron guardar las apps de desarrollador",
-  "A folder called “{name}” already exists": "Ya existe una carpeta llamada «{name}»"
+  "A folder called “{name}” already exists": "Ya existe una carpeta llamada «{name}»",
+  "Switch group": "Cambiar de grupo",
+  "Next group": "Grupo siguiente",
+  "Previous group": "Grupo anterior"
 }

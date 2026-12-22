@@ -498,5 +498,8 @@
   "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform}: ログインを更新できませんでした – MultiChat が再試行します。ログインは維持されます（{error}）",
   "Chat log could not be written: {error}": "チャットログを書き込めませんでした: {error}",
   "Could not save the developer apps": "開発者アプリを保存できませんでした",
-  "A folder called “{name}” already exists": "「{name}」というフォルダはすでにあります"
+  "A folder called “{name}” already exists": "「{name}」というフォルダはすでにあります",
+  "Switch group": "グループを切り替え",
+  "Next group": "次のグループ",
+  "Previous group": "前のグループ"
 }
