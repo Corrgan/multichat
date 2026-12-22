@@ -10,6 +10,7 @@ from ..core.config import new_id
 from ..core.i18n import _
 from .groups import config_sources
 from .sidebar import GroupRow, GroupSidebar, merge_saved_order
+from .widgets import plain_text
 from .window_groups import live_icon
 
 
@@ -180,8 +181,8 @@ class SidebarMixin:
         inside = [g for g in self.catalog if g["folder"] == fid]
         if inside and QMessageBox.question(
             self, _("Delete folder"),
-            _("Delete the folder “{name}”? Its {n} groups move to “{target}”.").format(
-                name=self.folder_title(folder), n=len(inside), target=self.folder_title(target)),
+            plain_text(_("Delete the folder “{name}”? Its {n} groups move to “{target}”.").format(
+                name=self.folder_title(folder), n=len(inside), target=self.folder_title(target))),
         ) != QMessageBox.StandardButton.Yes:
             return
         for g in inside:
@@ -240,8 +241,8 @@ class SidebarMixin:
             self.remove_group(panel)  # asks itself; the last open group stays
             return
         title = self.group_title(cfg)
-        if QMessageBox.question(self, _("Remove group"), _("Remove the group “{name}” and its channel list?").format(name=title)
-                                ) != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, _("Remove group"), plain_text(
+                _("Remove the group “{name}” and its channel list?").format(name=title))) != QMessageBox.StandardButton.Yes:
             return
         self.catalog.remove(cfg)
         self.sidebar_changed()

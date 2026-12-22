@@ -18,6 +18,7 @@ from .chat_view import MAX_ANIMATED, ChatView
 from .groups import GroupPanel, normalize_channel, uptime_text, viewers_text
 from .moderation import ActionBar
 from .poll_box import PollBox
+from .widgets import plain_text
 
 log = logging.getLogger("multichat")
 
@@ -288,7 +289,8 @@ class GroupsMixin:
         if len(self.panels) <= 1:
             return
         if panel.keys() and QMessageBox.question(
-            self, _("Remove group"), _("Remove the group “{name}” and its channel list?").format(name=panel.title())
+            self, _("Remove group"), plain_text(
+                _("Remove the group “{name}” and its channel list?").format(name=panel.title()))
         ) != QMessageBox.StandardButton.Yes:
             return
         gid = panel.gid

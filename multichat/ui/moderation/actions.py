@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
 from ...chat.models import ChatMessage, Deletion
 from ...core.i18n import _
 from ...platforms import display_name
+from ..widgets import plain_text
 from .store import ModNotes, ModState, UserHistory
 from .util import profile_url
 
@@ -200,9 +201,9 @@ class ModActions(QObject):
             answer = QMessageBox.question(
                 self.win,
                 _("Ban"),
-                _("Permanently ban {user} on {platform}?").format(
+                plain_text(_("Permanently ban {user} on {platform}?").format(
                     user=msg.user, platform=f"{display_name(msg.platform)} · {msg.channel}"
-                ),
+                )),
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return

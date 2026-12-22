@@ -13,6 +13,12 @@ from PyQt6.QtWidgets import (
 from ..core.i18n import _
 
 
+def plain_text(text: str) -> str:
+    """For tooltips and message boxes, which show anything that looks like HTML as HTML (and offer no
+    setting for it everywhere): stream titles, names and emote codes are text."""
+    return Qt.convertFromPlainText(text, Qt.WhiteSpaceMode.WhiteSpaceNormal) if Qt.mightBeRichText(text) else text
+
+
 class CopyLabel(QLabel):
     """Status line: shows a possibly shortened text; right-click copies the full one."""
 
@@ -20,6 +26,7 @@ class CopyLabel(QLabel):
         super().__init__()
         self.max_chars = max_chars
         self.full = ""
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
@@ -29,7 +36,7 @@ class CopyLabel(QLabel):
         self.full = text
         shown = text if not self.max_chars or len(text) <= self.max_chars else text[: self.max_chars - 1] + "…"
         self.setText(shown)
-        self.setToolTip(f"{text}\n\n" + _("Right-click → copy") if text and text != "–" else "")
+        self.setToolTip(plain_text(f"{text}\n\n" + _("Right-click → copy")) if text and text != "–" else "")
 
     def _menu(self, pos) -> None:
         m = QMenu(self)

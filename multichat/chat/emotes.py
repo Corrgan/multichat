@@ -49,6 +49,16 @@ def _https(url: str) -> str | None:
     return url if url.startswith("https://") else None
 
 
+# 7TV and FFZ name the image server in their answers (BTTV's is fixed). Only their own servers are
+# accepted: the overlay's browser loads these addresses itself, without the checks of ui/image_io.py.
+_OWN_SERVER_RE = re.compile(r"https://(?:[a-z0-9-]+\.)*(?:7tv\.app|7tv\.io|frankerfacez\.com)/", re.IGNORECASE)
+
+
+def _own_server(url: str) -> str | None:
+    url = _https(url)
+    return url if url and _OWN_SERVER_RE.match(url) else None
+
+
 class EmoteStore:
     def __init__(self, session: Callable[[], aiohttp.ClientSession], formats: list[str] | None = None) -> None:
         self._session = session
@@ -189,7 +199,7 @@ class EmoteStore:
     # ---- 7TV ------------------------------------------------------------- #
     def _7tv_url(self, emote: dict) -> str | None:
         host = (emote.get("data") or {}).get("host") or {}
-        base = _https(str(host.get("url") or ""))
+        base = _own_server(str(host.get("url") or ""))
         if not base:
             return None
         names = {f.get("name") for f in host.get("files") or []}
@@ -240,7 +250,7 @@ class EmoteStore:
                 continue
             for e in s.get("emoticons") or []:
                 urls = e.get("urls") or {}
-                url = _https(str(urls.get("2") or urls.get("1") or ""))
+                url = _own_server(str(urls.get("2") or urls.get("1") or ""))
                 if e.get("name") and url:
                     out[e["name"]] = url
         return out
