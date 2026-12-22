@@ -76,7 +76,7 @@ from .incoming import IncomingEvents
 from .live_watch import LiveWatch
 from .moderation import ModActions, ModNotes
 from .poll import PollMixin
-from .sidebar import GroupSidebar  # noqa: F401  (type of self.sidebar)
+from .sidebar import FAVORITES_ID, GroupSidebar  # noqa: F401  (type of self.sidebar)
 from .translation import Translations
 from .vote import VoteMixin
 from .watchdog import Watchdog
@@ -246,6 +246,8 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.config["groups"] = [dict(g) for g in self.catalog]
         self.config["folders"] = self.folders
         self.config["sidebar"] = self.sidebar_action.isChecked()
+        folders = {FAVORITES_ID, *(f["id"] for f in self.folders)}  # deleted folders are forgotten
+        self.config["collapsed_folders"] = [i for i in self.sidebar.collapsed() if i in folders]
         self.config["active_group"] = self.panels.index(self.active_panel())
         self.config["side_by_side"] = self.side_action.isChecked()
         first = self.panels[0]  # older versions read this – keeps a downgrade working
@@ -308,6 +310,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.video_action.setChecked(video_on)
         self.toggle_video(video_on, resize=False)
         self.resize((1300 if video_on else 520) + (230 if self.config.get("sidebar", True) else 0), 820 if video_on else 780)
+        self.apply_sidebar_width()  # again: the window has its size now
         self.tabs.setCurrentIndex(min(self.config.get("active_group", 0), len(self.panels) - 1))
         self.side_action.setChecked(bool(self.config.get("side_by_side")) and len(self.panels) > 1)
         self._show_panels()
@@ -430,7 +433,8 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.main_split.addWidget(self.sidebar)
         self.main_split.addWidget(content)
         self.main_split.setStretchFactor(1, 1)
-        self.main_split.setSizes([230, 1000])
+        self.main_split.splitterMoved.connect(self._sidebar_dragged)
+        self.apply_sidebar_width()
         self.setCentralWidget(self.main_split)
         self.statusBar().showMessage(_("Tip: click a name to select the user, right-click it for the menu."), 8000)
 
@@ -448,7 +452,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.sidebar_action = view.addAction(_("Group sidebar"))
         self.sidebar_action.setCheckable(True)
         self.sidebar_action.setChecked(bool(self.config.get("sidebar", True)))
-        self.sidebar_action.toggled.connect(lambda on: (self.sidebar.setVisible(on), self._schedule_save()))
+        self.sidebar_action.toggled.connect(self.toggle_sidebar)
         view.addAction(_("Connect all groups")).triggered.connect(self.connect_all)
         view.addAction(_("Disconnect everything")).triggered.connect(self.disconnect_all)
         view.addSeparator()
