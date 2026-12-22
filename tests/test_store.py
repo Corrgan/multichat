@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from multichat.accounts.store import FileBackend, KeyringBackend, SecretStore
+from multichat.accounts.store import FileBackend, KeyringBackend, SecretStore, choose_backend
 
 
 class FakeKeyring:
@@ -204,3 +204,84 @@ def test_keyring_only_mode_never_overwrites_what_it_could_not_read(tmp_path):
     kr.away = False
     assert s.replace("kick", _login("kick"))
     assert set(start().all()) == {"twitch", "youtube", "kick"} and not list(tmp_path.iterdir())
+
+
+def _installed(monkeypatch, kr, mode="auto"):
+    """What the keyring library would pick on this system – never the real one."""
+    import keyring
+
+    monkeypatch.setenv("MULTICHAT_SECRETS", mode)
+    monkeypatch.setattr(keyring, "get_keyring", lambda: kr)
+
+
+class Installed(FakeKeyring):
+    priority = 5
+
+
+class LockedShut(Installed):
+    def get_password(self, service, key):
+        raise RuntimeError("the unlock dialog was dismissed")
+
+
+def _unusable(kind):
+    from keyring.backends import fail
+
+    if kind == "none installed":
+        return fail.Keyring()
+    if kind == "locked":
+        return LockedShut()
+    kr = Installed()
+    if kind == "no priority":
+        kr.priority = 0
+    else:
+        kr.backends = []  # a chain without a member
+    return kr
+
+
+@pytest.mark.parametrize("mode", ["auto", "keyring"])
+def test_a_working_keyring_is_chosen(tmp_path, monkeypatch, mode):
+    kr = Installed()
+    _installed(monkeypatch, kr, mode)
+    backend, files = choose_backend(tmp_path)
+    s = SecretStore("tokens", backend, files)
+    s.replace("twitch", _login("secret"))
+    assert json.loads(kr.items[("multichat", "tokens")]) == {"twitch": _login("secret")}
+    assert not list(tmp_path.iterdir()) and backend.strict is (mode == "keyring")
+
+
+@pytest.mark.parametrize("kind", ["none installed", "locked", "no priority", "empty chain"])
+def test_without_a_usable_keyring_the_file_is_chosen(tmp_path, monkeypatch, kind):
+    FileBackend(tmp_path).save("tokens", {"twitch": _login("kept")})
+    kr = _unusable(kind)
+    _installed(monkeypatch, kr)
+    backend, files = choose_backend(tmp_path)
+    s = SecretStore("tokens", backend, files)
+    assert s.backend_name == "file" and s.get("twitch") == _login("kept")  # still logged in
+    s.replace("kick", _login("kick"))
+    assert set(json.loads(files.path("tokens").read_text())) == {"twitch", "kick"}
+    assert not getattr(kr, "items", None)  # nothing went into the unusable keyring
+
+
+def test_the_file_setting_never_asks_the_keyring(tmp_path, monkeypatch):
+    import keyring
+
+    monkeypatch.setenv("MULTICHAT_SECRETS", "file")
+    monkeypatch.setattr(keyring, "get_keyring", lambda: pytest.fail("the keyring was asked"))
+    backend, files = choose_backend(tmp_path)
+    assert backend is files
+
+
+class Forgetful(FakeKeyring):
+    """Takes entries without an error and keeps nothing."""
+
+    def set_password(self, service, key, value):
+        pass
+
+
+@pytest.mark.parametrize("kr", [FakeKeyring(fail_writes=True), Forgetful()], ids=["refuses", "keeps nothing"])
+def test_a_move_into_the_keyring_that_fails_keeps_the_file(tmp_path, kr):
+    files = FileBackend(tmp_path)
+    files.save("tokens", {"twitch": _login("only copy")})
+    s = SecretStore("tokens", KeyringBackend(kr), files)
+    assert s.get("twitch") == _login("only copy") and s.backend_name == "file"
+    assert json.loads(files.path("tokens").read_text()) == {"twitch": _login("only copy")}
