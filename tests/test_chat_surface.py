@@ -492,6 +492,17 @@ def test_double_and_triple_click(make):
     assert v.selected_text().rstrip("\n") == lines_named(v)[2]
 
 
+def test_a_double_click_on_a_line_that_is_being_laid_out_again(make):
+    """Below the last line and between two of them nothing else has built the document yet."""
+    v = make([message(i) for i in range(6)])
+    row, y = v._shown[-1]
+    for pos in (QPoint(200, y + row.height + 5), QPoint(60, y - 1), QPoint(60, 1)):
+        v.update_messages(v.msgs)  # e.g. deleted: rendered again in the next turn of the event loop
+        assert all(r.doc is None for r in v.rows)
+        QApplication.sendEvent(v.viewport(), QMouseEvent(QEvent.Type.MouseButtonDblClick, QPointF(pos), LEFT, LEFT, NO))
+        drawn(v)
+
+
 def test_dragging_after_a_double_click_extends_by_words(make):
     v = make([message(i, "alpha beta gamma delta") for i in range(6)])
     uid = v.msgs[2].uid

@@ -1014,6 +1014,7 @@ class ChatSurface(QListView):
 
     def _word_at(self, spot):
         row, at = spot
+        self._build(row)  # QTextCursor(None) ends the program
         cursor = QTextCursor(row.doc)
         cursor.setPosition(min(at, row.doc.characterCount() - 1))
         cursor.select(QTextCursor.SelectionType.WordUnderCursor)
