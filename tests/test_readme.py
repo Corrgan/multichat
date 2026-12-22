@@ -14,3 +14,7 @@ def test_names_the_oldest_javascript_runtimes_yt_dlp_takes():
     assert f"Deno ≥ {deno[0]}.{deno[1]}" in README
     # Debian and Ubuntu package an older Node.js: no install line may suggest it is enough
     assert "apt install libmpv2 nodejs" not in README
+
+def test_says_which_follows_are_shown():
+    assert "Follows aren't part of the chat" not in README
+    assert "Twitch follows" in README and "YouTube subscribers" in README
