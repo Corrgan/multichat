@@ -49,10 +49,27 @@ class SendMixin:
         return [(r.key(), r.platform, r.value(), display_name(r.platform)) for r in self.active_panel().all_rows()
                 if r.key() and self.accounts[r.platform].logged_in]
 
+    def _target_options(self) -> list[tuple[str, str, str, str]]:
+        """The send options the chosen target stands for: one channel, all of them ("All in this
+        group", data None) – or none while no target is chosen (its data is None as well)."""
+        if self.target.currentIndex() < 0:
+            return []
+        target = self.target.currentData()
+        return [o for o in self._send_options() if target in (None, o[0])]
+
+    def _target_chosen(self, _index: int) -> None:
+        """Chosen in the list or with "Mention" (_refresh_targets blocks the signals): stays this
+        group's target for the session."""
+        if self.target.currentIndex() >= 0:
+            self._send_choice[self.active_panel().gid] = self.target.currentData()
+
     def _refresh_targets(self) -> None:
+        """The active group's send targets with its own choice, at first all channels. A chosen
+        channel that is gone (logged out, renamed) leaves no target until it is back or another
+        one is chosen – the next message must not go to chats it wasn't meant for."""
         if not hasattr(self, "target"):
             return
-        current = self.target.currentData()
+        choice = self._send_choice.get(self.active_panel().gid)
         self.target.blockSignals(True)
         self.target.clear()
         options = self._send_options()
@@ -60,9 +77,8 @@ class SendMixin:
             self.target.addItem(_("All in this group"), None)
         for key, _p, _c, label in options:
             self.target.addItem(label, key)
-        idx = self.target.findData(current)
-        if idx >= 0:
-            self.target.setCurrentIndex(idx)
+        self.target.setPlaceholderText(_("No target chosen") if options else "")  # shown at index -1
+        self.target.setCurrentIndex(0 if choice is None else self.target.findData(choice))
         self.target.blockSignals(False)
         logged = any(self.accounts[p].logged_in for p in KEYS)
         enabled = bool(options)
@@ -79,19 +95,16 @@ class SendMixin:
     def _send_emotes(self) -> dict[str, str]:
         """Emotes for the suggestions: the ones usable in the chosen send target(s) – your
         Twitch emotes there, plus 7TV/BTTV/FFZ of the channel and global ones."""
-        target = self.target.currentData()
         out: dict[str, str] = {}
-        for key, platform, channel, _label in self._send_options():
-            if target in (None, key):
-                out.update(self.emotes.available(platform, channel))
-                out.update(self._native_emotes.get(key, {}))
+        for key, platform, channel, _label in self._target_options():
+            out.update(self.emotes.available(platform, channel))
+            out.update(self._native_emotes.get(key, {}))
         return out
 
     def _send_mentions(self) -> list[tuple[str, str]]:
         """(shown, name to mention) of the people who wrote in the chosen send target(s),
         whoever wrote last first – for the "@" suggestions. Without yourself."""
-        target = self.target.currentData()
-        keys = {key for key, _p, _c, _label in self._send_options() if target in (None, key)}
+        keys = {key for key, _p, _c, _label in self._target_options()}
         seen, names, out = set(), set(), []
         for m in reversed(self.messages.values()):
             if m.source not in keys or m.user == "?" or (m.event == "notice" and not m.parts and not m.user_id):
@@ -160,12 +173,15 @@ class SendMixin:
         text = self.input.text().strip()
         if not text:
             return
-        target = self.target.currentData()
-        options = [o for o in self._send_options() if target in (None, o[0])]
+        options = self._target_options()
         if not options:
+            self._refresh_targets()  # logged out in the background meanwhile
+            self.statusBar().showMessage(_("Choose where to send the message first") if self.target.count()
+                                         else self.input.placeholderText(), 8000)
             return
+        to_all = self.target.currentData() is None
         self.input.clear()
-        if target is None and len(options) > 1 and "@" in text:
+        if to_all and len(options) > 1 and "@" in text:
             # "All in this group" with "@name": only where the mentioned people are
             targets, unknown = route_mentions(text, self._mention_seen({o[0] for o in options}))
             listed = [o for o in options if get_platform(o[1]).lists_chatters]

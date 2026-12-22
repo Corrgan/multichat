@@ -132,6 +132,8 @@
   "Roles": "Roles",
   "Send": "Enviar",
   "Send a message … (: for emotes, @ for names)": "Enviar un mensaje … (: para emotes, @ para nombres)",
+  "No target chosen": "Ningún destino elegido",
+  "Choose where to send the message first": "Elige primero adónde enviar el mensaje",
   "Sent to {platform}": "Enviado a {platform}",
   "Set up developer apps …": "Configurar apps de desarrollador …",
   "Show / hide the channel list": "Mostrar / ocultar la lista de canales",

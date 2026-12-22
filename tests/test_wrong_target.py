@@ -6,7 +6,7 @@ from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent, QTextCursor
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
-from test_gui import app, window  # noqa: F401 – offline fixtures
+from test_gui import _wait_for, app, window  # noqa: F401 – offline fixtures
 
 from multichat.chat.models import ChatMessage, PollState
 from multichat.ui.chat_view import ChatView
@@ -217,3 +217,124 @@ def test_click_on_a_line_that_is_gone_selects_nobody(window, app):
     app.processEvents()
     _release(w.view, pos)
     assert w.mod.selected is None
+
+
+def _log_in(w, *platforms):
+    for p in platforms:
+        w.accounts[p].store.update(p, access_token="x", expires_at=9e12, user_name="Me", user_id="42")
+    w.refresh_accounts()
+
+
+def _choose(w, key):
+    w.target.setCurrentIndex(w.target.findData(key))
+    assert w.target.currentData() == key
+
+
+@pytest.fixture
+def sender(window, monkeypatch):
+    """Two groups with a Twitch and a Kick channel each, logged in to both; w.sent: what went where."""
+    w = window
+    _log_in(w, "twitch", "kick")
+    second = w.add_group()
+    for panel, channel in ((w.panels[0], "one"), (second, "two")):
+        for p in ("twitch", "kick"):
+            panel.rows[p].edit.setText(channel)
+    w.tabs.setCurrentIndex(0)
+    w.sent = []
+
+    async def send_to(platform, channel, text):
+        w.sent.append((platform, channel, text))
+
+    monkeypatch.setattr(w, "send_to", send_to)
+    return w
+
+
+def _send(w, text):
+    """What sending this text puts where."""
+    w.sent.clear()
+    w.input.setText(text)
+    w.send()
+    _wait_for(QApplication.instance(), lambda: w.sent or w.input.text())
+    return sorted(p for p, _c, _t in w.sent)
+
+
+def test_each_group_keeps_its_send_target(sender):
+    w = sender
+    first, second = w.panels
+    assert w.target.currentText() == "All in this group"
+    _choose(w, "kick:one")
+    w.tabs.setCurrentIndex(1)
+    assert w.target.currentText() == "All in this group"  # nothing chosen here yet
+    _choose(w, "twitch:two")
+    w.tabs.setCurrentIndex(0)
+    assert w.target.currentText() == "Kick" and _send(w, "only kick") == ["kick"]
+    w.tabs.moveTab(0, 1)  # dragged to another place
+    assert w.panels == [second, first]
+    for panel, key in ((first, "kick:one"), (second, "twitch:two")):
+        w.tabs.setCurrentIndex(w.panels.index(panel))
+        assert w.target.currentData() == key
+    w.side_action.setChecked(True)
+    for panel, key in ((first, "kick:one"), (second, "twitch:two")):
+        w._side_active = panel
+        w._active_changed()
+        assert w.target.currentData() == key
+    w.side_action.setChecked(False)
+    # closing the tab: its panel is reused for a new group, which has no choice; the old group keeps its own
+    gid = first.gid
+    w.close_group(first)
+    new = w.add_group()
+    assert new is first and new.gid != gid
+    for p in ("twitch", "kick"):
+        new.rows[p].edit.setText("three")
+    assert w.target.currentText() == "All in this group"
+    w.open_group(gid)
+    assert w.target.currentData() == "kick:one"
+    _choose(w, None)  # back to all: also a choice
+    w.tabs.setCurrentIndex(0)
+    w.open_group(gid)
+    assert w.target.currentText() == "All in this group" and _send(w, "all") == ["kick", "twitch"]
+
+
+@pytest.mark.parametrize("way", ["logout", "background logout", "channel changed"])
+def test_a_chosen_target_that_is_gone_sends_nothing(sender, way):
+    w = sender
+    seen = ChatMessage("twitch", "one", "Alice", "hi", user_id="1", source="twitch:one")
+    w.add_message(seen)
+    w._flush_messages()
+    w._native_emotes["twitch:one"] = {"Kappa": "https://e.invalid/kappa"}
+    _choose(w, "kick:one")
+    if way == "logout":
+        w.logout("kick")
+    elif way == "background logout":
+        w.accounts["kick"].logout()  # a refused token refresh: nobody tells the window
+    else:
+        w.panels[0].rows["kick"].edit.setText("another")
+    assert _send(w, "for kick only") == [] and w.input.text() == "for kick only"
+    assert "Choose where to send" in w.statusBar().currentMessage()
+    assert w.target.currentIndex() == -1 and w.target.placeholderText() == "No target chosen"
+    assert w._send_emotes() == {} and w._send_mentions() == []  # not those of all channels
+    w.tabs.setCurrentIndex(1)
+    w.tabs.setCurrentIndex(0)
+    assert w.target.currentIndex() == -1
+    if way == "channel changed":
+        w.panels[0].rows["kick"].edit.setText("one")
+    else:
+        _log_in(w, "kick")
+    assert w.target.currentText() == "Kick" and _send(w, "again") == ["kick"]  # it is back
+    w.logout("kick")
+    assert w.target.count() == 1 and w.target.currentIndex() == -1
+    _choose(w, "twitch:one")  # or another choice
+    assert _send(w, "twitch then") == ["twitch"]
+    assert "Kappa" in w._send_emotes() and w._send_mentions() == [("Alice", "Alice")]
+
+
+def test_without_a_choice_the_only_channel_is_the_target(sender):
+    w = sender
+    w.logout("kick")
+    assert w.target.currentText() == "Twitch" and _send(w, "hi") == ["twitch"]
+    _log_in(w, "kick")
+    assert w.target.currentText() == "All in this group"
+    w.accounts["twitch"].logout()
+    w.accounts["kick"].logout()
+    assert _send(w, "nobody logged in") == [] and w.input.text() == "nobody logged in"
+    assert "Log in under" in w.statusBar().currentMessage()

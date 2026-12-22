@@ -311,6 +311,9 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         send = QHBoxLayout()
         self.target = QComboBox()
         self.target.setMinimumContentsLength(10)
+        self._send_choice: dict[str, str | None] = {}  # group ID → send target chosen there (see _refresh_targets)
+        self.target.currentIndexChanged.connect(self._target_chosen)
+        self.target.activated.connect(self._target_chosen)  # picked again: now a choice, no longer the default
         self.input = QLineEdit()
         self.input.setMaxLength(MAX_INPUT)
         self.input.returnPressed.connect(self.send)
