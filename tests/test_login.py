@@ -2,6 +2,8 @@
 """Logins that end, stay or fail halfway: token renewal, the browser login, logout. Only fake platforms."""
 import asyncio
 import json
+import threading
+import time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
@@ -253,5 +255,52 @@ def test_a_login_that_stops_halfway_changes_nothing(tmp_path, monkeypatch, befor
             assert SecretStore("tokens", FileBackend(tmp_path)).get("twitch") == stored
             await acc._refresh("OLD") if before else None  # the earlier login still works
             assert acc.tokens.get("user_name", "") == ("Me" if before else "")
+
+    asyncio.run(run())
+
+
+def test_the_login_timeout_does_not_wait_for_the_browser(tmp_path, monkeypatch):
+    """$BROWSER may be a program that stays in the foreground until it is closed."""
+    closed = threading.Event()
+    monkeypatch.setattr(oauth.webbrowser, "open", lambda _url: closed.wait(20))
+    monkeypatch.setattr(oauth, "LOGIN_TIMEOUT", 0.3)
+
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            acc.show_url = acc.told.append
+            start = time.monotonic()
+            with pytest.raises(oauth.ApiError, match="timed out"):
+                await acc.login()
+            assert time.monotonic() - start < 5
+            assert acc.told == []  # a browser is open – no link to show
+
+    try:
+        asyncio.run(run())
+    finally:
+        closed.set()
+
+
+@pytest.mark.parametrize("failure", [lambda _url: False, lambda _url: 1 / 0])
+def test_without_a_browser_the_link_is_shown_and_the_login_goes_on(tmp_path, monkeypatch, failure):
+    monkeypatch.setattr(oauth.webbrowser, "open", failure)
+
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+
+            async def users(_request):
+                return web.json_response({"data": [{"id": "2", "display_name": "Other"}]})
+
+            p.api["/helix/users"] = users
+            acc.API = p.url + "/helix"
+            shown = asyncio.get_running_loop().create_future()
+            acc.show_url = shown.set_result
+            login = asyncio.ensure_future(acc.login())
+            state = parse_qs(urlparse(await asyncio.wait_for(shown, 10)).query)["state"][0]
+            async with p.session.get(oauth.REDIRECT_URI, params={"code": "CODE", "state": state}) as r:
+                assert r.status == 200
+            await asyncio.wait_for(login, 10)
+            assert acc.user_name == "Other"
 
     asyncio.run(run())

@@ -79,6 +79,31 @@ def failure_html(reason: str) -> str:
     return SUCCESS_HTML.format(title=_("Login failed"), text=html.escape(reason))
 
 
+def _open_browser(url: str) -> asyncio.Future:
+    """Opens the login page → future: whether a browser took it. In a thread of its own that nobody
+    waits for: a browser that stays in the foreground ($BROWSER) returns only when it is closed."""
+    loop = asyncio.get_running_loop()
+    result: asyncio.Future = loop.create_future()
+
+    def done(opened: bool) -> None:
+        if not result.done():
+            result.set_result(opened)
+
+    def work() -> None:
+        try:
+            opened = bool(webbrowser.open(url))
+        except Exception as e:  # noqa: BLE001 – the link is shown then
+            log.warning("Opening the browser failed: %s", e)
+            opened = False
+        try:
+            loop.call_soon_threadsafe(done, opened)
+        except RuntimeError:  # the app was closed meanwhile
+            pass
+
+    threading.Thread(target=work, name="login-browser", daemon=True).start()
+    return result
+
+
 class ApiError(Exception):
     def __init__(self, message: str, status: int | None = None, reasons: set[str] = frozenset()) -> None:
         super().__init__(message)
@@ -240,11 +265,15 @@ class Account:
             except OSError as e:
                 raise ApiError(_("Port {port} in use – is a login already running? ({error})").format(port=REDIRECT_PORT, error=e)) from e
             url = f"{self.auth_url}?{urlencode(params)}"
-            opened = await asyncio.to_thread(webbrowser.open, url)
-            if not opened:
+
+            def browser(opened: asyncio.Future) -> None:
+                if opened.cancelled() or opened.result() or code_fut.done():
+                    return  # also when a browser in the foreground is closed after the login
                 log.warning("%s login: no browser could be opened – showing the link", self.name)
                 if self.show_url:
                     self.show_url(url)
+
+            _open_browser(url).add_done_callback(browser)
             try:
                 code = await asyncio.wait_for(code_fut, LOGIN_TIMEOUT)
             except asyncio.TimeoutError as e:
