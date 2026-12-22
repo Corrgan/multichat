@@ -27,3 +27,21 @@ def test_counts_messages_chatters_and_events():
     assert "Main" in text and "Messages: 5 (Kick 1, Twitch 4)" in text and "(2 h 05 min)" in text
     assert "Raids: 1 (42 viewers)" in text and "Most viewers at once: 120" in text
     assert not s.empty()
+
+
+def test_a_community_gift_is_counted_once():
+    """Twitch sends the total and then one notice per recipient."""
+    from multichat.chat.twitch_events import twitch_event
+
+    s = SessionStats(start=1_000_000.0)
+
+    def add(**tags):
+        event, value, text = twitch_event({k.replace("_", "-"): v for k, v in tags.items()})
+        s.add(ChatMessage("twitch", "c", "Gifter", "", event=event, event_value=value, event_text=text))
+
+    add(msg_id="submysterygift", msg_param_mass_gift_count="3")
+    for name in ("Ann", "Bob", "Cy"):
+        add(msg_id="subgift", msg_param_community_gift_id="77", msg_param_recipient_display_name=name)
+    assert s.gifted == 3
+    add(msg_id="subgift", msg_param_recipient_display_name="Dee")  # a single gift to one person
+    assert s.gifted == 4

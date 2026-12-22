@@ -1123,6 +1123,42 @@ def test_twitch_prediction_lock_and_resolve(window, app, monkeypatch):
     assert calls[-1] == ("end", "pr1", "RESOLVED", "o2") and not w.prediction_bar.isVisibleTo(w)
 
 
+@pytest.mark.parametrize(("source", "status"), [("eventsub", "resolved"), ("eventsub", "canceled"),
+                                               ("hermes", "RESOLVED"), ("hermes", "CANCELED")])
+def test_twitch_prediction_bar_goes_when_it_ends_elsewhere(window, app, monkeypatch, source, status):
+    """Resolved or canceled on the Twitch website (or by a moderator): the bar above the input must
+    not stay and block the next prediction."""
+    from multichat.chat.poll_state import twitch_eventsub_state, twitch_hermes_state
+
+    w = window
+    w.panels[0].rows["twitch"].edit.setText("corrgan")
+
+    async def create(title, outcomes, seconds):
+        return "pr1", ["o1", "o2"]
+
+    monkeypatch.setattr(w.accounts["twitch"], "create_prediction", create)
+    w.start_prediction("Boss?", ["Ja", "Nein"], 120)
+    _wait(app, lambda: w.prediction is not None)
+
+    def report(pid, what):
+        if source == "eventsub":
+            kind = "progress" if what == "ACTIVE" else "end"
+            s = twitch_eventsub_state(f"channel.prediction.{kind}",
+                                      {"id": pid, "title": "Boss?", "status": what, "outcomes": []}, "corrgan")
+        else:
+            s = twitch_hermes_state("prediction", {"data": {"event": {"id": pid, "status": what, "outcomes": []}}},
+                                    "corrgan")
+        s.source = "twitch:corrgan"
+        w.add_message(s)
+        w._flush_messages()
+
+    report("pr1", "ACTIVE")
+    report("other", status)  # somebody else's prediction
+    assert w.prediction is not None and w.prediction_bar.isVisibleTo(w)
+    report("pr1", status)
+    assert w.prediction is None and not w.prediction_bar.isVisibleTo(w)
+
+
 def _wait_for(app, predicate, timeout=3):
     import time as _t
 

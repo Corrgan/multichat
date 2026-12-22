@@ -23,7 +23,15 @@ def checker():
     return module
 
 
-def http(monkeypatch, module, manifest=REMOTE, *, error=None, submodule=None, included=None):
+def refs(*tags):
+    return [{"ref": f"refs/tags/{tag}"} for tag in tags]
+
+
+RELEASES = refs("n9.0", "n9.0.1", "n9.0.2")
+
+
+def http(monkeypatch, module, manifest=REMOTE, *, error=None, submodule=None, included=None,
+         ffmpeg=RELEASES):
     calls = []
 
     def urlopen(request, timeout):
@@ -34,7 +42,7 @@ def http(monkeypatch, module, manifest=REMOTE, *, error=None, submodule=None, in
             raise error
         if url == f"{module.API}/git/ref/heads/master":
             body = json.dumps({"object": {"type": "commit", "sha": PARENT}}).encode()
-        elif url == f"{module.RAW}/{PARENT}/io.mpv.Mpv.yml":
+        elif url == f"{module.RAW}/{PARENT}/io.mpv.Mpv.yaml":
             body = manifest.encode() if isinstance(manifest, str) else manifest
         elif url == f"{module.API}/contents/shared-modules?ref={PARENT}":
             body = json.dumps(submodule or {
@@ -43,6 +51,8 @@ def http(monkeypatch, module, manifest=REMOTE, *, error=None, submodule=None, in
             }).encode()
         elif url == f"https://raw.githubusercontent.com/flathub/shared-modules/{SUBMODULE}/luajit/luajit.json":
             body = json.dumps(included).encode()
+        elif url == f"{module.FFMPEG_API}/git/matching-refs/tags/n9.0":
+            body = json.dumps(ffmpeg).encode()
         else:
             pytest.fail(f"Unexpected/unpinned HTTP request: {url}")
         return io.BytesIO(body)
@@ -73,17 +83,17 @@ def test_complete_same_versions_succeed(monkeypatch, capsys):
     assert module.main() == 0
     out = capsys.readouterr()
     assert "All monitored native library versions match" in out.out
-    assert not out.err and len(calls) == 2
+    assert not out.err and len(calls) == 3
 
 
 def test_complete_difference_reports_versions_without_claiming_theirs_is_newer(monkeypatch, capsys):
     module = checker()
     # An older declared upstream version is still a difference, not evidence we are behind.
-    remote = REMOTE.replace("tag: n9.0.2", "tag: n8.0.1")
+    remote = REMOTE.replace("tag: v0.42.0", "tag: v0.40.0")
     http(monkeypatch, module, remote)
     assert module.main() == 1
     out = capsys.readouterr()
-    assert "ffmpeg" in out.out and "n9.0.2" in out.out and "n8.0.1" in out.out
+    assert "**mpv**" in out.out and "v0.42.0" in out.out and "v0.40.0" in out.out
     assert "match" not in out.out.lower() and "newer" not in out.out.lower()
     assert not out.err
 
@@ -100,15 +110,23 @@ def test_network_error_is_unknown(monkeypatch, capsys, error):
     assert "UNKNOWN" in out.err and not out.out
 
 
+def test_http_error_names_the_url(monkeypatch, capsys):
+    module = checker()
+    http(monkeypatch, module, error=HTTPError("https://example.invalid", 404, "Not Found", {}, None))
+    assert module.main() == 2
+    err = capsys.readouterr().err
+    assert "HTTP 404 Not Found" in err and f"{module.API}/git/ref/heads/master" in err
+
+
 @pytest.mark.parametrize("body", [
     REMOTE + "\n" + re.search(r"  - name: luajit\b.*?(?=\n  - )", REMOTE, re.DOTALL).group(),
-    REMOTE.replace("tag: n9.0.2", "tag: n9.0.2\n        tag: n9.0.3"),
+    REMOTE.replace("tag: v0.42.0", "tag: v0.42.0\n        tag: v0.42.1"),
     REMOTE.replace("https://github.com/libass/libass.git", "https://example.invalid/libass.git"),
-    REMOTE.replace("        commit: 946fcce07b6dcd0331c8cc609192aeff5e1924f8\n", ""),
+    REMOTE.replace("        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3\n", ""),
     REMOTE + "\n  - unknown-module.json\n",
-    REMOTE.replace("        tag: n9.0.2\n", "        x-checker-data:\n          tag: n9.0.2\n"),
-    REMOTE.replace("- name: ffmpeg", "- name:ffmpeg"),
-    REMOTE.replace("tag: n9.0.2", "tag:n9.0.2"),
+    REMOTE.replace("        tag: v0.42.0\n", "        x-checker-data:\n          tag: v0.42.0\n"),
+    REMOTE.replace("- name: mpv\n", "- name:mpv\n"),
+    REMOTE.replace("tag: v0.42.0", "tag:v0.42.0"),
 ])
 def test_duplicate_unknown_or_unpinned_sources_never_report_match(body, monkeypatch, capsys):
     module = checker()
@@ -152,7 +170,7 @@ def test_real_submodule_shape_is_resolved_at_its_parent_commit(monkeypatch, caps
         }],
     })
     assert module.main() == 0
-    assert len(calls) == 4
+    assert len(calls) == 5
     assert PARENT in calls[1] and PARENT in calls[2] and SUBMODULE in calls[3]
     assert "match" in capsys.readouterr().out
 
@@ -180,14 +198,114 @@ def test_conflicting_architecture_versions_are_unknown(monkeypatch, capsys):
     assert module.main() == 2
     assert "conflicting" in capsys.readouterr().err
 
+GITLAB = "https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases"
+
+
+def block(name):
+    return re.search(rf"  - name: {name}\b.*?(?=\n  - |\Z)", REMOTE, re.DOTALL).group()
+
+
+@pytest.mark.parametrize(("name", "url", "version"), [
+    ("hwdata", "https://api.github.com/repos/vcrhonek/hwdata/tarball/v{v}", "0.414"),
+    ("libdisplay-info", GITLAB + "/{v}/downloads/libdisplay-info-{v}.tar.xz", "0.4.0"),
+])
+def test_flathubs_new_download_urls_give_the_version(name, url, version, monkeypatch, capsys):
+    module = checker()
+    changed = re.sub(r"(        url: )\S+", lambda m: m.group(1) + url.format(v=version), block(name))
+    http(monkeypatch, module, REMOTE.replace(block(name), changed))
+    assert module.main() == 1, capsys.readouterr().err
+    out = capsys.readouterr().out
+    assert f"**{name}**" in out and f"'{version}'" in out
+
+
+@pytest.mark.parametrize(("name", "url"), [
+    ("hwdata", "https://api.github.com/repos/someone/hwdata/tarball/v0.414"),
+    ("hwdata", "https://api.github.com/repos/vcrhonek/hwdata/tarball/master"),
+    ("hwdata", "https://api.github.com/repos/vcrhonek/hwdata/tarball/v0.414/extra"),
+    ("libdisplay-info", GITLAB + "/0.4.0/downloads/libdisplay-info-0.3.0.tar.xz"),
+    ("libdisplay-info", GITLAB + "/0.4.0/libdisplay-info-0.4.0.tar.xz"),
+    ("libdisplay-info", GITLAB.replace("gitlab.freedesktop.org", "example.invalid")
+                        + "/0.4.0/downloads/libdisplay-info-0.4.0.tar.xz"),
+])
+def test_other_download_urls_stay_unknown(name, url, monkeypatch, capsys):
+    module = checker()
+    changed = re.sub(r"(        url: )\S+", lambda m: m.group(1) + url, block(name))
+    http(monkeypatch, module, REMOTE.replace(block(name), changed))
+    assert module.main() == 2
+    assert f"{name}: unrecognized" in capsys.readouterr().err
+
+
+def test_new_download_url_without_sha256_stays_unknown(monkeypatch, capsys):
+    module = checker()
+    changed = re.sub(r"(        url: )\S+", r"\1https://api.github.com/repos/vcrhonek/hwdata/tarball/v0.414",
+                     re.sub(r"\n        sha256: \S+", "", block("hwdata")))
+    http(monkeypatch, module, REMOTE.replace(block("hwdata"), changed))
+    assert module.main() == 2
+    assert "hwdata: unrecognized or unpinned" in capsys.readouterr().err
+
+
+WITHOUT_FFMPEG = REMOTE.replace(block("ffmpeg"), "")
+
+
+@pytest.mark.parametrize("manifest", [
+    WITHOUT_FFMPEG, REMOTE, REMOTE.replace("tag: n9.0.2", "tag: n8.0.1"),
+    REMOTE.replace("https://github.com/FFmpeg/FFmpeg.git", "https://example.invalid/other.git"),
+], ids=["gone", "back", "back-older", "back-in-another-shape"])
+def test_ffmpeg_is_compared_with_ffmpeg_not_flathub(manifest, monkeypatch, capsys):
+    module = checker()
+    http(monkeypatch, module, manifest)
+    assert module.main() == 0, capsys.readouterr().err
+    assert "release of FFmpeg itself (compared with FFmpeg, not Flathub)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["luajit", "libass", "libplacebo", "hwdata", "libdisplay-info", "mpv", "deno"])
+def test_any_other_missing_module_is_unknown(name, monkeypatch, capsys):
+    module = checker()
+    http(monkeypatch, module, WITHOUT_FFMPEG.replace(block(name), ""))
+    assert module.main() == 2
+    out = capsys.readouterr()
+    assert "UNKNOWN" in out.err and not out.out
+
+
+def test_our_own_manifest_must_still_have_ffmpeg(tmp_path, monkeypatch, capsys):
+    module = checker()
+    path = tmp_path / "manifest.yml"
+    path.write_text(LOCAL.replace(block("ffmpeg"), ""), encoding="utf-8")
+    monkeypatch.setattr(module, "OURS", path)
+    calls = http(monkeypatch, module)
+    assert module.main() == 2 and not calls
+    assert "Missing monitored modules: ffmpeg" in capsys.readouterr().err
+
+
+def test_highest_point_release_of_our_branch_counts(monkeypatch, capsys):
+    module = checker()
+    http(monkeypatch, module, WITHOUT_FFMPEG, ffmpeg=refs(
+        "n9.0", "n9.0.10", "n9.0.9", "n9.0.2", "n9.0.11-rc1", "n9.0-dev", "n9.0.12-dev", "n9.1.5", "n9.01"))
+    assert module.main() == 1
+    out = capsys.readouterr().out
+    assert "**ffmpeg**: we use 'n9.0.2', the latest n9.0 release of FFmpeg itself is 'n9.0.10'" in out
+    assert "not Flathub" in out
+
+
+@pytest.mark.parametrize("answer", [
+    [], refs("n9.0-dev", "n9.0.3-rc1", "n8.0.1"), {"message": "Not Found"}, ["n9.0.2"], [{"ref": 5}],
+])
+def test_useless_ffmpeg_tag_answer_is_unknown(answer, monkeypatch, capsys):
+    module = checker()
+    http(monkeypatch, module, WITHOUT_FFMPEG, ffmpeg=answer)
+    assert module.main() == 2
+    out = capsys.readouterr()
+    assert "UNKNOWN" in out.err and "ffmpeg" in out.err and not out.out
+
+
 def test_nested_monitored_duplicate_is_unknown(monkeypatch, capsys):
     module = checker()
-    ffmpeg = re.search(r"  - name: ffmpeg\b.*?(?=\n  - )", REMOTE, re.DOTALL).group()
-    nested = "\n".join(("    " + line) if line else line for line in ffmpeg.splitlines())
+    libass = re.search(r"  - name: libass\b.*?(?=\n  - )", REMOTE, re.DOTALL).group()
+    nested = "\n".join(("    " + line) if line else line for line in libass.splitlines())
     remote = REMOTE + "\n  - name: helper\n    modules:\n" + nested + "\n"
     http(monkeypatch, module, remote)
     assert module.main() == 2
-    assert "Duplicate monitored module: ffmpeg" in capsys.readouterr().err
+    assert "Duplicate monitored module: libass" in capsys.readouterr().err
 
 
 def module_file(block: str) -> str:

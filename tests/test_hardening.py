@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Robustness: reconnect backoff, single token refresh, Pusher credentials, overlay order."""
 import asyncio
+import random
 import time
 
 import aiohttp
@@ -22,6 +23,18 @@ def test_backoff_grows_and_resets(monkeypatch):
     b.connected()
     now[0] += 61  # the connection held for a minute
     assert b.next() <= 6
+
+
+def test_backoff_is_not_reset_by_slow_failing_attempts(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(random, "uniform", lambda _a, _b: 1.0)
+    b = Backoff(first=15, maximum=120, stable=60)
+    delays = []
+    for _ in range(5):
+        delays.append(b.next())
+        now[0] += 100  # waiting and a failing attempt, never connected
+    assert delays == [15, 30, 60, 120, 120]
 
 
 def test_pusher_credentials_are_validated():

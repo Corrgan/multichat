@@ -212,14 +212,22 @@ def parse_actions(actions: list, video_id: str) -> list:
     return events
 
 
-class InnertubeChat:
-    """Reads one live chat until it ends. Raises InnertubeError if YouTube's format changed."""
+def _check_server(r, what: str) -> None:
+    """Rate limit or server error: a network problem (reconnect), not a changed format (pytchat)."""
+    if r.status == 429 or r.status >= 500:
+        raise aiohttp.ClientError(f"{what} HTTP {r.status}")
 
-    def __init__(self, video_id: str, headers: dict, cookies: dict) -> None:
+
+class InnertubeChat:
+    """Reads one live chat until it ends. Raises InnertubeError if YouTube's format changed,
+    aiohttp.ClientError/TimeoutError if YouTube can't be reached."""
+
+    def __init__(self, video_id: str, headers: dict, cookies: dict, seen: OrderedDict | None = None) -> None:
         self.video_id = video_id
         self.headers = headers
         self.cookies = cookies
-        self.seen: OrderedDict[str, None] = OrderedDict()
+        # shown message IDs; the caller keeps them across reconnects (the page repeats the latest messages)
+        self.seen: OrderedDict[str, None] = OrderedDict() if seen is None else seen
 
     def _new(self, events: list) -> list:
         out = []
@@ -239,6 +247,7 @@ class InnertubeChat:
             trust_env=True, headers=self.headers, cookies=self.cookies, timeout=aiohttp.ClientTimeout(total=20)
         ) as s:
             async with s.get(LIVE_CHAT_URL, params={"is_popout": "1", "v": self.video_id}) as r:
+                _check_server(r, "live chat page")
                 if r.status != 200:
                     raise InnertubeError(f"live chat page HTTP {r.status}")
                 page = await r.text()
@@ -250,15 +259,14 @@ class InnertubeChat:
                 first = self._new(parse_actions(initial, self.video_id))
             except _SHAPE_ERRORS as e:
                 raise InnertubeError(f"unexpected live chat page: {type(e).__name__}: {e}") from e
-            if on_connected:
-                on_connected()
             for ev in first:
                 emit(emotes_apply(ev) if emotes_apply else ev)
-            failures = 0
+            unreachable = unexpected = 0  # failed polls in a row
             while True:
                 try:
                     async with s.post(GET_LIVE_CHAT_URL, params={"prettyPrint": "false"},
                                       json={"context": context, "continuation": token}) as r:
+                        _check_server(r, "get_live_chat")
                         if r.status != 200:
                             raise InnertubeError(f"get_live_chat HTTP {r.status}")
                         try:
@@ -273,14 +281,24 @@ class InnertubeChat:
                         events = self._new(parse_actions(cont.get("actions") or [], self.video_id))
                     except _SHAPE_ERRORS as e:
                         raise InnertubeError(f"unexpected get_live_chat response: {type(e).__name__}: {e}") from e
-                    failures = 0
-                except (aiohttp.ClientError, asyncio.TimeoutError, InnertubeError) as e:
-                    failures += 1
-                    if failures >= 5:
+                    unreachable = unexpected = 0
+                except InnertubeError as e:
+                    unexpected += 1
+                    if unexpected >= 5:
                         raise InnertubeError(f"get_live_chat keeps failing: {e}") from e
                     log.debug("YouTube InnerTube poll failed (%s), retrying", e)
                     await asyncio.sleep(3)
                     continue
+                except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                    unreachable += 1
+                    if unreachable >= 5:
+                        raise aiohttp.ClientError(f"get_live_chat keeps failing: {type(e).__name__}: {e}") from e
+                    log.debug("YouTube InnerTube poll failed (%s), retrying", e)
+                    await asyncio.sleep(3)
+                    continue
+                if on_connected:  # only now: a page that loads while every poll fails must not reset the backoff
+                    on_connected()
+                    on_connected = None
                 for ev in events:
                     emit(emotes_apply(ev) if emotes_apply else ev)
                 await asyncio.sleep(min(MAX_WAIT, max(MIN_WAIT, wait)))

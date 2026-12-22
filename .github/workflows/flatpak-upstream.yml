@@ -1,4 +1,4 @@
-# Weekly: compare all monitored native versions with Flathub's mpv.
+# Weekly: compare all monitored native versions with Flathub's mpv (FFmpeg: with FFmpeg's point releases).
 # Only a complete comparison can create a version-difference reminder.
 name: Flatpak libraries check
 
@@ -38,7 +38,7 @@ jobs:
         if: steps.check.outputs.result == 'different'
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: "Flatpak: native library versions differ from Flathub's mpv"
+          TITLE: "Flatpak: native library versions differ from upstream"
         run: |
           count=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq length)
           if ! [[ "$count" =~ ^[0-9]+$ ]]; then
@@ -47,7 +47,7 @@ jobs:
           fi
           if [ "$count" -eq 0 ]; then
             {
-              echo "The complete weekly comparison found different versions in Flathub's io.mpv.Mpv manifest (not necessarily newer):"
+              echo "The complete weekly comparison found different versions (not necessarily newer). FFmpeg is compared with its own releases, everything else with Flathub's io.mpv.Mpv manifest:"
               echo
               cat report.md
               echo

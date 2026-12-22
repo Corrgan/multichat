@@ -44,7 +44,7 @@ class SessionStats:
         if m.event in ("sub", "member"):
             self.subs += 1
         elif m.event == "gift":
-            self.gifted += max(v, 1)
+            self.gifted += v  # 0: a recipient of a Twitch community gift, already in its total
         elif m.event == "bits":
             if m.event_text:  # Kick: "Kicks"
                 self.kicks += v
