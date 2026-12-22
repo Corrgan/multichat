@@ -789,8 +789,13 @@ class ChatView(QTextBrowser):
         return bool(self.keywords and m.text and not self._written_by_me(m) and self.keywords.search(m.text))
 
     def wants_attention(self, m: ChatMessage) -> bool:
-        """Counted on a hidden group's tab: mentions and highlight words."""
-        return self.mentions_me(m) or self.keyword_hit(m)
+        """Counted on a hidden group's tab: mentions, answers to you and highlight words."""
+        return self.mentions_me(m) or self.keyword_hit(m) or self._answers_me(m)
+
+    def _answers_me(self, m: ChatMessage) -> bool:
+        """The answered message was yours – the text itself needn't name you."""
+        own = self.own.get(m.platform)
+        return bool(own and m.reply_to and m.reply_to.lower() == own[2] and not self._written_by_me(m))
 
     def items(self, msgs) -> list:
         """Messages → (uid, html, background) for append_many/rebuild/update_messages."""

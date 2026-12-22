@@ -51,6 +51,8 @@ class ChatMessage:
     # the chatter's first message (Twitch flags it itself, Kick/YouTube: first in this session) –
     # the chat view highlights the line and puts a "NEW" label before the name
     first_chat: bool = False
+    # whose message this one answers: a normal chat line, although it is a "notice" for its headline ("Replying to …")
+    reply_to: str = ""
 
     def __post_init__(self) -> None:
         # Everything here comes from a platform's servers. They limit lengths themselves

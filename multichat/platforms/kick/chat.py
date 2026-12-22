@@ -184,7 +184,7 @@ def _handle_event(name: str, data: dict, slug: str, emit: Emit, emotes) -> None:
         meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
         original = meta.get("original_sender") if isinstance(meta.get("original_sender"), dict) else {}
         reply_to = original.get("username") if data.get("type") == "reply" else None
-        note = ({"event": "notice", "event_text": _("Replying to {user}").format(user=reply_to)}
+        note = ({"reply_to": reply_to, "event": "notice", "event_text": _("Replying to {user}").format(user=reply_to)}
                 if isinstance(reply_to, str) and reply_to.strip() else {})
         emit(
             ChatMessage(
