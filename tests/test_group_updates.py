@@ -185,3 +185,41 @@ def test_closing_a_group_updates_the_window_once(window, app, monkeypatch):
     assert w.add_group() is panel
     panel.rows["twitch"].edit.setText("again")  # the reused fields report edits again
     assert w._route["twitch:again"] == [panel] and calls[1:]
+
+
+# ---- selecting a user -------------------------------------------------------- #
+def test_selection_and_last_message_are_the_same_as_from_the_whole_history(window, app, monkeypatch):
+    """Same name on another platform or channel, users without an ID, an ID that reads like a name,
+    a paused group with lines the history has already dropped."""
+    from multichat.ui.moderation import store
+
+    w = window
+    monkeypatch.setattr(w.message_log, "per_group", 12)
+    monkeypatch.setattr(store, "HISTORY_USERS", 2)  # the user card's history alone does not know most of them
+    w.panels[0].rows["kick"].edit.setText("one")
+    w.view._set_follow(False)
+    for _ in range(2):
+        for source in ("twitch:one", "kick:one", "twitch:two"):
+            say(w, source, "Ann", "Bob", "Ann", "Cid")
+            say(w, source, "Ann", "Bob", user_id=None)
+            say(w, source, "Dora", user_id="ann")
+    if not w._retained_only():
+        pytest.fail("no paused lines")
+    everything = list(w.known_messages())
+    assert len(everything) > len(w.messages)
+    everything[-3].deleted = everything[5].deleted = True
+    key, context = w.mod.history.key, w.mod.history.context_key
+    updated = []
+    monkeypatch.setattr(w, "update_lines", lambda msgs: updated.append({m.uid for m in msgs}))
+    before = None
+    for m in [*everything, None]:
+        updated.clear()
+        w.mod.select(m)
+        now = key(m) if m else None
+        assert w.view.selected == now
+        changed = {x.uid for x in everything if key(x) in (before, now)}
+        assert updated == ([] if now == before else [changed])
+        before = now
+        if m:
+            same = [x for x in everything if context(x) == context(m) and x.msg_id and not x.deleted]
+            assert w.mod.last_deletable(m) is max(same, key=lambda x: (x.timestamp, x.uid), default=None)

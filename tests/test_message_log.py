@@ -76,7 +76,7 @@ def test_regroup_counts_under_new_routing():
 def state(log):
     """Everything the log knows: order of the lines, each group's own ones, counters, indexes."""
     return (list(log.messages), {g: list(q) for g, q in log._groups.items() if q}, dict(log._count),
-            log._by_msg, log._by_user, log._by_image)
+            log._by_msg, log._by_user, log._by_name, log._by_image)
 
 
 def test_regroup_of_changed_sources_equals_a_full_recount():
@@ -107,6 +107,21 @@ def test_regroup_of_changed_sources_equals_a_full_recount():
             skipped += all(log._groups.get(g) is q for g, q in before.items())
             route = changed
     assert skipped > 50  # the comparison above also covered steps that had nothing to recount
+
+
+def test_messages_of_one_user():
+    log = MessageLog(3)
+    by_id, other, nameless, elsewhere = (msg("1", user_id="7"), msg("2", user_id="8"), msg("3"), msg("4", user_id="7", platform="kick"))
+    for m in (by_id, other, nameless):
+        log.add(m, ["g"])
+    log.add(elsewhere, ["h"])
+    assert log.of_user("twitch", "7") == [by_id] and log.of_user("kick", "7") == [elsewhere]
+    assert log.of_user("twitch", "user") == [nameless]  # no ID from the platform: the lower-case name (user_key)
+    assert log.of_user("twitch", "nobody") == []
+    log.add(msg("5"), ["g"])  # pushes the first one out
+    assert log.of_user("twitch", "7") == []
+    # a user ID that reads like somebody's name: a ban by ID must not list the one without an ID
+    assert log.for_deletion(Deletion("twitch", user_id="user")) == []
 
 
 def test_lookups_do_not_scale_with_history():
