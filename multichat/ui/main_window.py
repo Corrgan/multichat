@@ -896,7 +896,14 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
     def edit_apps(self) -> None:
         dlg = AppsDialog(self, self.apps.all())
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.apps.replace_all(dlg.values())
+            failed = _("Could not save the developer apps")
+            try:
+                self.apps.replace_all(dlg.values())
+            except OSError as e:  # the file itself couldn't be written
+                log.error("Secrets: saving the developer apps failed: %s", e)
+                self.statusBar().showMessage(failed, 10000)
+                return
+            self._when_saved(self.apps, lambda ok: ok or self.statusBar().showMessage(failed, 10000))
 
     # ---- Overlay --------------------------------------------------------- #
     def overlay_url(self, group: int = 0) -> str:

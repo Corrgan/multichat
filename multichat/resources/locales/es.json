@@ -496,5 +496,6 @@
   "NEW": "NUEVO",
   "{platform} rejects the client ID or secret of your developer app – please check them (Accounts → Set up developer apps). You stay logged in.": "{platform} rechaza el ID de cliente o el secreto de tu app de desarrollador – compruébalos (Cuentas → Configurar apps de desarrollador). La sesión sigue iniciada.",
   "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform}: no se pudo renovar la sesión – MultiChat lo intentará de nuevo, la sesión sigue iniciada ({error})",
-  "Chat log could not be written: {error}": "No se pudo escribir el registro del chat: {error}"
+  "Chat log could not be written: {error}": "No se pudo escribir el registro del chat: {error}",
+  "Could not save the developer apps": "No se pudieron guardar las apps de desarrollador"
 }
