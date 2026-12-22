@@ -79,7 +79,7 @@ from .window_connections import ConnectionsMixin
 from .window_follows import FollowsMixin
 from .window_groups import MAX_MESSAGES, GroupsMixin
 from .window_messages import FLUSH_MS, MessagesMixin
-from .window_send import SendMixin
+from .window_send import SendMixin, Unsent
 from .window_sidebar import SidebarMixin
 
 log = logging.getLogger("multichat")
@@ -325,8 +325,16 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._native_hint = False
         self.send_btn = QPushButton(_("Send"))
         self.send_btn.clicked.connect(self.send)
+        # texts a platform refused (see _send_failed): waiting behind the button / back in the input line
+        self._unsent: list[Unsent] = []
+        self._retry: Unsent | None = None
+        self.input.textChanged.connect(self._input_changed)
+        self.unsent_btn = QPushButton("↩ " + _("Not sent"))
+        self.unsent_btn.clicked.connect(lambda: (self._take_unsent(), self.input.setFocus()))
+        self.unsent_btn.hide()
         send.addWidget(self.target)
         send.addWidget(self.input, 1)
+        send.addWidget(self.unsent_btn)
         send.addWidget(self.send_btn)
 
         if self.video_ok:

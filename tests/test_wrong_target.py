@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Nothing goes to the wrong place unnoticed: polls of another channel, moderation shortcuts,
 clicks on names while the chat moves, the send target and texts that could not be sent."""
+import asyncio
+
 import pytest
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent, QTextCursor
@@ -8,6 +10,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 from test_gui import _wait_for, app, window  # noqa: F401 – offline fixtures
 
+from multichat.accounts import ApiError
 from multichat.chat.models import ChatMessage, PollState
 from multichat.ui.chat_view import ChatView
 
@@ -338,3 +341,167 @@ def test_without_a_choice_the_only_channel_is_the_target(sender):
     w.accounts["kick"].logout()
     assert _send(w, "nobody logged in") == [] and w.input.text() == "nobody logged in"
     assert "Log in under" in w.statusBar().currentMessage()
+
+
+@pytest.fixture
+def flaky(sender, monkeypatch):
+    """The sender window with platforms that answer when the test says so: w.answer(platform, ok)."""
+    w = sender
+    w.waiting = []
+
+    async def send_to(platform, channel, text):
+        w.sent.append((platform, channel, text))
+        answer = asyncio.get_running_loop().create_future()
+        w.waiting.append((platform, answer))
+        if not await answer:
+            raise ApiError(f"{platform} said no", status=400)
+
+    def answer(platform, ok):
+        _wait_for(QApplication.instance(), lambda: any(p == platform for p, _a in w.waiting))
+        i = next(i for i, (p, _a) in enumerate(w.waiting) if p == platform)
+        results = []
+        w.bridge.result.connect(lambda *_a: results.append(1))
+        w.loop.call_soon_threadsafe(w.waiting.pop(i)[1].set_result, ok)
+        _wait_for(QApplication.instance(), lambda: results)
+
+    def enter(text=None):
+        """Types the text (None: what is there already), presses Enter → where it went."""
+        w.sent.clear()
+        if text is not None:
+            w.input.setText(text)
+        QTest.keyClick(w.input, Qt.Key.Key_Return)
+        expected = len(w.sent) if w.input.text() else 1
+        _wait_for(QApplication.instance(), lambda: len(w.sent) >= expected)
+        QTest.qWait(30)
+        return sorted(p for p, _c, _t in w.sent)
+
+    monkeypatch.setattr(w, "send_to", send_to)
+    w.answer, w.enter = answer, enter
+    w.show()
+    return w
+
+
+def test_a_refused_text_comes_back_for_the_platform_that_refused_it(flaky):
+    w = flaky
+    assert w.enter("hello") == ["kick", "twitch"]
+    assert w.input.text() == "" and w.input.isEnabled()  # free at once, before any answer
+    w.answer("kick", False)
+    assert w.input.text() == "hello" and w.target.currentText() == "Kick"
+    w.answer("twitch", True)
+    assert "kick said no" in w.statusBar().currentMessage()  # not covered by "Sent to Twitch"
+    w.tabs.setCurrentIndex(1)
+    assert w.target.currentText() == "All in this group"
+    w.tabs.setCurrentIndex(0)
+    assert w.target.currentText() == "Kick"
+    assert w.enter() == ["kick"]  # Twitch has it already
+    assert w.input.text() == "" and w.target.currentText() == "All in this group"  # as chosen before
+    w.answer("kick", True)
+    assert w.input.text() == "" and w.unsent_btn.isHidden()
+    assert w.enter("next") == ["kick", "twitch"]
+    # both refuse: again for all; deleting the text ends it
+    w.answer("twitch", False)
+    assert w.target.currentText() == "Twitch"
+    w.answer("kick", False)
+    assert w.input.text() == "next" and w.target.currentText() == "All in this group"
+    w.input.clear()
+    assert w.unsent_btn.isHidden() and w._retry is None
+    # another target picked for the text: that one counts
+    w.enter("third")
+    w.answer("kick", False)
+    w.answer("twitch", True)
+    _choose(w, "twitch:one")
+    assert w.enter() == ["twitch"]
+    w.answer("twitch", True)
+    assert w.target.currentText() == "Twitch"
+
+
+def test_a_refused_text_never_overwrites_the_next_one(flaky):
+    w = flaky
+    w.enter("first")
+    w.input.setText("second, half ty")
+    w.answer("twitch", True)
+    w.answer("kick", False)
+    assert w.input.text() == "second, half ty" and w.target.currentText() == "All in this group"
+    assert not w.unsent_btn.isHidden() and not w.unsent_btn.isEnabled() and "first" in w.unsent_btn.toolTip()
+    assert w.enter() == ["kick", "twitch"]
+    w.answer("twitch", True)
+    w.answer("kick", True)
+    assert w.input.text() == "" and w.unsent_btn.isEnabled()
+    w.tabs.setCurrentIndex(1)
+    assert w.unsent_btn.isHidden()  # it belongs to the other group
+    w.tabs.setCurrentIndex(0)
+    QTest.mouseClick(w.unsent_btn, Qt.MouseButton.LeftButton)
+    assert w.input.text() == "first" and w.unsent_btn.isHidden()
+    assert w.enter() == ["kick"]
+    w.answer("kick", True)
+
+
+def test_a_refused_text_does_not_move_to_another_group(flaky):
+    w = flaky
+    w.enter("for group one")
+    w.tabs.setCurrentIndex(1)
+    w.answer("kick", False)
+    w.answer("twitch", False)
+    assert w.input.text() == "" and w.unsent_btn.isHidden() and w.target.currentText() == "All in this group"
+    w.tabs.setCurrentIndex(0)
+    w.unsent_btn.click()
+    assert w.input.text() == "for group one" and w.enter() == ["kick", "twitch"]
+    assert {c for _p, c, _t in w.sent} == {"one"}
+
+
+def test_two_of_three_refuse(flaky):
+    w = flaky
+    w.panels[0].rows["youtube"].edit.setText("@one")
+    _log_in(w, "youtube")
+    assert w.enter("hello") == ["kick", "twitch", "youtube"]
+    w.answer("kick", False)
+    w.answer("youtube", False)
+    w.answer("twitch", True)
+    assert w.target.currentText() == "Kick + YouTube"
+    w.logout("kick")
+    assert w.target.currentText() == "YouTube" and w.enter() == ["youtube"]
+    w.answer("youtube", True)
+    w.unsent_btn.click()  # Kick's part still waits
+    assert w.input.text() == "hello" and w.target.currentIndex() == -1 and w.enter() == []
+    assert w.input.text() == "hello"
+    _log_in(w, "kick")
+    assert w.enter() == ["kick"]
+    w.answer("kick", True)
+    assert w.unsent_btn.isHidden() and w.target.currentText() == "All in this group"
+
+
+def test_logout_while_sending_keeps_the_text(flaky):
+    w = flaky
+    w.enter("hello")
+    w.logout("kick")
+    w.answer("twitch", True)
+    w.answer("kick", False)
+    assert w.input.text() == "hello" and w.target.currentIndex() == -1
+    assert w.enter() == [] and w.input.text() == "hello"
+    w.logout("twitch")  # nobody logged in: the text stays there as well
+    assert w.input.text() == "hello" and not w.input.isEnabled()
+
+
+@pytest.mark.parametrize("lookup_fails", [False, True])
+def test_a_refused_text_with_a_looked_up_mention_comes_back(flaky, monkeypatch, lookup_fails):
+    w = flaky
+
+    async def chatters(_channel):
+        if lookup_fails:
+            raise ApiError("no list", status=500)
+        return {"lurker"}
+
+    monkeypatch.setattr(w.accounts["twitch"], "chatters", chatters)
+    went = w.enter("@lurker hi")
+    assert went == (["kick", "twitch"] if lookup_fails else ["twitch"])
+    if lookup_fails:
+        w.answer("kick", True)
+    w.answer("twitch", False)
+    assert w.input.text() == "@lurker hi" and w.target.currentText() == "Twitch" and w.enter() == ["twitch"]
+
+
+def test_a_poll_announcement_never_lands_in_the_input_line(flaky):
+    w = flaky
+    w._send_all("Poll: Pizza?", w._send_options()[:1])
+    w.answer("twitch", False)
+    assert w.input.text() == "" and w.unsent_btn.isHidden()
