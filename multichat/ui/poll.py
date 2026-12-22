@@ -506,8 +506,7 @@ class PollMixin:
         p = self.prediction
         if (p and state.platform == "twitch" and state.kind == "prediction" and state.id == p["id"]
                 and state.status == "ended"):
-            self.prediction = None
-            self.prediction_bar.hide()
+            self._prediction_over(p)
 
     def prediction_action(self, status: str, winner: int | None = None) -> None:
         p = self.prediction
@@ -519,9 +518,31 @@ class PollMixin:
 
         def done(_result) -> None:
             if status == "LOCKED":
-                p["locked"] = True
-                self.prediction_bar.show_prediction(p["title"], p["outcomes"], True)
+                self._prediction_locked(p)
             else:
-                self.prediction = None
-                self.prediction_bar.hide()
-        self.run(self.accounts["twitch"].end_prediction(p["id"], status, win), then=done)
+                self._prediction_over(p)
+
+        def failed() -> None:
+            # it may have ended there unnoticed (website, 24 hours without a result, answer lost)
+            self.run(self.accounts["twitch"].prediction_status(p["id"]), then=checked, quiet=True)
+
+        def checked(there: str) -> None:
+            if p is not self.prediction:
+                return
+            if there == "LOCKED":
+                self._prediction_locked(p)
+            elif there in ("RESOLVED", "CANCELED", ""):
+                self._prediction_over(p)
+                text = _("Prediction canceled: {title}") if there == "CANCELED" else _("Prediction ended: {title}")
+                self.statusBar().showMessage(text.format(title=p["title"]), 8000)
+        self.run(self.accounts["twitch"].end_prediction(p["id"], status, win), then=done, on_error=failed)
+
+    def _prediction_locked(self, p: dict) -> None:
+        p["locked"] = True
+        if p is self.prediction:
+            self.prediction_bar.show_prediction(p["title"], p["outcomes"], True)
+
+    def _prediction_over(self, p: dict) -> None:
+        if p is self.prediction:
+            self.prediction = None
+            self.prediction_bar.hide()

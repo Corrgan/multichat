@@ -303,6 +303,13 @@ class TwitchAccount(Account):
                 **({"winning_outcome_id": winner} if winner else {})}
         await self.request("PATCH", f"{self.API}/predictions", json=body)
 
+    async def prediction_status(self, prediction_id: str) -> str:
+        """ACTIVE, LOCKED, RESOLVED or CANCELED; "" if this account has no such prediction (any more)."""
+        res = await self.request("GET", f"{self.API}/predictions",
+                                 params={"broadcaster_id": self.user_id, "id": prediction_id})
+        data = (res or {}).get("data") or [{}]
+        return str(data[0].get("status") or "").upper()
+
 
 POLL_TITLE, PREDICTION_TITLE, CHOICE_TITLE = 60, 45, 25  # Twitch's limits
 

@@ -164,3 +164,80 @@ def test_answer_that_comes_at_once_is_announced_once(own, at_once, monkeypatch):
     assert sorted(w.sent) == [("kick", WITH_NUMBERS), ("twitch", WITH_NUMBERS), ("youtube", WITHOUT)]
     assert w.poll_bar.note.isVisibleTo(w) and "affiliate" in w.poll_bar.note.text()
     w.end_poll()
+
+
+class Helix:
+    """Twitch's API for one prediction: status is where it stands at Twitch, None = unknown there."""
+
+    def __init__(self, status):
+        self.status, self.patches, self.down = status, [], False
+
+    async def __call__(self, method, url, **kw):
+        if self.down:
+            raise OSError("no network")
+        if method == "POST":
+            return {"data": [{"id": "pr1", "outcomes": [{"id": "o1"}, {"id": "o2"}]}]}
+        if method == "PATCH":
+            self.patches.append(kw["json"]["status"])
+            if self.status != "ACTIVE" and (self.status != "LOCKED" or self.patches[-1] == "LOCKED"):
+                raise ApiError("Twitch (400): the prediction has already ended", status=400)
+            self.status = self.patches[-1]
+            return None
+        assert (method, kw["params"]["id"]) == ("GET", "pr1")
+        return {"data": [{"id": "pr1", "status": self.status}] if self.status else []}
+
+
+@pytest.fixture
+def bet(own, app, monkeypatch):
+    helix = own.helix = Helix("ACTIVE")
+    monkeypatch.setattr(own.accounts["twitch"], "request", helix)
+    own.start_prediction("Boss?", ["Ja", "Nein"], 120)
+    _wait_for(app, lambda: own.prediction is not None)
+    return own
+
+
+def _buttons(w):
+    return [b.text() for b in w.prediction_bar.buttons]
+
+
+@pytest.mark.parametrize("status", ["RESOLVED", "CANCELED", None])
+@pytest.mark.parametrize("button", [0, 1, 3])  # lock, winner, cancel
+def test_prediction_that_ended_unnoticed_goes_with_the_next_click(bet, app, status, button):
+    """Ended on the website while the own channel wasn't connected: the bar stayed until the restart
+    and no new prediction could be started."""
+    w = bet
+    w.helix.status = status
+    w.prediction_bar.buttons[button].click()
+    _wait_for(app, lambda: w.prediction is None)
+    assert not w.prediction_bar.isVisibleTo(w)
+    assert ("canceled" if status == "CANCELED" else "ended") in w.statusBar().currentMessage()
+    w.helix.status = "ACTIVE"
+    w.start_prediction("Next?", ["Ja", "Nein"], 120)
+    _wait_for(app, lambda: w.prediction is not None)
+    assert w.prediction_bar.isVisibleTo(w)
+
+
+def test_prediction_locked_unnoticed_can_still_be_resolved(bet, app):
+    w = bet
+    w.helix.status = "LOCKED"
+    w.prediction_bar.buttons[0].click()
+    _wait_for(app, lambda: w.prediction["locked"])
+    assert _buttons(w) == ["Winner: Ja", "Winner: Nein", "Cancel (points back)"] and w.prediction_bar.isVisibleTo(w)
+    w.prediction_bar.buttons[0].click()
+    _wait_for(app, lambda: w.prediction is None)
+    assert w.helix.status == "RESOLVED"
+
+
+def test_prediction_still_open_keeps_its_bar_after_an_error(bet, app):
+    w = bet
+    w.helix.down = True
+    w.prediction_bar.buttons[1].click()
+    _wait_for(app, lambda: "no network" in w.statusBar().currentMessage())
+    for _ in range(20):
+        app.processEvents()
+    assert w.prediction_bar.isVisibleTo(w) and len(_buttons(w)) == 4
+    assert "no network" in w.statusBar().currentMessage()
+    w.helix.down = False
+    w.prediction_bar.buttons[1].click()  # again
+    _wait_for(app, lambda: w.prediction is None)
+    assert w.helix.patches == ["RESOLVED"]
