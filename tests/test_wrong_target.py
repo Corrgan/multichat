@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Nothing goes to the wrong place unnoticed: polls of another channel, moderation shortcuts,
 clicks on names while the chat moves, the send target and texts that could not be sent."""
+import pytest
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt6.QtGui import QMouseEvent, QTextCursor
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
 from test_gui import app, window  # noqa: F401 – offline fixtures
 
 from multichat.chat.models import ChatMessage, PollState
+from multichat.ui.chat_view import ChatView
 
 
 def _poll(source, pid="p1"):
@@ -98,3 +104,116 @@ def test_shortcuts_only_reach_a_user_of_a_visible_group(window, monkeypatch):
     assert press() == both
     w.close_group(w.panels[0])
     assert press() == []  # the group is gone
+
+
+@pytest.fixture
+def chat(app):
+    """A full chat view (its lines and the clicks on names it reported)."""
+    v = ChatView()
+    v.document().setMaximumBlockCount(60)
+    v.resize(600, 400)
+    v.show()
+    v.msgs = [ChatMessage("twitch", "c", f"user{i:03d}", f"text number {i}") for i in range(60)]
+    v.append_many(v.items(v.msgs))
+    app.processEvents()
+    v.hits = []
+    v.name_clicked.connect(lambda url: v.hits.append(int(url.path())))
+    yield v
+    v.close()
+
+
+def _name_pos(v, msg, offset=3):
+    block = v.document().firstBlock()
+    while block.userState() != msg.uid:
+        block = block.next()
+    cur = QTextCursor(block)
+    cur.setPosition(block.position() + block.text().index(msg.user) + offset)
+    return v.cursorRect(cur).center()
+
+
+def _press(v, pos):
+    QTest.mousePress(v.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+
+
+def _release(v, pos):
+    QTest.mouseRelease(v.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+
+
+def _drag(v, pos):
+    QApplication.sendEvent(v.viewport(), QMouseEvent(
+        QEvent.Type.MouseMove, QPointF(pos), QPointF(v.viewport().mapToGlobal(pos)), Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+
+
+@pytest.mark.parametrize("lines,jitter", [(1, 0), (2, 1), (30, 2), (60, 0)])
+def test_click_counts_for_the_name_that_was_pressed(chat, app, lines, jitter):
+    """New lines between press and release move another name (or, with 60, all other lines) under the mouse."""
+    v = chat
+    pressed = v.msgs[-4]
+    pos = _name_pos(v, pressed)
+    _press(v, pos)
+    v.append_many(v.items([ChatMessage("twitch", "c", f"later{i}", "text") for i in range(lines)]))
+    app.processEvents()
+    assert v.message_at(pos).path() != str(pressed.uid)
+    pos += QPoint(jitter, 0)
+    if jitter:
+        _drag(v, pos)
+    _release(v, pos)
+    assert v.hits == [pressed.uid]
+
+
+def test_no_click_when_the_mouse_moved_or_marked_text(chat):
+    v = chat
+    a, b = v.msgs[-6], v.msgs[-4]
+    _press(v, _name_pos(v, a))
+    _drag(v, _name_pos(v, b))
+    _release(v, _name_pos(v, b))  # dragged to another name
+    assert v.textCursor().hasSelection() and v.hits == []
+    text = _name_pos(v, a) + QPoint(150, 0)
+    _press(v, text)
+    _drag(v, _name_pos(v, a))
+    _release(v, _name_pos(v, a))  # marked from the text back to the name
+    assert v.textCursor().hasSelection() and v.hits == []
+    left, right = _name_pos(v, a, 0), _name_pos(v, a, 6)
+    assert (right - left).manhattanLength() >= QApplication.startDragDistance()
+    _press(v, left + QPoint(1, 0))
+    _drag(v, right)
+    _release(v, right)  # marked the name itself, e.g. to copy it
+    assert v.textCursor().selectedText() and v.hits == []
+
+
+def test_double_click_counts_for_the_name_under_each_press(chat, app):
+    """The second press of a double click arrives as another event; the chat may move before and during it."""
+    v = chat
+
+    def more():
+        v.append_many(v.items([ChatMessage("twitch", "c", "later", "text")]))
+        app.processEvents()
+
+    pos = _name_pos(v, v.msgs[-4])
+    QTest.mouseClick(v.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+    more()
+    left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+    for kind, buttons in ((QEvent.Type.MouseButtonDblClick, left), (QEvent.Type.MouseButtonRelease, none)):
+        QApplication.sendEvent(v.viewport(), QMouseEvent(kind, QPointF(pos), QPointF(v.viewport().mapToGlobal(pos)),
+                                                         left, buttons, Qt.KeyboardModifier.NoModifier))
+        more()
+    assert v.hits == [v.msgs[-4].uid, v.msgs[-3].uid]
+
+
+def test_click_on_a_line_that_is_gone_selects_nobody(window, app):
+    w = window
+    w.panels[0].rows["twitch"].edit.setText("chan")
+    w.show()
+    for i in range(3):
+        w.add_message(ChatMessage("twitch", "chan", f"user{i}", "hi", user_id=str(i), source="twitch:chan"))
+    w._flush_messages()
+    app.processEvents()
+    pos = _name_pos(w.view, list(w.messages.values())[1])
+    _press(w.view, pos)
+    w.clear_chat()
+    w.add_message(ChatMessage("twitch", "chan", "other", "hi", user_id="9", source="twitch:chan"))
+    w._flush_messages()
+    app.processEvents()
+    _release(w.view, pos)
+    assert w.mod.selected is None
