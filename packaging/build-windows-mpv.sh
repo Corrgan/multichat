@@ -6,7 +6,7 @@
 #   packaging/build-windows-mpv.sh <output-dir>
 #
 # FFmpeg and mpv are built from the same pinned sources as the Flatpak (packaging/flatpak/…yml):
-# FFmpeg n9.0.2 with the seven reviewed backports in packaging/patches/ffmpeg (packaging/SECURITY.md),
+# FFmpeg n9.0.3 with the three reviewed backports in packaging/patches/ffmpeg (packaging/SECURITY.md),
 # mpv v0.42.0. The remaining libraries (libass, libplacebo, LuaJIT, FreeType, HarfBuzz …) come from the
 # signed MSYS2 package repository. <output-dir> receives libmpv-2.dll with every non-system DLL it needs,
 # plus licenses/ (one folder per component) and native-build.json (sources and DLL hashes).
@@ -19,8 +19,8 @@ PREFIX="$WORK/prefix"
 mkdir -p "$WORK" "$PREFIX"
 [ "${MSYSTEM:-}" = "UCRT64" ] || { echo "ERROR: run in an MSYS2 UCRT64 shell"; exit 1; }
 
-FFMPEG_TAG=n9.0.2
-FFMPEG_COMMIT=946fcce07b6dcd0331c8cc609192aeff5e1924f8
+FFMPEG_TAG=n9.0.3
+FFMPEG_COMMIT=76c070aa057b590b75343e848f8b98b03c496572
 MPV_TAG=v0.42.0
 MPV_COMMIT=b0841e8c4d156b8403dc1876c4cbd9011eb583f3
 

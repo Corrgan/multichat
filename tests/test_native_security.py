@@ -25,13 +25,19 @@ def helper():
     return module
 
 
-def test_all_five_ffmpeg_advisories_are_applied_by_manifest_with_verified_patch_bytes():
+def test_all_five_ffmpeg_advisories_are_fixed_by_the_release_or_a_verified_patch():
     directory = ROOT / "packaging/patches/ffmpeg"
     plan = json.loads((directory / "backports.json").read_text(encoding="utf-8"))
     manifest = (ROOT / "packaging/flatpak/io.github.Corrgan.MultiChat.yml").read_text(encoding="utf-8")
-    assert {patch["cve"] for patch in plan["patches"]} == {
+    assert {fix["cve"] for fix in plan["patches"] + plan["included_in_base"]} == {
         "CVE-2026-107675", "CVE-2026-107676", "CVE-2026-107677", "CVE-2026-107678", "CVE-2026-107696",
     }
+    windows = (ROOT / "packaging/build-windows-mpv.sh").read_text(encoding="utf-8")
+    assert f"tag: {plan['base']['tag']}\n        commit: {plan['base']['commit']}\n" in manifest
+    assert f"FFMPEG_TAG={plan['base']['tag']}\nFFMPEG_COMMIT={plan['base']['commit']}\n" in windows
+    # the Windows build applies every patch in the directory: one the release already contains would stop it
+    assert {path.name for path in directory.glob("*.patch")} == {patch["path"] for patch in plan["patches"]}
+    assert manifest.count("path: ../patches/ffmpeg/") == len(plan["patches"])
     for patch in plan["patches"]:
         contents = (directory / patch["path"]).read_bytes()
         assert hashlib.sha256(contents).hexdigest() == patch["sha256"]

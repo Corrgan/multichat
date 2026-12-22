@@ -112,22 +112,14 @@ modules:
     sources:
       - type: git
         url: https://github.com/FFmpeg/FFmpeg.git  # mirror; git.ffmpeg.org is often unreachable from CI
-        tag: n9.0.2
-        commit: 946fcce07b6dcd0331c8cc609192aeff5e1924f8
+        tag: n9.0.3
+        commit: 76c070aa057b590b75343e848f8b98b03c496572
       - type: patch
         path: ../patches/ffmpeg/01-CVE-2026-107675-2b822b7f.patch
-      - type: patch
-        path: ../patches/ffmpeg/02-CVE-2026-107676-2c2f6e96.patch
-      - type: patch
-        path: ../patches/ffmpeg/03-CVE-2026-107677-ed27bfcb.patch
-      - type: patch
-        path: ../patches/ffmpeg/04-CVE-2026-107678-969c7eb0.patch
       - type: patch
         path: ../patches/ffmpeg/05-CVE-2026-107678-d1434518.patch
       - type: patch
         path: ../patches/ffmpeg/06-CVE-2026-107678-71403a21.patch
-      - type: patch
-        path: ../patches/ffmpeg/07-CVE-2026-107696-f5d4fd18.patch
       - type: file
         path: ../tests/native_ffmpeg_regressions.c
       - type: file
