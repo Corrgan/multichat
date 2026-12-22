@@ -37,6 +37,7 @@ from ..core.i18n import _
 from ..platforms import all_platforms, get_platform
 from . import icons, image_io
 from .colors import readable
+from .copytext import selection_mime
 from .image_io import QUEUE_FULL, ImageCache, ImageTransfers, raster_reader, read_scaled
 from .widgets import plain_text
 
@@ -987,6 +988,9 @@ class ChatView(QTextBrowser):
         elif kind == QEvent.Type.ToolTip:
             return True  # Qt's delayed tooltip: the emote tip is already shown on mouse move
         return super().viewportEvent(event)
+
+    def createMimeDataFromSelection(self):
+        return selection_mime(self.textCursor(), self.emote_codes)
 
     def contextMenuEvent(self, event) -> None:
         target = self.message_at(event.pos())
