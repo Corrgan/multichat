@@ -486,5 +486,6 @@
   "Reading your follows…": "Leyendo tus seguidos…",
   "No channel was ticked": "No se marcó ningún canal",
   "{n} groups added": "{n} grupos añadidos",
-  "NEW": "NUEVO"
+  "NEW": "NUEVO",
+  "Chat log could not be written: {error}": "No se pudo escribir el registro del chat: {error}"
 }

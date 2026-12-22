@@ -486,5 +486,6 @@
   "Reading your follows…": "正在读取你的关注…",
   "No channel was ticked": "未勾选任何频道",
   "{n} groups added": "已添加 {n} 个分组",
-  "NEW": "新"
+  "NEW": "新",
+  "Chat log could not be written: {error}": "无法写入聊天记录：{error}"
 }

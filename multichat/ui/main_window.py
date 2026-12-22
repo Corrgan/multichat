@@ -178,6 +178,8 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
 
         self.mod = ModActions(self, ModNotes(CONF_DIR / "modnotes.json"))
         self.chat_log = ChatLog()  # View → Save chat log (off unless switched on); before apply_config()
+        self.chat_log.on_error = lambda e: self.statusBar().showMessage(
+            _("Chat log could not be written: {error}").format(error=e), 15000)
         self._build_ui()
         self._build_menus()
         self.apply_config()

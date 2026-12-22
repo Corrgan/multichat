@@ -486,5 +486,6 @@
   "Reading your follows…": "Lese deine Gefolgten …",
   "No channel was ticked": "Es wurde kein Kanal angehakt",
   "{n} groups added": "{n} Gruppen hinzugefügt",
-  "NEW": "NEU"
+  "NEW": "NEU",
+  "Chat log could not be written: {error}": "Chat-Protokoll konnte nicht geschrieben werden: {error}"
 }

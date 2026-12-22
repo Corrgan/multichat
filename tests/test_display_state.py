@@ -201,3 +201,83 @@ def test_switched_off_emote_services_are_not_asked():
         assert len(asked) == 3
 
     asyncio.run(run())
+
+
+def test_chat_log_reports_a_write_error_once_and_recovers(window, tmp_path):
+    w = window
+    log = w.chat_log
+    log.folder = tmp_path / "blocked"
+    log.folder.write_text("a file where the folder should be")
+    w.chatlog_action.setChecked(True)
+    w.statusBar().clearMessage()
+    shown = []
+    w.statusBar().messageChanged.connect(shown.append)
+    w.panels[0].rows["twitch"].edit.setText("chan")
+    for text in ("one", "two", "three"):
+        w.add_message(_msg("chan", "Alice", text))
+        w._flush_messages()
+    assert len([t for t in shown if "Chat log" in t]) == 1  # said once, and visibly
+    log.folder = tmp_path / "ok"  # the disk works again
+    w.add_message(_msg("chan", "Alice", "four"))
+    w._flush_messages()
+    lines = [json.loads(x) for p in log.folder.glob("*.jsonl") for x in p.read_text().splitlines()]
+    assert [x["text"] for x in lines] == ["four"]
+    w.chatlog_action.setChecked(False)
+
+
+def test_chat_log_flush_error_is_not_silent_and_no_line_is_glued(tmp_path):
+    from multichat.chat.chat_log import ChatLog
+
+    errors = []
+    log = ChatLog(tmp_path)
+    log.on_error = errors.append
+    log.set_enabled(True)
+    first = ChatMessage("kick", "chan", "U", "first")
+    log.write(first)
+    log.flush()
+    path = next(tmp_path.glob("*.jsonl"))
+    with path.open("a") as f:
+        f.write('{"half": ')  # what a full disk leaves behind
+
+    class Full:
+        def write(self, _line):
+            pass
+
+        def flush(self):
+            raise OSError(28, "No space left on device")
+
+        close = flush
+
+    name = next(iter(log._files))
+    log._files[name].close()
+    log._files[name] = Full()
+    log.write(first)
+    log.flush()
+    log.flush()
+    assert len(errors) == 1
+    log.write(ChatMessage("kick", "chan", "U", "after"))
+    log.flush()
+    assert json.loads(path.read_text().splitlines()[-1])["text"] == "after"
+    log.close()
+
+
+def test_chat_log_records_deletions_and_bans(window, tmp_path):
+    w = window
+    w.chat_log.folder = tmp_path
+    w.chatlog_action.setChecked(True)
+    w.panels[0].rows["twitch"].edit.setText("chan")
+    w.add_message(_msg("chan", "Troll", "bad words", user_id="9", msg_id="m1"))
+    for ev in (Deletion("twitch", msg_id="m1", source="twitch:chan"),
+               Deletion("twitch", user_id="9", source="twitch:chan"),
+               Deletion("twitch", clear_all=True, source="twitch:chan")):
+        w.apply_deletion(ev)
+    w.chatlog_action.setChecked(False)
+    files = list(tmp_path.glob("*.jsonl"))
+    assert len(files) == 1  # the same file as the channel's messages
+    lines = [json.loads(x) for x in files[0].read_text().splitlines()]
+    assert lines[0]["text"] == "bad words" and "event" not in lines[0]
+    assert [x.get("event") for x in lines[1:]] == ["deletion"] * 3
+    assert (lines[1]["msg_id"], lines[2]["user_id"], lines[3]["clear_all"]) == ("m1", "9", True)
+    for x in lines[1:]:  # the act itself and nothing more: no name, no text again
+        assert x["user"] == x["text"] == "" and (x["platform"], x["channel"]) == ("twitch", "chan")
+        assert set(x) <= {"ts", "platform", "channel", "user", "user_id", "msg_id", "text", "event", "clear_all"}
