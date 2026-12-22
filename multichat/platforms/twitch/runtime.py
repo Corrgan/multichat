@@ -58,8 +58,7 @@ def web_vote(web, state, option_id: str, _index: int, amount: int):
 
 def vote_refusal(state, web, account) -> str:
     """Why a click can't vote although the website login is there ("" = it can)."""
-    if state.kind == "prediction":
-        own = {n.lower() for n in (web.name("twitch"), account.user_name) if n}
-        if state.channel.lower() in own:
-            return _("Twitch doesn't let you bet in the predictions of your own channel")
+    if state.kind == "prediction" and (
+            state.channel.lower() == web.name("twitch").lower() or account.owns(state.channel)):
+        return _("Twitch doesn't let you bet in the predictions of your own channel")
     return ""

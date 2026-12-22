@@ -86,5 +86,6 @@ class KickAccount(Account):
 
     async def is_moderator(self, channel: str) -> bool | None:
         # the public API can't list moderators – own channel only; otherwise the badges
-        # on your own chat messages tell (see the moderation panel)
-        return True if kick_channel(channel) == self.user_name.lower() else None
+        # on your own chat messages tell (see the moderation panel). By ID: the channel name can
+        # differ from the user name ("some_name" → kick.com/some-name)
+        return True if self.user_id and str(await self.broadcaster_id(channel)) == self.user_id else None

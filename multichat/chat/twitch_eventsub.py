@@ -80,9 +80,9 @@ class EventSubClient:
         out: dict[str, tuple[str, bool]] = {}
         for login in sorted(set(self.channels().values())):
             try:
-                own = login == acc.user_name.lower()
-                if own or await acc.is_moderator(login):
-                    out[login] = (await acc.broadcaster_id(login), own)
+                if await acc.is_moderator(login):  # also in your own channel
+                    bid = await acc.broadcaster_id(login)
+                    out[login] = (bid, bid == acc.user_id)
             except ApiError as e:
                 log.info("Twitch EventSub: skipping %s (%s)", login, e)
         return out

@@ -110,8 +110,9 @@ def test_twitch_refuses_bets_in_your_own_channel():
     from types import SimpleNamespace as NS
 
     refusal = platforms.get_platform("twitch").runtime().vote_refusal
-    web, account = NS(name=lambda _p: "Corrgan"), NS(user_name="")
+    web, account = NS(name=lambda _p: "Corrgan"), NS(owns=lambda channel: channel == "mine")
     assert refusal(NS(kind="prediction", channel="corrgan"), web, account)
+    assert refusal(NS(kind="prediction", channel="mine"), web, account)  # the app login's channel
     assert refusal(NS(kind="prediction", channel="other"), web, account) == ""
     assert refusal(NS(kind="poll", channel="corrgan"), web, account) == ""
     assert not hasattr(platforms.get_platform("kick").runtime(), "vote_refusal")

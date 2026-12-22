@@ -463,3 +463,77 @@ def test_a_login_the_platform_ended_is_not_revoked(tmp_path):
             assert not acc.logged_in and acc.told == []
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("stored", [
+    {"login": "kato_jp", "user_name": "加藤"},
+    {"user_name": "加藤"},  # logged in with an older version: the login name is asked for once
+    {"user_name": "Kato_JP"},  # the same, no need to ask
+])
+def test_the_own_twitch_channel_is_known_by_login_not_by_display_name(tmp_path, stored):
+    from multichat.chat.twitch_eventsub import EventSubClient
+
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            acc.store.replace("twitch", {"access_token": "A", "refresh_token": "RT", "expires_at": 9e12,
+                                         "user_id": "1", **stored})
+            acc.API = p.url
+            asked = []
+
+            async def users(request):
+                login = request.query.get("login")
+                asked.append(login)
+                user = {"id": "2", "login": "other", "display_name": "加藤"} if login == "other" else {
+                    "id": "1", "login": "kato_jp", "display_name": "加藤"}
+                return web.json_response({"data": [user]})
+
+            async def moderated(_request):
+                return web.json_response({"data": [{"broadcaster_login": "other"}]})
+
+            p.api.update({"/users": users, "/moderation/channels": moderated})
+            client = EventSubClient(acc, lambda: {"twitch:kato_jp": "kato_jp", "twitch:other": "other"}, None)
+            for _ in range(2):
+                assert await client._eligible() == {"kato_jp": ("1", True), "other": ("2", False)}
+            assert await acc.is_moderator("https://twitch.tv/Kato_JP") is True
+            assert acc.poll_target(["other", "Kato_JP"]) == "Kato_JP" and not acc.owns("other")
+            assert asked.count(None) == ("login" not in stored and stored["user_name"] == "加藤")
+            assert SecretStore("tokens", FileBackend(tmp_path)).get("twitch")["access_token"] == "A"
+
+    asyncio.run(run())
+
+
+def test_a_twitch_login_stores_the_login_name(tmp_path, monkeypatch):
+    _browser(monkeypatch)
+
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            acc.API = p.url
+
+            async def users(_request):
+                return web.json_response({"data": [{"id": "1", "login": "kato_jp", "display_name": "加藤"}]})
+
+            p.api["/users"] = users
+            await acc.login()
+            assert acc.tokens["login"] == "kato_jp" and acc.user_name == "加藤" and acc.owns("kato_jp")
+
+    asyncio.run(run())
+
+
+def test_the_own_kick_channel_is_known_by_id(tmp_path):
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path, "kick")
+            acc.store.update("kick", expires_at=9e12, user_id=7, user_name="some_name")
+            acc.API = p.url
+
+            async def channels(request):
+                mine = request.query["slug"] == "some-name"
+                return web.json_response({"data": [{"broadcaster_user_id": 7 if mine else 8}]})
+
+            p.api["/channels"] = channels
+            assert await acc.is_moderator("some-name") is True
+            assert await acc.is_moderator("some_name") is None  # somebody else's channel, or not known
+
+    asyncio.run(run())

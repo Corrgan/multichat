@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 from ..chat.models import ChatMessage, viewer_count
@@ -50,7 +51,24 @@ class TwitchAccount(Account):
 
     async def whoami(self) -> dict:
         u = (await self.request("GET", f"{self.API}/users"))["data"][0]
-        return {"user_id": u["id"], "user_name": u["display_name"]}
+        return {"user_id": u["id"], "user_name": u["display_name"], **({"login": u["login"]} if u.get("login") else {})}
+
+    @property
+    def user_login(self) -> str:
+        """The account's channel name. The display name is only for showing: it can be a localised one
+        (加藤 for kato_jp). Logins from before the login name was stored: a name in plain letters
+        differs from it in capitals only, else "" until own_login() has asked."""
+        name = str(self.tokens.get("login") or self.user_name or "").lower()
+        return name if re.fullmatch(r"[a-z0-9_]{1,25}", name) else ""
+
+    async def own_login(self) -> str:
+        if not self.user_login and self.logged_in:
+            gen = self.session_gen
+            who = await self.whoami()
+            with self._state_lock:
+                if gen == self.session_gen and self.logged_in:
+                    self.store.update(self.platform, **who)
+        return self.user_login
 
     async def broadcaster_id(self, channel: str) -> str:
         login = twitch_channel(channel)
@@ -127,7 +145,7 @@ class TwitchAccount(Account):
 
     async def is_moderator(self, channel: str) -> bool | None:
         login = twitch_channel(channel)
-        if login == self.user_name.lower():
+        if login == await self.own_login():
             return True
         key = ("moderated", self.user_id)
         denied = self._cache.get(("moderated-denied", self.user_id))
@@ -236,7 +254,7 @@ class TwitchAccount(Account):
 
     # ---- polls and predictions in your own channel (Helix; only the broadcaster's token) ---- #
     def owns(self, channel: str) -> bool:
-        return bool(self.user_name) and twitch_channel(channel) == self.user_name.lower()
+        return bool(self.user_login) and twitch_channel(channel) == self.user_login
 
     native_poll_max = 5
     native_poll_every = 5
