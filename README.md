@@ -190,7 +190,7 @@ Chat on the left, one video tile per configured channel on the right. They start
 - **Quality** per tile: 360p, 480p (default), 720p or Source. Three streams at 480p need about 5–8 Mbit/s in total.
 - **Offline:** the tile shows "offline" and checks again every minute. After a stream ends it keeps looking; for YouTube this also finds the channel's next live stream.
 - **Sound:** the speaker button (or a click on the video) picks the tile you hear; the slider next to it sets that tile's volume (saved).
-- **Reload** (arrow icon) if a stream hangs; **stop/start** (■/▶) pauses just that tile.
+- **Reload** (arrow icon) if a stream hangs – without new data for about 45 seconds a tile does it by itself; **stop/start** (■/▶) pauses just that tile until you start it again.
 - **View → Video tiles** hides the column and stops the streams (saves bandwidth). The splitter between chat and videos can be dragged.
 - Videos run a few seconds behind the live signal, just like the browser player.
 - **Twitch** plays through [Streamlink](https://streamlink.github.io/) with ad filtering: ad breaks are skipped (the tile then shows *skipping ad break* and the picture pauses briefly) instead of corrupting the picture mid-stream.

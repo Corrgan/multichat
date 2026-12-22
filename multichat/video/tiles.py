@@ -44,6 +44,9 @@ ERROR_RETRY = 30
 ENDED_RETRY = 10
 RECHECK_AFTER = OFFLINE_RETRY  # seconds: before this, an offline tile shown again waits for its retry timer
 HIDDEN_STOP = 300  # seconds a hidden tile (other group) keeps streaming before it is stopped
+STUCK_AFTER = 45  # seconds without new data while "live" before the stream is loaded again …
+STUCK_AFTER_MAX = 720  # … twice as long each time that didn't help, up to this
+STUCK_OVER = 120  # seconds without waiting for data: it plays again, the next time counts as the first
 DEFAULT_ASPECT = 16 / 9  # of a picture mpv hasn't reported yet
 AUTO_POLL_MS = 2000  # how often a tile set to "Automatic" looks at its stalls
 
@@ -74,6 +77,10 @@ class VideoTile(QFrame):
         self._ads = None
         self._title = ""
         self._stall_from: float | None = None  # mpv has been waiting for data since then
+        self._smooth_from = 0.0  # … or has not been waiting since then (at first: since loading)
+        self._got_data = False  # anything arrived since loading
+        self._ad_seen = 0.0  # time.monotonic() when a Twitch ad break was last running
+        self._stuck_after = STUCK_AFTER
         self.setFrameShape(QFrame.Shape.StyledPanel)
 
         style = self.style()
@@ -193,6 +200,7 @@ class VideoTile(QFrame):
         if value != self.value or idle or waiting:
             if value != self.value:
                 self.auto.reset(self._tile_pixels())  # another channel starts over
+                self._stuck_after = STUCK_AFTER
                 self._show_auto_level()
             self.value = value
             self.start() if value else self.stop()
@@ -315,6 +323,7 @@ class VideoTile(QFrame):
             self.watch.start()
             self.auto.loaded(data.heights, data.height)
             self._stall_from = None
+            self._smooth_from, self._got_data = time.monotonic(), False
             self.auto_timer.start()
             return
         delay = OFFLINE_RETRY if kind == "offline" else ERROR_RETRY
@@ -332,6 +341,7 @@ class VideoTile(QFrame):
         if self._ads is not None:  # Twitch: show skipped ads instead of a silent still image
             ad_text = _("live – skipping ad break, back in a moment …")
             if self._ads.active:
+                self._ad_seen = time.monotonic()
                 if self.status.full != ad_text:
                     log.info("Video %s: skipping ad break", self.platform)
                 self.set_status(ad_text)
@@ -356,6 +366,28 @@ class VideoTile(QFrame):
             self.set_status(_("stream ended"))
             self._show_message(_("Stream ended – checking again …"))
             self.retry.start(ENDED_RETRY * 1000)
+            return
+        self._check_stuck()
+
+    def _check_stuck(self) -> None:
+        """A playlist that no longer gets new segments is no end for mpv: it keeps asking for
+        minutes, with a still image. Loading again finds the stream anew, or that it is offline.
+        Before the first data mpv doesn't report that it waits – counted from loading then."""
+        now = time.monotonic()
+        if self.video._pending:  # loads once the tile is shown
+            self._smooth_from = now
+            return
+        if self._stall_from is None and self._got_data:
+            if now - self._smooth_from >= STUCK_OVER:
+                self._stuck_after = STUCK_AFTER
+            return
+        since = self._smooth_from if self._stall_from is None else self._stall_from
+        waited = now - max(since, self._ad_seen)  # the ad filter leaves a gap: not counted
+        if waited < self._stuck_after or self.video.stalls:  # stalls: news _auto_check hasn't seen yet
+            return
+        log.warning("Video %s: no new data for %.0f s – loading the stream again", self.platform, waited)
+        self._stuck_after = min(STUCK_AFTER_MAX, self._stuck_after * 2)
+        self.start()
 
     def _on_quality(self, q: str) -> None:
         self.quality = q
@@ -407,6 +439,7 @@ class VideoTile(QFrame):
             self.auto_timer.stop()
             return
         stalls = self.video.stalls
+        self._got_data = self._got_data or bool(self.video.video_height or self.video.buffered)
         waited = False
         while stalls:
             at, stalled = stalls.popleft()
@@ -417,7 +450,7 @@ class VideoTile(QFrame):
             elif not stalled and self._stall_from is not None:
                 # in the verbose log for every quality: shows whether the line keeps up
                 log.debug("Video %s: waited %.1f s for data (%s)", self.platform, at - self._stall_from, self.level())
-                self._stall_from = None
+                self._stall_from, self._smooth_from = None, at
         self._catch_up(waited)
         if self.quality != AUTO or self.low_resources:  # "Low resources": 360p whatever the level is
             return

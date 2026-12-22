@@ -204,6 +204,77 @@ def test_low_resources_switches_automatic_off(make_panel):
     assert panel.lookups == [("a", "360p"), ("a", "720p"), ("a", "480p")]
 
 
+def waits_for(tile, seconds):
+    """mpv has been waiting for data for that long; both timers of the tile have looked at it."""
+    tile._stall_from = None
+    tile.video.stalls.append((time.monotonic() - seconds, True))
+    tile._auto_check()
+    tile._check()
+
+
+def test_a_live_video_without_new_data_is_loaded_again(make_panel):
+    panel = make_panel()  # fixed quality: "Automatic" would step down after a few seconds
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    waits_for(tile, 40)
+    assert len(panel.lookups) == 1  # may still recover
+    waits_for(tile, 46)
+    assert len(panel.lookups) == 2 and tile.state == "playing"
+    waits_for(tile, 80)  # didn't help: longer from now on
+    assert len(panel.lookups) == 2
+    waits_for(tile, 91)
+    assert len(panel.lookups) == 3
+    for _ in range(9):
+        waits_for(tile, 10_000)
+    assert tile._stuck_after == tiles.STUCK_AFTER_MAX  # no longer than this
+    count = len(panel.lookups)
+    again = time.monotonic() - tiles.STUCK_OVER - 1
+    tile.video.video_height = 480
+    tile.video.stalls.extend([(again - 1, True), (again, False)])  # it plays again, for two minutes now
+    tile._auto_check()
+    tile._check()
+    waits_for(tile, 46)
+    assert len(panel.lookups) == count + 1
+
+
+def test_a_live_video_that_never_gets_data_is_loaded_again(make_panel):
+    """The segments don't come from the start on: mpv reports no waiting then, only silence."""
+    panel = make_panel()
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    tile._smooth_from -= 46  # loaded 46 seconds ago
+    tile.video._pending = ("https://example.invalid/v", {})  # not even loaded: the tile isn't on screen
+    tile._auto_check()
+    tile._check()
+    assert len(panel.lookups) == 1
+    tile.video._pending = None
+    tile._smooth_from -= 46
+    tile.video.buffered.append((time.monotonic(), 3.0))  # data is there
+    tile._auto_check()
+    tile._check()
+    assert len(panel.lookups) == 1
+    tile._got_data = False
+    tile._auto_check()
+    tile._check()
+    assert len(panel.lookups) == 2
+
+
+def test_an_ad_break_is_not_missing_data(make_panel):
+    panel = make_panel()
+    panel.answer.ads = streams.AdWatch(None)
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    tile._ads.until = time.time() + 60
+    waits_for(tile, 100)
+    assert len(panel.lookups) == 1
+    tile._ads.until = 0  # just over: the gap it left still has to be filled
+    tile._check()
+    assert len(panel.lookups) == 1
+    tile._ad_seen -= 46
+    tile._check()
+    assert len(panel.lookups) == 2
+
+
 @pytest.fixture
 def mpv_widget(app):
     if not player.load_mpv():
