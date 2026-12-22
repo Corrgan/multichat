@@ -95,3 +95,47 @@ def test_failed_reload_silences_the_old_stream(make_panel, failure):
     panel.answer = streams.Stream("https://example.invalid/again")
     tile.start()
     assert tile.state == "playing" and tile.video.player.commands[-1] == ("loadfile", "https://example.invalid/again")
+
+
+
+
+def test_automatic_goes_by_the_picture_not_the_tile(make_panel):
+    """Narrow, high tile: the picture is limited by the width – no climbing to "Source" for it."""
+    panel = make_panel({"quality": {"kick:a": "auto"}}, (440, 860))
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    area = tile.stack.contentsRect()
+    assert area.height() > 700 and 400 < area.width() <= 440
+    ratio = tile.devicePixelRatioF()
+    assert tile._tile_pixels() == round(area.width() * 9 / 16 * ratio)  # not reported yet: 16:9
+    tile.video.video_aspect = 4 / 3
+    assert tile._tile_pixels() == round(area.width() * 3 / 4 * ratio)
+    tile.video.video_aspect = 9 / 16  # upright picture: here the height is the limit
+    assert tile._tile_pixels() == round(min(area.height(), area.width() * 16 / 9) * ratio)
+    tile.hide()
+    assert tile._tile_pixels() == 0
+
+
+@pytest.mark.parametrize("size, entries, level", [
+    ((330, 260), [KICK], "360p"),
+    ((440, 860), [KICK], "360p"),  # high, but the picture in it is 247 pixels high
+    ((760, 500), [KICK], "480p"),
+    ((1400, 900), [KICK], "720p"),
+    ((760, 800), [KICK, ("twitch:t", "twitch", "t"), ("youtube:y", "youtube", "y")], "360p"),  # three share the column
+])
+def test_first_start_level_fits_the_tile(make_panel, size, entries, level):
+    panel = make_panel({"quality": {key: "auto" for key, _p, _c in entries}}, size)
+    if panel.devicePixelRatioF() != 1:
+        pytest.skip("sizes are for a scale of 100 %")
+    panel.set_entries(entries)
+    assert panel.lookups == [(channel, level) for _key, _platform, channel in entries]
+    assert {t.auto.level for t in panel.tiles.values()} == {level}
+
+
+def test_next_channel_does_not_start_with_the_last_ones_aspect(make_panel):
+    panel = make_panel({"quality": {"kick:a": "auto", "kick:b": "auto"}}, (440, 860))
+    panel.set_entries([KICK])
+    panel.tiles["kick:a"].video.video_aspect = 9 / 16  # an upright stream
+    panel.forget({"kick:b"})
+    panel.set_entries([("kick:b", "kick", "b")])
+    assert panel.lookups[-1] == ("b", "360p")

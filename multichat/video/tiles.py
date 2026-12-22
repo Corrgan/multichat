@@ -44,6 +44,7 @@ ERROR_RETRY = 30
 ENDED_RETRY = 10
 RECHECK_AFTER = OFFLINE_RETRY  # seconds: before this, an offline tile shown again waits for its retry timer
 HIDDEN_STOP = 300  # seconds a hidden tile (other group) keeps streaming before it is stopped
+DEFAULT_ASPECT = 16 / 9  # of a picture mpv hasn't reported yet
 AUTO_POLL_MS = 2000  # how often a tile set to "Automatic" looks at its stalls
 
 
@@ -161,6 +162,7 @@ class VideoTile(QFrame):
         destroying mpv players blocks the window (~0.3 s each with GPU decoding)."""
         self.key = key
         self.value = ""
+        self.video.video_aspect = 0.0  # the old channel's picture says nothing about the new one
         self._set_title(channel)
         self.quality = normalize_quality(quality)
         self.auto.reset()
@@ -372,9 +374,14 @@ class VideoTile(QFrame):
             self.start()  # opened again in the other quality
 
     def _tile_pixels(self) -> int:
-        """Height of the visible picture in device pixels, 0 while hidden."""
-        video = self.video
-        return round(video.height() * video.devicePixelRatioF()) if video.isVisible() else 0
+        """Height of the picture in the tile in device pixels, 0 while hidden. In a narrow, high
+        tile that is far less than the tile's height: the width limits it, the rest stays black.
+        Measured on the stack – before the first start the video itself is still behind the message."""
+        if not self.isVisible():
+            return 0
+        area = self.stack.contentsRect()
+        height = min(area.height(), area.width() / (self.video.video_aspect or DEFAULT_ASPECT))
+        return round(height * self.devicePixelRatioF())
 
     def _show_auto_level(self) -> None:
         index = self.qbox.findData(AUTO)
@@ -613,12 +620,13 @@ class VideoPanel(QWidget):
             if key not in wanted:
                 tile.set_muted(True)
                 tile.hide()
+        self.empty.setVisible(not wanted)
         for key, (platform, channel) in wanted.items():
             tile = self._tile(key, platform, channel)
             tile.idle_stop.stop()
             tile.show()
-            tile.set_source(channel)
-        self.empty.setVisible(not wanted)
+        for key, (_platform, channel) in wanted.items():  # only now each tile has its final size (→ start level)
+            self.tiles[key].set_source(channel)
         self.hub.apply()
 
     def forget(self, keep: set[str]) -> None:

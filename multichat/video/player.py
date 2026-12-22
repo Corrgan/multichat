@@ -188,6 +188,7 @@ class MpvWidget(QOpenGLWidget):
         # thread: only append/assign here, the tile reads it on the UI thread.
         self.stalls: deque[tuple[float, bool]] = deque(maxlen=64)  # (time, waiting for data?)
         self.video_height = 0  # height of the picture being decoded
+        self.video_aspect = 0.0  # its width / height as shown, 0 = not known (yet)
         self.buffered: deque[tuple[float, float]] = deque(maxlen=256)  # (time, seconds buffered ahead)
         # Whether mpv has nothing loaded (stream ended or failed). Reported by mpv instead of asked:
         # reading the property directly (player.idle_active) waits for mpv's core, and while mpv hangs
@@ -198,6 +199,7 @@ class MpvWidget(QOpenGLWidget):
             self.player.observe_property("idle-active", self._on_idle)
             self.player.observe_property("paused-for-cache", self._on_stall)
             self.player.observe_property("height", self._on_height)
+            self.player.observe_property("video-params/aspect", self._on_aspect)
             self.player.observe_property("demuxer-cache-duration", self._on_buffered)  # see catch_up.py
         except Exception as e:  # noqa: BLE001 – without it "Automatic" just stays at its level
             mlog.debug("mpv property observers not available: %s", e)
@@ -228,6 +230,9 @@ class MpvWidget(QOpenGLWidget):
 
     def _on_height(self, _name, value) -> None:
         self.video_height = int(value) if isinstance(value, (int, float)) and value > 0 else 0
+
+    def _on_aspect(self, _name, value) -> None:
+        self.video_aspect = float(value) if isinstance(value, (int, float)) and value > 0 else 0.0
 
     def play(self, url: str, **opts) -> None:
         """Load only once the render context exists – otherwise mpv plays audio only.
