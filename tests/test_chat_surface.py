@@ -7,11 +7,12 @@ import time
 
 import pytest
 from chat_lines import drawn, lay_out, lines, place_of, reading
-from PyQt6.QtCore import QEvent, QMimeData, QPoint, QPointF, QSize, Qt, QUrl
+from PyQt6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QSize, Qt, QUrl
 from PyQt6.QtGui import QClipboard, QColor, QImage, QMouseEvent, QTextDocument, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 from test_gui import app, window  # noqa: F401
+from test_image_limits import GIF2
 
 from multichat.chat.models import ChatMessage
 from multichat.ui import chat_surface, chat_view
@@ -866,3 +867,34 @@ def test_of_several_resized_views_only_the_first_is_placed_before_it_is_painted(
     for v in views:
         v.setParent(None)
     host.close()
+
+
+def test_animations_no_longer_on_screen_make_room_for_new_ones(make, monkeypatch):
+    """With all places taken by emotes that had scrolled away, every new emote stood still for good."""
+    monkeypatch.setattr(chat_view, "MAX_MOVIES", 2)
+    urls = [f"https://cdn.example/{i}.gif" for i in range(4)]
+    v = make([message(i, parts=[("emote", url, "X")]) for i, url in enumerate(urls[:2])])
+    v.max_lines = 2
+
+    def arrive(url):
+        v._image_data(url, QByteArray(GIF2))
+        QTest.qWait(200)
+        drawn(v)
+
+    for url in urls[:2]:
+        arrive(url)
+    assert set(v.movies) == set(urls[:2])
+    v.append_many([message(2, parts=[("emote", urls[2], "X")])])  # the first line leaves the chat
+    drawn(v)
+    arrive(urls[2])
+    assert set(v.movies) == set(urls[1:3]) and urls[0] in v.cache
+    # both on screen: none of them gives way, the new one stands still
+    v._image_data(urls[3], QByteArray(GIF2))
+    assert set(v.movies) == set(urls[1:3]) and urls[3] in v.cache
+    # shown again, the first one wants its animation back
+    v.asked.clear()
+    v.append_many([message(4, parts=[("emote", urls[0], "X")])])
+    drawn(v)
+    assert urls[0] in v.asked
+    arrive(urls[0])
+    assert urls[0] in v.movies and len(v.movies) == 2
