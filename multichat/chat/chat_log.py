@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -39,7 +40,8 @@ class ChatLog:
     def set_enabled(self, on: bool) -> None:
         self.enabled = on
         if on:
-            self.prune()
+            # in a thread: hundreds of files on a busy disk would stop the window
+            threading.Thread(target=self.prune, name="chatlog-prune", daemon=True).start()
         else:
             self.close()
 
@@ -52,7 +54,7 @@ class ChatLog:
         for p in self.folder.glob("*.jsonl"):
             if p.name[:10] < cutoff and not p.is_symlink():
                 try:
-                    p.unlink()
+                    p.unlink(missing_ok=True)  # switched on twice: another thread may be at it
                     n += 1
                 except OSError as e:
                     log.info("Could not delete old chat log %s: %s", p.name, e)
