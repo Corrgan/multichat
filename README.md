@@ -9,7 +9,7 @@ Under [Releases](https://github.com/Corrgan/multichat/releases) there is a **Fla
 | | Flatpak | AppImage |
 |---|---|---|
 | Brings along | everything: Qt, mpv, FFmpeg, Deno for YouTube | Python, Qt and the app – everything else comes from the system |
-| You need | Flatpak with Flathub (fetches the KDE runtime once) | a desktop distribution with glibc ≥ 2.35 and OpenSSL 3, plus **libmpv** and **Node.js or Deno** for video (see below) |
+| You need | Flatpak with Flathub (fetches the KDE runtime once) | a desktop distribution with glibc ≥ 2.35 and OpenSSL 3, plus **libmpv** and, for YouTube video, **Node.js ≥ 22 or Deno ≥ 2.3** (see below) |
 | Good for | SteamOS, Bazzite, Fedora Atomic and other immutable systems; anyone who wants no setup | regular distributions (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch) – uses the system's graphics drivers, fonts, codecs and CA certificates |
 | Settings | `~/.var/app/io.github.Corrgan.MultiChat/` | `~/.config/multichat/` |
 
@@ -48,11 +48,12 @@ The AppImage deliberately leaves system libraries (C++ runtime, GLib, fonts, X11
 
 ## Requirements (AppImage only)
 
-The video tiles need **libmpv**, YouTube video additionally needs a **JavaScript runtime** (Node.js or Deno). Chat, moderation and the overlay work without them.
+The video tiles need **libmpv**, YouTube video additionally needs a **JavaScript runtime**: **Deno ≥ 2.3** or **Node.js ≥ 22** (yt-dlp refuses older ones). Chat, moderation and the overlay work without them.
 
 ```bash
-# Ubuntu/Debian
-sudo apt install libmpv2 nodejs
+# Ubuntu/Debian – their nodejs package can be too old (Debian 13: Node.js 20):
+# install Deno or a current Node.js from deno.com / nodejs.org
+sudo apt install libmpv2
 # Fedora (see below: RPM Fusion for Twitch/Kick)
 sudo dnf install mpv-libs nodejs
 # Arch
