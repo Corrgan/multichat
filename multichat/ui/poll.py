@@ -280,6 +280,8 @@ class PollMixin:
         self.prediction_bar.hide()
         self.prediction: dict | None = None
         self._poll_targets: list = []
+        self._poll_gid = ""  # the group it runs in
+        self._poll_shown: list[int] = []  # the group number the overlay got it under
         self._native: dict[str, tuple] = {}  # platform → IDs of its own poll alongside the chat poll
         self._native_wait: dict[str, int] = {}  # platform → seconds until its votes are read again
         self._native_until: dict[str, float] = {}  # platform asked for its own poll → how long its answer is waited for
@@ -323,7 +325,7 @@ class PollMixin:
         panel = self.active_panel()
         sources = {r.key() for r in panel.all_rows() if r.key()}
         poll = self.poll = ChatPoll(question, options, sources, seconds)
-        self._poll_group = self.panels.index(panel) + 1
+        self._poll_gid = panel.gid
         # announced where it started – the active group may change meanwhile
         self._poll_targets = self._send_options() if announce else []
         self._native, self._native_until, self._poll_notes = {}, {}, {}
@@ -470,12 +472,29 @@ class PollMixin:
     def close_poll(self) -> None:
         self.poll_bar.hide()
         if self.poll and self.overlay.running:
-            self.overlay.publish({"type": "poll", "state": "closed", "groups": [self._poll_group]})
+            self._unpublish_poll()
         self.poll = None
+
+    def _poll_groups(self) -> list[int]:
+        """The current number of the poll's group (its place in the tabs), none while it is closed."""
+        return [i + 1 for i, pn in enumerate(self.panels) if pn.gid == self._poll_gid]
+
+    def _unpublish_poll(self) -> None:
+        self.overlay.publish({"type": "poll", "state": "closed", "groups": self._poll_shown})
 
     def _publish_poll(self) -> None:
         if self.poll and self.overlay.running:
-            self.overlay.publish(self.poll.payload([self._poll_group]))
+            groups = self._poll_groups()
+            if self._poll_shown not in ([], groups):
+                self._unpublish_poll()  # that number is another group's by now
+            self._poll_shown = groups
+            self.overlay.publish(self.poll.payload(groups))
+
+    def poll_group_moved(self) -> None:
+        """The groups changed: the overlay box of a running poll goes along with its group. A result
+        stays where it is, it goes by itself soon (and would be shown for its whole time again)."""
+        if self.poll and not self.poll.ended and self._poll_groups() != self._poll_shown:
+            self._publish_poll()
 
     # ---- Twitch predictions ------------------------------------------------ #
     def start_prediction_dialog(self) -> None:

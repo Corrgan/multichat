@@ -241,3 +241,50 @@ def test_prediction_still_open_keeps_its_bar_after_an_error(bet, app):
     w.prediction_bar.buttons[1].click()  # again
     _wait_for(app, lambda: w.prediction is None)
     assert w.helix.patches == ["RESOLVED"]
+
+
+def _boxes(published):
+    """The overlays (group=N) that show a poll box after these messages – like overlay.html does."""
+    shown = set()
+    for e in published:
+        for n in e["groups"]:
+            (shown.discard if e["state"] == "closed" else shown.add)(n)
+    return shown
+
+
+def test_overlay_poll_follows_its_group(own, monkeypatch):
+    """The poll appeared in the browser source of another group once the tabs changed."""
+    w, published = own, []
+    monkeypatch.setattr(type(w.overlay), "running", property(lambda self: True))
+    monkeypatch.setattr(w.overlay, "publish", published.append)
+    first, asked, third = w.panels[0], w.add_group(), w.add_group()
+    for name, panel in (("a", first), ("b", asked), ("c", third)):
+        panel.name.setText(name)
+    w.tabs.setCurrentIndex(1)
+    w.start_poll(QUESTION, OPTIONS, 0, announce=False)
+    assert _boxes(published) == {2}
+    w.tabs.moveTab(1, 2)
+    assert [pn.title() for pn in w.panels] == ["a", "c", "b"] and _boxes(published) == {3}
+    gid = first.gid
+    w.close_group(first)  # a tab in front of it closed
+    assert _boxes(published) == {2}
+    w.open_group(gid)  # and opened again from the sidebar
+    assert w.panels.index(asked) == 2 and _boxes(published) == {3}
+    n = len(published)
+    third.name.setText("renamed")
+    w._rows_changed()
+    assert len(published) == n  # nothing moved, nothing sent
+    gid = asked.gid
+    w.close_group(asked)
+    other = w.add_group()
+    assert other is asked  # its panel is reused for another group
+    assert _boxes(published) == set()
+    w.open_group(gid)
+    assert _boxes(published) == {[pn.title() for pn in w.panels].index("b") + 1}
+    w.end_poll()
+    assert published[-1]["state"] == "ended"
+    n, number = len(published), _boxes(published)
+    w.tabs.moveTab(0, 3)
+    assert len(published) == n  # the result has its own time on screen: not shown a second time
+    w.close_poll()
+    assert number and _boxes(published) == set()
