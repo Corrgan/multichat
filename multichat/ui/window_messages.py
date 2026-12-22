@@ -22,6 +22,7 @@ from .window_groups import MAX_MESSAGES
 log = logging.getLogger("multichat")
 
 FLUSH_MS = 100  # incoming messages are shown in batches – busy chats send hundreds per second
+CATCH_UP_LINES = 10  # missed lines added per event-loop turn (a tenth of them if they are many)
 
 
 class MessagesMixin:
@@ -202,7 +203,8 @@ class MessagesMixin:
     def _catch_up_now(self, panel: GroupPanel) -> None:
         """Adds the lines that are missing at the end, nothing if none is. Compared with the lines
         really shown – no flag knows all reasons for a gap (a filter hid every arriving line, lines
-        fell out of the history …). Anything but lines missing at the end needs a full re-render."""
+        fell out of the history …). Anything but lines missing at the end needs a full re-render.
+        Many are added over several turns; until all are there, new messages wait as missed ones."""
         v = panel.view
         if not v.follow or self._rerender_due(panel):
             return  # scrolled up again meanwhile, or everything is drawn anew anyway
@@ -217,7 +219,11 @@ class MessagesMixin:
                 self.render_all(panel)
                 return
             missing = messages[known:]
-        v.held = False
+        portion = max(CATCH_UP_LINES, len(missing) // 10)
+        v.held = len(missing) > portion
+        if v.held:
+            self._catch_up.add(panel)
+            missing = missing[:portion]
         kept = [v.retained_messages[uid] for uid in shown if uid in v.retained_messages]
         v.retain_messages([*kept, *missing], MAX_MESSAGES, replace=True)
         if missing:

@@ -421,6 +421,30 @@ def test_scrolling_up_again_before_the_missed_lines_are_drawn(window, app):
     assert w.view.shown_uids() == [m.uid for m in old + new] and in_step(w) and not rebuilt
 
 
+def test_many_missed_lines_come_in_portions_without_a_gap(window, app):
+    w = window
+    old, rebuilt = scrolled_up(w, app)
+    new = burst(w, "Bob", "NEW", count=300)
+    w.view.jump.click()
+    w._render_step()
+    assert w.view.shown_uids() == [m.uid for m in old + new[:30]] and w.view.held
+    assert w.view.shown_uids() == list(w.view.retained_messages)
+    new += burst(w, "Carol", "MEANWHILE", count=5)  # behind the lines still missing
+    w.apply_deletion(Deletion("twitch", msg_id="NEW-10", source="twitch:chan"))
+    w.apply_deletion(Deletion("twitch", msg_id="NEW-200", source="twitch:chan"))
+    w._render_step()
+    w.view.verticalScrollBar().setValue(0)  # up again with lines still missing
+    settle(app, w)
+    count = len(w.view.shown_uids())
+    assert 130 < count < 300 and w.view.held and not w.view.follow and not w._catch_up
+    w.view.jump.click()
+    while w._catch_up:
+        QTest.qWait(5)
+    assert w.view.shown_uids() == [m.uid for m in old + new] and in_step(w) and not rebuilt
+    assert not w.view.held and w.view._at_bottom()
+    assert [i for i, text in enumerate(lines(w.view)) if text.endswith("(deleted)")] == [110, 300]
+
+
 def test_source_removed_before_the_missed_lines_are_drawn(window, app):
     w = window
     scrolled_up(w, app)
