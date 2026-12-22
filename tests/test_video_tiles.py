@@ -2,6 +2,7 @@
 """Video tiles: starting, stopping and reloading. The player is a stand-in that notes what it
 is told (test_mpv_* at the end use the real libmpv); no stream lookup, no network."""
 import asyncio
+import time
 from collections import deque
 
 import pytest
@@ -181,3 +182,22 @@ def test_another_channel_starts_after_the_user_stopped_the_last_one(make_panel):
     panel.forget({"kick:b"})  # the channel row was edited; the tile is reused
     panel.set_entries([("kick:b", "kick", "b")])
     assert panel.tiles["kick:b"] is tile and tile.state == "playing" and panel.lookups[-1][0] == "b"
+
+
+def test_low_resources_switches_automatic_off(make_panel):
+    """Another level would fetch the same 360p again – a reload for nothing on a weak line."""
+    panel = make_panel({"quality": {"kick:a": "auto"}, "low_resources": True}, (1400, 900))
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+
+    def stall_twice():
+        now = time.monotonic()
+        tile.auto._since = now - 60
+        tile.video.stalls.extend([(now - 10, True), (now - 9, False), (now - 5, True), (now - 4, False)])
+        tile._auto_check()
+
+    stall_twice()
+    assert panel.lookups == [("a", "360p")] and tile.auto.level == "720p"
+    tile.set_low_resources(False)  # opened again at the level it had, and "Automatic" works on
+    stall_twice()
+    assert panel.lookups == [("a", "360p"), ("a", "720p"), ("a", "480p")]

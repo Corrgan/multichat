@@ -419,7 +419,7 @@ class VideoTile(QFrame):
                 log.debug("Video %s: waited %.1f s for data (%s)", self.platform, at - self._stall_from, self.level())
                 self._stall_from = None
         self._catch_up(waited)
-        if self.quality != AUTO:
+        if self.quality != AUTO or self.low_resources:  # "Low resources": 360p whatever the level is
             return
         target = self.auto.poll(ads_active=bool(self._ads is not None and self._ads.active),
                                 played_height=self.video.video_height, tile_height=self._tile_pixels())
