@@ -51,4 +51,4 @@ class QuietMode:
     @staticmethod
     def keeps(m: ChatMessage) -> bool:
         """Shown even in quiet mode: alerts/notices and the team's and supporters' lines."""
-        return bool(m.event) or bool(KEEP_ROLES & set(m.badges))
+        return bool(m.event and (not m.reply_to or m.first_chat)) or bool(KEEP_ROLES & set(m.badges))

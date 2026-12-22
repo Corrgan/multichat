@@ -3,10 +3,14 @@
 trains, and the WebSocket protocol (welcome → subscriptions, keepalive timeout, reconnect,
 channels covered by EventSub)."""
 import asyncio
+import itertools
 import json
+import types
 
 import pytest
 
+from multichat.chat import models
+from multichat.chat import twitch_eventsub as es
 from multichat.chat import twitch_hermes as th
 from multichat.chat.twitch_hermes_events import TOPICS, HermesEvents, poll_text
 
@@ -64,6 +68,7 @@ def test_hype_train_running_before_connecting():
     assert ev.text("hype_train", train("hype-train-progression", 4)) == ""  # not "started": it was running already
     assert ev.text("hype_train", train("hype-train-progression", 5)) == "Hype Train level 5"
     assert ev.text("hype_train", train("hype-train-end", tid="t9")) == "Hype Train ended"  # level unknown
+    assert ev.text("hype_train", train("hype-train-end", tid="t9")) == ""  # sent again
 
 
 @pytest.mark.parametrize("kind", sorted(set(TOPICS.values())))
@@ -116,7 +121,7 @@ class Harness:
     def __init__(self, monkeypatch, channels=None, covered=()):
         monkeypatch.setattr(th, "POLL", 0.02)
         monkeypatch.setattr(th, "KEEPALIVE_BUFFER", 0.0)
-        monkeypatch.setattr(th, "Backoff", lambda: type("B", (), {"connected": lambda s: None, "next": lambda s: 0})())
+        monkeypatch.setattr(th, "Backoff", lambda **_kw: type("B", (), {"connected": lambda s: None, "next": lambda s: 0})())
         self.sockets, self.events, self.log, self.lookups, self.states = [], [], [], [], []
         self.channels = channels if channels is not None else {"twitch:alpha": "alpha", "twitch:me": "me"}
         self.covered = set(covered)  # (login, EventSub type)
@@ -201,6 +206,42 @@ def test_new_channels_join_and_unknown_ones_are_retried(monkeypatch):
     run(scenario, monkeypatch, channels={"twitch:alpha": "alpha", "twitch:missing": "missing"})
 
 
+def test_unknown_channel_is_looked_up_less_and_less_often(monkeypatch):
+    clock, asked, logins = [0.0], [], ["missing"]
+    monkeypatch.setattr(models.random, "uniform", lambda a, b: 1.0)
+    for module in (models, th):
+        monkeypatch.setattr(module, "time", types.SimpleNamespace(monotonic=lambda: clock[0], time=lambda: clock[0]))
+
+    async def lookup(login):
+        asked.append(clock[0])
+        raise ValueError("unknown channel")
+
+    async def silent():
+        clock[0] += th.POLL  # one round
+        if clock[0] >= 4000:
+            raise asyncio.CancelledError
+        if clock[0] == 3500:
+            logins[:] = ["other"]  # corrected …
+        elif clock[0] == 3510:
+            logins[:] = ["missing"]  # … and entered again
+        return json.dumps({"type": "welcome" if clock[0] == th.POLL else "keepalive"})
+
+    ws = types.SimpleNamespace(recv=silent, close=silent)
+
+    async def connect(_url):
+        return ws
+
+    client = th.HermesClient(lambda: {"twitch:x": logins[0]}, lambda ev, key: None, lambda *_: False, lambda: None, connect,
+                             lambda login: lookup(login) if login == "missing" else asyncio.sleep(0, "200"))
+    monkeypatch.setattr(client, "ids", {"other": "200"})
+    ws.send = lambda _data: asyncio.sleep(0)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(client.run())
+    gaps = [b - a for a, b in itertools.pairwise(asked)]
+    assert gaps[:8] == [10, 20, 40, 80, 160, 320, 600, 600]
+    assert 3510 in asked  # typed again: at once
+
+
 def test_disconnected_channel_gets_nothing(monkeypatch):
     async def scenario(h):
         await h.until(lambda: h.sockets and len(h.sockets[0].subscriptions()) == 2 * len(TOPICS), "subscriptions")
@@ -223,6 +264,74 @@ def test_keepalive_timeout_and_reconnect_request_connect_again(monkeypatch):
         assert h.sockets[0].closed and h.sockets[1].url == th.HERMES_URL
 
     run(scenario, monkeypatch)
+
+
+def test_reconnect_announces_nothing_again(monkeypatch):
+    """Predictions and hype trains resend their whole state all the time, also on the next connection."""
+    async def scenario(h):
+        for n in range(3):
+            await h.until(lambda n=n: len(h.sockets) == n + 1 and len(h.sockets[n].subscriptions()) == 2 * len(TOPICS),
+                          "subscriptions")
+            ws = h.sockets[n]
+            ws.notify("predictions-channel-v1", "100", prediction("ACTIVE"))
+            ws.notify("hype-train-events-v2", "100", train("hype-train-progression", 1))
+            ws.push({"type": "reconnect", "reconnect": {"url": "wss://elsewhere"}})
+        await h.until(lambda: len(h.sockets) == 4, "last reconnect")
+        assert h.events == [("twitch:alpha", "Prediction: Win? – Yes / No"), ("twitch:alpha", "Hype Train started (level 1)")]
+
+    run(scenario, monkeypatch)
+
+
+def test_taking_over_from_eventsub_announces_nothing_again(monkeypatch):
+    """Your own channel: EventSub showed the prediction and the hype train; when its session ends, this feed goes on."""
+    async def scenario(h):
+        eventsub = es.EventSubClient(None, lambda: h.channels, h.client.emit, events=h.client.events)
+        await h.until(lambda: h.sockets and len(h.sockets[0].subscriptions()) == 2 * len(TOPICS), "subscriptions")
+        me = {"broadcaster_user_login": "me"}
+        eventsub._notify("channel.prediction.begin", {**me, "id": "p1", "title": "Win?", "outcomes": []})
+        eventsub._notify("channel.hype_train.begin", {**me, "id": "t1", "level": 1})
+        shown = list(h.events)
+        assert shown == [("twitch:me", "Prediction: Win?"), ("twitch:me", "Hype Train started (level 1)")]
+        h.sockets[0].notify("predictions-channel-v1", "10", prediction("ACTIVE"))
+        h.sockets[0].notify("hype-train-events-v2", "10", train("hype-train-progression", 1))
+        h.sockets[0].notify("predictions-channel-v1", "10", prediction("LOCKED"))
+        await h.until(lambda: len(h.events) > 2, "the lock")
+        await asyncio.sleep(0.05)
+        assert h.events == [*shown, ("twitch:me", "Prediction locked: Win?")]
+        eventsub._notify("channel.prediction.lock", {**me, "id": "p1", "title": "Win?"})  # EventSub is back
+        assert len(h.events) == 3
+
+    run(scenario, monkeypatch)
+
+
+def test_hype_train_levels_in_your_own_channel():
+    """EventSub covers the hype trains there, so it has to bring the levels too, like Hermes elsewhere."""
+    lines = []
+    client = es.EventSubClient(None, lambda: {"twitch:me": "me"}, lambda ev, key: lines.append(ev.event_text))
+
+    def step(kind, level, tid="t1"):
+        client._notify(f"channel.hype_train.{kind}", {"broadcaster_user_login": "me", "id": tid, "level": level})
+
+    for kind, level in (("begin", 1), ("progress", 1), ("progress", 2), ("progress", 2), ("progress", 3), ("end", 3)):
+        step(kind, level)
+    assert lines == ["Hype Train started (level 1)", "Hype Train level 2", "Hype Train level 3", "Hype Train ended (level 3)"]
+    lines.clear()
+    step("progress", 4, "t2")  # running already when MultiChat connected
+    step("progress", 5, "t2")
+    assert lines == ["Hype Train level 5"]
+    assert es.SUBSCRIPTIONS["channel.hype_train.progress"] == ("2", True)
+
+
+def test_both_feeds_share_what_was_shown(monkeypatch):
+    clients = []
+
+    async def idle(self):
+        clients.append(self)
+
+    monkeypatch.setattr(es.EventSubClient, "run", idle)
+    monkeypatch.setattr(th.HermesClient, "run", idle)
+    asyncio.run(es.run_twitch_eventsub(None, dict, lambda ev, key: None, lambda: None))
+    assert len(clients) == 2 and clients[0].events is clients[1].events
 
 
 def test_silence_reconnects(monkeypatch):

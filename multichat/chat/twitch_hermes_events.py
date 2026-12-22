@@ -17,6 +17,7 @@ from .twitch_eventsub_events import (
     MAX_OPTIONS,
     _int,
     _str,
+    eventsub_text,
     hype_train_begin_text,
     hype_train_end_text,
     poll_begin_text,
@@ -34,6 +35,7 @@ TOPICS = {"polls": "poll", "predictions-channel-v1": "prediction", "hype-train-e
           "shared-chat-channel-v1": "shared_chat"}
 REMEMBER = 200  # predictions/hype trains/raids/goals whose state is kept (they are sent again and again)
 MAX_PIN = 200  # characters of a pinned message shown
+ENDED = 10**9  # "level" of a hype train that is over
 
 
 def _dict(value) -> dict:
@@ -71,7 +73,9 @@ def poll_text(msg: dict) -> str:
 class HermesEvents:
     """Turns the messages into lines. Predictions and hype trains resend their whole state
     on every bet or contribution: only a change of status (prediction) or level (hype train)
-    is a line, so this keeps what was shown last – one instance per connection."""
+    is a line, so this keeps what was shown last. One instance for both feeds and all their
+    connections: after a reconnect, or when one feed takes over from the other, a running
+    prediction or hype train isn't announced again."""
 
     def __init__(self) -> None:
         self.predictions: OrderedDict[str, str] = OrderedDict()  # prediction ID → last status shown
@@ -144,6 +148,40 @@ class HermesEvents:
         _remember(self.predictions, pid, status)
         return texts[status](event)
 
+    def eventsub_line(self, sub_type: str, event) -> str:
+        """The line of an EventSub notification; "" also for what one of the feeds showed before."""
+        text = eventsub_text(sub_type, event)
+        eid = _str(event.get("id")) if isinstance(event, dict) else ""
+        if not eid:
+            return text
+        if sub_type in ("channel.prediction.begin", "channel.prediction.lock", "channel.prediction.end"):
+            status = {"begin": "ACTIVE", "lock": "LOCKED"}.get(sub_type.rsplit(".", 1)[1]) or _str(event.get("status")).upper()
+            if self.predictions.get(eid) == status:
+                return ""
+            _remember(self.predictions, eid, status)
+        elif sub_type == "channel.hype_train.begin":
+            return self._train_line(eid, _int(event.get("level")) or 1, started=True)
+        elif sub_type == "channel.hype_train.progress":  # sent again and again: only a new level is a line
+            return self._train_line(eid, _int(event.get("level")), started=False)
+        elif sub_type == "channel.hype_train.end":
+            return text if self._train_over(eid) is not None else ""
+        return text
+
+    def _train_line(self, tid: str, level: int, started: bool) -> str:
+        known = self.trains.get(tid)
+        if level <= 0 or (known is not None and level <= known):
+            return ""
+        _remember(self.trains, tid, level)
+        if known is None:
+            return hype_train_begin_text({"level": level}) if started or level == 1 else ""
+        return _("Hype Train level {level}").format(level=level)
+
+    def _train_over(self, tid: str) -> int | None:
+        """The level a hype train ended with (0: unknown), None if its end was shown already."""
+        level = self.trains.get(tid, 0)
+        _remember(self.trains, tid, ENDED)
+        return None if level == ENDED else level
+
     def hype_train_text(self, msg: dict) -> str:
         """Seen: hype-train-progression (one per contribution, with the level) and hype-train-end
         (without it). A train that shows up at level 1 has just started; one first seen higher
@@ -154,18 +192,12 @@ class HermesEvents:
         if not tid:
             return ""
         if kind == "hype-train-end":
-            level = self.trains.pop(tid, 0)
+            level = self._train_over(tid)
+            if level is None:
+                return ""
             return hype_train_end_text({"level": level}) if level else _("Hype Train ended")
         level = _int(_dict(_dict(data.get("progress")).get("level")).get("value"))
-        if level <= 0:
-            return ""
-        known = self.trains.get(tid)
-        if known is not None and level <= known:
-            return ""
-        _remember(self.trains, tid, level)
-        if known is None:
-            return hype_train_begin_text({"level": level}) if level == 1 or "start" in kind else ""
-        return _("Hype Train level {level}").format(level=level)
+        return self._train_line(tid, level, started="start" in kind)
 
 
 def redemption_line(msg: dict) -> str:

@@ -100,8 +100,10 @@ class MessagesMixin:
             batch.append(msg)
             self.translations.prepare(msg)  # a cached translation is shown at once, also in the overlay
             # where the platform doesn't flag a chatter's first message itself: derive it from this session
-            if not get_platform(msg.platform).marks_first_chat and not msg.event and msg.parts and self.first_chatters.is_first(msg):
-                msg.event, msg.event_text = "notice", _("First message in this session")
+            if (not get_platform(msg.platform).marks_first_chat and (not msg.event or msg.reply_to) and msg.parts
+                    and self.first_chatters.is_first(msg)):
+                note = f" · {msg.event_text}" if msg.reply_to else ""  # "… · Replying to …"
+                msg.event, msg.event_text = "notice", _("First message in this session") + note
                 msg.first_chat = True
             panels = self.panels_for(msg)
             for pn in panels:  # stream summary when the group is disconnected
