@@ -6,8 +6,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 from ..platforms import KEYS
@@ -40,10 +42,51 @@ def write_private(path: Path, data: dict) -> None:
     # errors="ignore" drops only half surrogates (a text field's length limit can cut an emoji in two);
     # they can't be written as UTF-8 and would block every save
     with os.fdopen(fd, "w", encoding="utf-8", errors="ignore") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+        background = threading.current_thread() is not threading.main_thread()
+        for i, piece in enumerate(json.JSONEncoder(indent=2, ensure_ascii=False).iterencode(data), 1):
+            f.write(piece)
+            if background and i % 1000 == 0:  # about 1 ms of work
+                time.sleep(0.0002)  # lets the window have Python's lock – it would wait 5 ms each time
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+class SaveThread:
+    """Writes files without the window waiting for the disk: one after the other in the order given,
+    and of the states of one file that are waiting only the newest."""
+
+    def __init__(self) -> None:
+        self._pool: ThreadPoolExecutor | None = ThreadPoolExecutor(1, thread_name_prefix="save")
+        self._jobs: dict = {}  # file → what writes its newest state
+        self._lock = threading.Lock()
+        self._last: Future | None = None
+
+    def save(self, name: str, job) -> None:
+        """job() writes the file; it handles its own errors."""
+        if self._pool is None:  # closed: nothing waits any more
+            job()
+            return
+        with self._lock:
+            self._jobs[name] = job
+        self._last = self._pool.submit(self._run, name)
+
+    def _run(self, name: str) -> None:
+        with self._lock:
+            job = self._jobs.pop(name, None)
+        if job is not None:  # else an earlier turn already wrote this state
+            job()
+
+    def wait(self) -> None:
+        """Returns when everything given so far is written (or has failed)."""
+        if self._last is not None:
+            self._last.exception()
+
+    def close(self) -> None:
+        self.wait()
+        if self._pool is not None:
+            self._pool.shutdown()
+            self._pool = None
 
 
 def _backup_broken(reason: str) -> str:

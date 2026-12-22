@@ -165,6 +165,7 @@ def test_selection_action_bar_and_user_card(window, app, monkeypatch):
     assert "delete: second" in card.actions.text()
     card.notes.setPlainText("watch this one")
     w.mod.notes.save()
+    w.saver.wait()
     from multichat.ui.moderation import ModNotes
     again = ModNotes(w.mod.notes.path)
     assert again.get(second)["note"] == "watch this one"
