@@ -44,7 +44,9 @@ def kick_event(name: str, data: dict) -> tuple[str, str, float, str] | None:
     return None
 
 
-_polls_shown: OrderedDict[tuple[str, str], None] = OrderedDict()  # a poll sends an update per vote
+# (channel, title) → when the shown poll ends; None if Kick doesn't say. A poll has no ID and sends an update per vote.
+_polls_shown: OrderedDict[tuple[str, str], float | None] = OrderedDict()
+POLL_GRACE = 5  # seconds after its end in which a late update still belongs to the old poll
 _predictions_shown: OrderedDict[tuple[str, str], None] = OrderedDict()  # (prediction ID, state) – an update per bet
 
 
@@ -56,6 +58,23 @@ def _first(store: OrderedDict, key) -> bool:
     while len(store) > 50:
         store.popitem(last=False)
     return True
+
+
+def _new_poll(key: tuple[str, str], remaining) -> bool:
+    """Whether an update is the first one of a poll. The title stands for it until the poll has ended:
+    a later one may ask the same again."""
+    now, left = time.time(), _num(remaining)
+    ends = _polls_shown.get(key)
+    new = key not in _polls_shown or (left > 0 and ends is not None and now > ends)
+    if left > 0:
+        _polls_shown[key] = now + left + POLL_GRACE
+    elif remaining is not None:  # ended: the next one with this title is new
+        _polls_shown[key] = 0
+    elif new:
+        _polls_shown[key] = None
+    while len(_polls_shown) > 50:
+        _polls_shown.popitem(last=False)
+    return new
 
 
 def kick_notice(name: str, data: dict, slug: str) -> tuple[str, str, str] | None:
@@ -80,10 +99,7 @@ def kick_notice(name: str, data: dict, slug: str) -> tuple[str, str, str] | None
         title = text(poll.get("title"))
         options = [text(o.get("label")) for o in poll.get("options") or [] if isinstance(o, dict)]
         options = [o for o in options if o]
-        if title and (slug, title) not in _polls_shown:
-            _polls_shown[(slug, title)] = None
-            while len(_polls_shown) > 50:
-                _polls_shown.popitem(last=False)
+        if title and _new_poll((slug, title), poll.get("remaining")):
             return "Kick", _("Poll: {title}").format(title=title), " · ".join(options)
     elif name.endswith(("PredictionCreated", "PredictionUpdated")):  # predictions-channel-<channel ID>
         p = data.get("prediction") if isinstance(data.get("prediction"), dict) else {}

@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 
 import websockets
 
@@ -86,6 +87,25 @@ def _fetch_kick_pusher_creds() -> tuple[str, str]:
 
 class KickKeyRejected(Exception):
     pass
+
+
+SUBSCRIBE_TIMEOUT = 20.0  # seconds Kick gets to confirm the subscription to the chat
+
+
+async def _frames(ws, confirmed: asyncio.Event):
+    """The messages of the socket; ConnectionError if the chat subscription isn't confirmed in time."""
+    frames, end = aiter(ws), time.monotonic() + SUBSCRIBE_TIMEOUT
+    while True:
+        try:
+            if confirmed.is_set():
+                raw = await anext(frames)
+            else:
+                raw = await asyncio.wait_for(anext(frames), max(0.0, end - time.monotonic()))
+        except StopAsyncIteration:
+            return
+        except asyncio.TimeoutError:
+            raise ConnectionError("Kick did not confirm the chat subscription") from None
+        yield raw
 
 
 def _rejected_delay(rejected: int, backoff: Backoff) -> int:
@@ -236,7 +256,8 @@ async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> Non
                 for topic in kick_topics(room_id, channel_id):
                     await ws.send(json.dumps({"event": "pusher:subscribe", "data": {"auth": "", "channel": topic}}))
                 status("kick", "subscribing to chat …")
-                async for raw in ws:
+                confirmed = asyncio.Event()
+                async for raw in _frames(ws, confirmed):
                     try:
                         evt = json.loads(raw)
                         name = str(evt.get("event") or "")
@@ -252,8 +273,14 @@ async def run_kick(channel: str, emit: Emit, status: Status, emotes=None) -> Non
                             if isinstance(err, dict) and err.get("code") == 4001:
                                 _kick_pusher_bad.add(key)
                                 raise KickKeyRejected(f"Kick rejected Pusher key {key} – trying the next one")
+                        elif name == "pusher:subscription_error":
+                            log.warning("Kick %s: subscription to %s refused: %s", slug, evt.get("channel"),
+                                        str(evt.get("data"))[:200])
+                            if evt.get("channel") in (None, f"chatrooms.{room_id}.v2"):  # without the others the chat works
+                                raise ConnectionError("Kick refused the chat subscription")
                         elif name == "pusher_internal:subscription_succeeded":
                             if evt.get("channel") in (None, f"chatrooms.{room_id}.v2"):  # not once per extra topic
+                                confirmed.set()
                                 log.info("Kick %s: chat subscribed (key %s)", slug, key)
                                 status("kick", "connected ({channel})", channel=slug)
                                 backoff.connected()
