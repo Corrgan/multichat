@@ -130,44 +130,92 @@ def choose_backend(directory: Path):
     return backend, files
 
 
+def _older(entry: dict, than) -> bool:
+    """Whether a login is certainly older than another one of the platform: access tokens last some
+    hours, so their ends lie days apart only if one was renewed long after the other."""
+    try:
+        return float(than["expires_at"]) - float(entry["expires_at"]) > 2 * 86400
+    except (KeyError, TypeError, ValueError):  # no login, or nothing to compare
+        return False
+
+
+def _merge(keyring: dict, file: dict) -> dict:
+    """The keyring's entries with the changes a file holds that was written while the keyring was away.
+    None in the file: deleted there. What the file doesn't name was out of its sight – it stays."""
+    out = dict(keyring)
+    for platform, entry in file.items():
+        if entry is None:
+            out[platform] = None
+        elif isinstance(entry, dict) and any(entry.values()) and not _older(entry, out.get(platform)):
+            out[platform] = entry
+    return out
+
+
 class SecretStore:
-    """A dict of per-platform dicts, stored as one item (e.g. "tokens" or "apps")."""
+    """A dict of per-platform dicts, stored as one item (e.g. "tokens" or "apps"). In memory and in a
+    file a deleted entry is None: the keyring may still have it and must not bring it back."""
 
     def __init__(self, key: str, backend, files: FileBackend | None = None) -> None:
         self.key = key
         self.backend = backend
         self.files = files if files is not None else (backend if isinstance(backend, FileBackend) else None)
         self.lock = threading.Lock()
+        self.unread = False  # the backend couldn't be read: it may hold entries that self.data doesn't show
+        self.file_left = False  # a file whose entries are in self.data, but not in the keyring yet
         try:
             data = backend.load(key)
             self.data = data if isinstance(data, dict) else {}  # damaged store: valid JSON, but no dict
         except Exception as e:  # noqa: BLE001
             log.warning("Secrets: reading %s from %s failed: %s", key, backend.name, e)
             self.data = {}
+            self.unread = True
         self._migrate_files()
 
     def _migrate_files(self) -> None:
-        """A JSON file next to a keyring: from an older version, or written because the
-        keyring failed while the app ran (_save). Either way it is the newer state – it
-        replaces what the keyring holds (else a logout made while the keyring failed would
-        be undone by the old keyring entry), goes into the keyring and the file is deleted."""
+        """A JSON file next to a keyring: from an older version, or written while the keyring was
+        away – at the start or because it failed while the app ran (_save). Its changes go into
+        the keyring (_merge) and the file is deleted. While the keyring can't be used, the file
+        takes the changes and the keyring stays as it is."""
         if not self.files or self.files is self.backend:
             return
         old = self.files.load(self.key)
-        if old is None:
-            return
-        self.data = old if isinstance(old, dict) else {}
+        if old is not None:
+            self.data = _merge(self.data, old if isinstance(old, dict) else {})
+            self.file_left = True
+        if self.file_left and not self.unread:
+            try:
+                self._save_backend(self.data)
+                if self.backend.load(self.key) != self._entries(self.data):
+                    raise RuntimeError("read-back mismatch")
+            except Exception as e:  # noqa: BLE001
+                log.warning("Secrets: moving %s into the keyring failed, keeping the file: %s", self.key, e)
+            else:
+                self._delete_file()
+                log.info("Secrets: %s moved from %s into the %s", self.key, self.files.path(self.key).name, self.backend.name)
+                return
+        if (self.file_left or self.unread) and not getattr(self.backend, "strict", False):
+            self.backend = self.files  # keep using the file – it stays the newest state
+
+    def _delete_file(self) -> None:
+        """Its entries are in the keyring now."""
         try:
-            self.backend.save(self.key, self.data)
-            if self.backend.load(self.key) != self.data:
-                raise RuntimeError("read-back mismatch")
-        except Exception as e:  # noqa: BLE001
-            log.warning("Secrets: moving %s into the keyring failed, keeping the file: %s", self.key, e)
-            if not getattr(self.backend, "strict", False):
-                self.backend = self.files  # keep using the file – it stays the newest state
+            self.files.delete(self.key)
+            self.file_left = False
+        except OSError as e:
+            log.warning("Secrets: %s could not be deleted: %s", self.files.path(self.key), e)
+
+    @staticmethod
+    def _entries(data: dict) -> dict:
+        return {k: v for k, v in data.items() if v is not None}
+
+    def _save_backend(self, data: dict) -> None:
+        if self.backend is self.files:
+            self.backend.save(self.key, data)  # with the deletions, for _merge
             return
-        self.files.delete(self.key)
-        log.info("Secrets: %s moved from %s into the %s", self.key, self.files.path(self.key).name, self.backend.name)
+        if self.unread:  # keyring-only mode: never overwrite entries that were not seen
+            hidden = self.backend.load(self.key)
+            data = _merge(hidden if isinstance(hidden, dict) else {}, data)
+        self.backend.save(self.key, self._entries(data))
 
     @property
     def backend_name(self) -> str:
@@ -175,7 +223,7 @@ class SecretStore:
 
     def all(self) -> dict:
         with self.lock:
-            return json.loads(json.dumps(self.data))
+            return json.loads(json.dumps(self._entries(self.data)))
 
     def get(self, platform: str) -> dict:
         with self.lock:
@@ -183,7 +231,7 @@ class SecretStore:
 
     def update(self, platform: str, **values) -> bool:
         with self.lock:
-            self.data.setdefault(platform, {}).update(values)
+            self.data[platform] = {**(self.data.get(platform) or {}), **values}
             return self._save()
 
     def replace(self, platform: str, values: dict) -> bool:
@@ -193,18 +241,22 @@ class SecretStore:
 
     def replace_all(self, data: dict) -> bool:
         with self.lock:
-            self.data = json.loads(json.dumps(data))
+            # empty entries (a form left empty) are none – and a deletion only where there was something
+            new = {k: v for k, v in json.loads(json.dumps(data)).items() if v and any(v.values())}
+            self.data = {**dict.fromkeys(self.data), **new}
             return self._save()
 
     def delete(self, platform: str) -> bool:
         with self.lock:
-            self.data.pop(platform, None)
+            self.data[platform] = None
             return self._save()
 
     def _save(self) -> bool:
         """Whether the new state was saved; memory changes survive a failed save."""
         try:
-            self.backend.save(self.key, self.data)
+            self._save_backend(self.data)
+            if self.file_left and self.backend is not self.files:
+                self._delete_file()
         except Exception as e:
             if getattr(self.backend, "strict", False):
                 # MULTICHAT_SECRETS=keyring: never a file – the change lives in memory until the app closes
@@ -215,12 +267,12 @@ class SecretStore:
                 raise
             # e.g. the wallet was closed: keep the data instead of losing the login
             log.error("Secrets: saving %s in the %s failed (%s) – using the file", self.key, self.backend.name, e)
-            try:  # the old entry must not come back at the next start (a logout would be undone)
-                self.backend.delete(self.key)
-            except Exception:  # noqa: BLE001, S110 – the file wins at the next start anyway (_migrate_files)
-                pass
-            self.backend = self.files
+            keyring, self.backend = self.backend, self.files
             self.files.save(self.key, self.data)
+            try:  # the file has everything and wins at the next start (_migrate_files) – old tokens needn't stay
+                keyring.delete(self.key)
+            except Exception:  # noqa: BLE001, S110
+                pass
         return True
 
 
