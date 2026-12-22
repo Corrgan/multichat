@@ -263,7 +263,7 @@ For both, log in to Twitch again once (two new permissions, see [docs/LOGIN.md](
 
 With several channel groups, the overlay shows all of them; add one browser source per group with `group=` to keep them apart. The number is the group's position in the tabs, so it changes when a group in front of it is removed or the tabs are put in another order.
 
-The overlay only answers requests from this computer (`127.0.0.1` / `localhost`); other websites open in your browser cannot read the chat through it. Use the URL as copied – addresses such as the machine's LAN IP are rejected.
+The overlay only answers requests from this computer (`127.0.0.1` / `localhost`); other websites open in your browser cannot read the chat through it. Use the URL as copied – addresses such as the machine's LAN IP are rejected, and the page cannot be embedded in another page. If its port is in use when MultiChat starts, the overlay stays switched on and starts as soon as the port is free.
 
 ## Voting in other channels (unofficial)
 

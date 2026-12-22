@@ -113,6 +113,7 @@
   "Open user card": "Abrir ficha de usuario",
   "Overlay": "Overlay",
   "Overlay running: {url} – add it in OBS as a browser source": "Overlay en marcha: {url} – añádelo en OBS como fuente de navegador",
+  "Overlay: port {port} is in use by another program – trying again every {seconds} s": "Overlay: otro programa está usando el puerto {port} – se vuelve a intentar cada {seconds} s",
   "Permanently ban {user} on {platform}?": "¿Banear permanentemente a {user} en {platform}?",
   "Pinned message": "Mensaje fijado",
   "Poll: {title}": "Encuesta: {title}",

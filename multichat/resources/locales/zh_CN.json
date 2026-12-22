@@ -113,6 +113,7 @@
   "Open user card": "打开用户卡片",
   "Overlay": "叠加层",
   "Overlay running: {url} – add it in OBS as a browser source": "叠加层运行中：{url} – 在 OBS 中将其添加为浏览器源",
+  "Overlay: port {port} is in use by another program – trying again every {seconds} s": "叠加层：端口 {port} 正被其他程序占用 – 每 {seconds} 秒重试一次",
   "Permanently ban {user} on {platform}?": "要在 {platform} 上永久封禁 {user} 吗？",
   "Pinned message": "置顶消息",
   "Poll: {title}": "投票：{title}",
