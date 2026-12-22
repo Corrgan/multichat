@@ -83,7 +83,8 @@ FIRST_LABEL_BG = "#2e8b57"
 
 def own_pattern(name: str):
     """Your name as a whole word, with or without @ ("@Me", "me" – not "meow", not "some")."""
-    return re.compile(r"(?<!\w)@?" + re.escape(name) + r"(?!\w)", re.IGNORECASE)
+    name = re.escape(name)  # behind "@" the whole account name: "@me-too" is someone else
+    return re.compile(rf"(?<!\w)@{name}(?!\w|[.\-]\w)|(?<![\w@]){name}(?!\w)", re.IGNORECASE)
 MAX_ANIMATED = 64  # animations that play at the same time (the most recently shown ones)
 FRAME_MS = 50  # repaint rate for animations (20 fps)
 RELAYOUT_SCAN = 400  # lines checked for a newly loaded image

@@ -53,6 +53,9 @@ _SCRIPTS.update({
     "latin": re.compile("[A-Za-zÀ-ɏḀ-ỿ]"),
 })
 _LETTER = re.compile(r"[^\W\d_]")
+# two kana or han characters in a row: Japanese and Chinese text has that, the single ones in
+# kaomoji don't (the middle dots and the arm "彡" don't count)
+_CJK_RUN = re.compile(f"(?:(?![・･彡])[{_KANA}{_HAN}]){{2}}")
 _WORD = re.compile(r"[^\W\d_]{2,}")
 _ARABIC_SCRIPT = ("ar", "fa", "ur")
 _ID_CODE = {"nb": "no"}  # our code -> the identifier's code where they differ
@@ -167,11 +170,12 @@ def detect(text: str, app_lang: str | None = None) -> str | None:
 
     if enough("hangul"):
         return "ko"
-    if _SCRIPTS["kana"].search(text) and enough("japanese"):
+    cjk_text = _CJK_RUN.search(text)
+    if cjk_text and _SCRIPTS["kana"].search(text) and enough("japanese"):
         return "ja"  # Japanese mixes kana and kanji; kanji alone read as Chinese
     for script, lang in (("han", "zh"), ("cyrillic", "uk"), ("hebrew", "he"), ("devanagari", "hi"),
                          ("bengali", "bn"), ("thai", "th"), ("greek", "el")):
-        if enough(script):
+        if enough(script) and (lang != "zh" or cjk_text):
             return lang
     if enough("arabic"):
         # without the identifier (not loaded yet) Persian or Urdu must not be sent as Arabic;

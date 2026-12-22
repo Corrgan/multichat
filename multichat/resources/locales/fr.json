@@ -491,5 +491,6 @@
   "{n} groups added": "{n} groupes ajoutés",
   "NEW": "NOUVEAU",
   "{platform} rejects the client ID or secret of your developer app – please check them (Accounts → Set up developer apps). You stay logged in.": "{platform} refuse l’ID client ou le secret de votre application développeur – veuillez les vérifier (Comptes → Configurer les applications développeur). Vous restez connecté.",
-  "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform} : la connexion n’a pas pu être renouvelée – MultiChat réessaie, vous restez connecté ({error})"
+  "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform} : la connexion n’a pas pu être renouvelée – MultiChat réessaie, vous restez connecté ({error})",
+  "Chat log could not be written: {error}": "Impossible d’écrire le journal du chat : {error}"
 }

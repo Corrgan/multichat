@@ -164,6 +164,8 @@ class GroupsMixin:
         self.side.insertWidget(index, panel)
         panel.setVisible(self.side_by_side)
         self._add_tab(panel, index)
+        if hasattr(self, "pause_action"):  # "Pause chat" holds for new and reused groups too
+            panel.view.set_paused(self.pause_action.isChecked())
         for j, pn in enumerate(self.panels):
             pn.set_index(j)
         self._rows_changed()
@@ -177,6 +179,7 @@ class GroupsMixin:
         panel = self._spare.pop()
         panel.load(cfg)
         panel.set_index(len(self.panels))
+        panel.quiet.on_rate = self.config["quiet_rate"]  # may have changed while it was closed
         first = self.panels[0].view
         panel.view.set_font_px(first.font_px)  # may have changed meanwhile
         panel.view.alerts_cfg = first.alerts_cfg
@@ -471,6 +474,7 @@ class GroupsMixin:
         for panel in self.panels:
             if panel.action_bar is not None:
                 panel.action_bar.refresh()  # the selected user may belong to another group now
+        self._restore_statuses()
         self._update_conn_buttons()
         self._refresh_targets()
         self._update_video()  # e.g. a video box was ticked
