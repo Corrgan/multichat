@@ -288,3 +288,136 @@ def test_overlay_poll_follows_its_group(own, monkeypatch):
     assert len(published) == n  # the result has its own time on screen: not shown a second time
     w.close_poll()
     assert number and _boxes(published) == set()
+
+
+HOUR = 3600
+
+
+@pytest.fixture
+def box(app, monkeypatch):
+    """A PollBox with a clock of its own: box.later(seconds, updates every second or not)."""
+    from multichat.ui import poll_box
+
+    class Clock:
+        now = 1_800_000_000.0
+
+        def time(self):
+            return self.now
+
+    clock = Clock()
+    monkeypatch.setattr(poll_box, "time", clock)
+    b = poll_box.PollBox(lambda card, i: None)
+
+    def later(seconds):
+        clock.now += seconds
+        b.tick()
+
+    b.clock, b.later = clock, later
+    return b
+
+
+def _bet(status, ends_at=0.0, platform="twitch"):
+    from multichat.chat.models import PollState
+
+    s = PollState(platform, "c", "prediction", "pr1", "Boss?", [["o1", "Ja", 5], ["o2", "Nein", 7]], status,
+                  ends_at=ends_at, winner="o2" if status == "ended" else "")
+    s.source = f"{platform}:c"
+    return s
+
+
+def _winner(b):
+    return [x.text() for card in b.cards.values() for x in card.buttons if "🏆" in x.text()]
+
+
+@pytest.mark.parametrize("told", [True, False])  # Kick may never say that the bets are closed
+def test_locked_prediction_waits_for_its_result(box, told):
+    """A match longer than 30 min: the card was gone and its result never shown there."""
+    end = box.clock.now + 120
+    box.update_state(_bet("active", end), True, "")
+    box.later(119)
+    if told:
+        box.update_state(_bet("locked", end), True, "")
+    box.later(70)
+    card = next(iter(box.cards.values()))
+    assert card.info.text() == "bets locked" and not any(b.isEnabled() for b in card.buttons)
+    for _ in range(23):
+        box.later(HOUR)
+    assert box.cards
+    box.update_state(_bet("ended", end), True, "")
+    assert _winner(box) == ["🏆 Nein   58 % · 7 points"]
+    box.later(21)
+    assert not box.cards
+
+
+def test_prediction_whose_end_was_missed_goes_after_a_day(box):
+    """Twitch gives the points back after 24 hours without a result."""
+    box.update_state(_bet("locked"), False, "")
+    box.later(24 * HOUR)
+    assert box.cards
+    box.later(2 * HOUR)
+    assert not box.cards
+
+
+def test_next_twitch_prediction_replaces_one_whose_end_was_missed(box):
+    from dataclasses import replace
+
+    def cards():
+        return [card.state.id for card in box.cards.values()]
+
+    box.update_state(_bet("locked"), False, "")
+    box.update_state(replace(_bet("active"), id="pr2"), False, "")
+    assert cards() == ["pr2"]
+    box.update_state(replace(_bet("ended"), id="pr2"), False, "")
+    box.update_state(replace(_bet("active"), id="pr3"), False, "")
+    assert cards() == ["pr2", "pr3"]  # a result keeps its 20 seconds
+
+
+def _poll_event(status, pid="p1"):
+    return {"id": pid, "title": "Q", "status": status, "broadcaster_user_login": "corrgan",
+            "choices": [{"id": "a", "title": "A", "votes": 2}, {"id": "b", "title": "B", "votes": 1}]}
+
+
+def _hermes_poll(kind, status, pid="p1"):
+    return {"type": kind, "data": {"poll": {"poll_id": pid, "title": "Q", "status": status, "choices": [
+        {"choice_id": "a", "title": "A", "votes": {"total": 2}}, {"choice_id": "b", "title": "B", "votes": {"total": 1}}]}}}
+
+
+def test_poll_result_is_one_line():
+    """Twitch reports the end twice over EventSub: completed, a little later archived."""
+    from multichat.chat.twitch_eventsub import EventSubClient
+
+    got = []
+    client = EventSubClient(None, lambda: {"twitch:corrgan": "corrgan"}, lambda e, key: got.append(e))
+
+    def lines():
+        out = [e.event_text for e in got if isinstance(e, ChatMessage)]
+        got.clear()
+        return out
+
+    client._notify("channel.poll.end", _poll_event("completed"))
+    client._notify("channel.poll.end", _poll_event("archived"))
+    assert lines() == ["Poll ended: Q – winner: A (2 votes)"]
+    client._notify("channel.poll.end", _poll_event("terminated", "p2"))
+    client._notify("channel.poll.end", _poll_event("archived", "p2"))
+    client._notify("channel.poll.end", _poll_event("archived", "p3"))  # taken off the chat at once
+    assert lines() == ["Poll ended: Q", "Poll ended: Q"]
+    # the website's feed took over in between (one memory for both)
+    assert client.events.text("poll", _hermes_poll("POLL_COMPLETE", "COMPLETED")) == ""
+    assert client.events.text("poll", _hermes_poll("POLL_COMPLETE", "COMPLETED", "p4")).endswith("winner: A (2 votes)")
+    client._notify("channel.poll.end", _poll_event("archived", "p4"))
+    assert lines() == []
+
+
+def test_prediction_result_is_one_line():
+    from multichat.chat.twitch_hermes_events import HermesEvents
+
+    e = HermesEvents()
+    bet = {"id": "pr1", "title": "Boss?", "outcomes": [{"id": "o1", "title": "Ja"}], "winning_outcome_id": "o1"}
+
+    def hermes(status):
+        return e.text("prediction", {"data": {"event": {**bet, "status": status}}})
+
+    assert e.eventsub_line("channel.prediction.lock", bet) == "Prediction locked: Boss?"
+    assert [hermes(s) for s in ("LOCKED", "RESOLVE_PENDING", "RESOLVED", "RESOLVED")] == [
+        "", "", "Prediction ended: Boss? – winner: Ja", ""]
+    assert e.eventsub_line("channel.prediction.end", {**bet, "status": "resolved"}) == ""
