@@ -158,6 +158,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.emotes = EmoteStore(lambda: self.session, [f for f in ("webp", "gif", "png") if f in qt_formats])
         self.readers: dict = {}  # source key ("twitch:channel") → running chat reader (concurrent future)
         self.conn_gen: dict[str, int] = {}  # increases with every (dis)connect of a channel
+        self.statuses: dict[str, str] = {}  # source key → what its rows show
         self.panels: list[GroupPanel] = []
         self._spare: list[GroupPanel] = []  # removed groups, hidden – reused by add_group()
         self._route: dict[str, list[GroupPanel]] = {}  # source key → groups that show it

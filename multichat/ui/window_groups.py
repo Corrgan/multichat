@@ -474,6 +474,7 @@ class GroupsMixin:
         for panel in self.panels:
             if panel.action_bar is not None:
                 panel.action_bar.refresh()  # the selected user may belong to another group now
+        self._restore_statuses()
         self._update_conn_buttons()
         self._refresh_targets()
         self._update_video()  # e.g. a video box was ticked

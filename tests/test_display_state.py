@@ -57,3 +57,32 @@ def test_reused_group_takes_the_current_quiet_rate(window):
     reused = w.add_group()
     assert reused is closed and reused.quiet.on_rate == 40
     w.config["quiet_rate"] = 15
+
+
+def test_channel_status_follows_the_real_connection(window):
+    w = window
+    row = w.panels[0].rows["twitch"]
+    row.edit.setText("somechan")
+    w.toggle_row(row)
+    w.set_status("twitch:somechan", "connected (somechan)")
+    second = w.add_group()
+    second.rows["twitch"].edit.setText("somechan")
+    other = second.rows["twitch"]
+    assert other.status.full == "connected (somechan)"  # same connection, same status
+    assert "connected (somechan)" in other.status.toolTip()
+    row.edit.setText("somechanx")
+    assert row.status.full == "–"  # nothing is connected under this name
+    second.rows["twitch"].edit.setText("")
+    row.edit.setText("somechan")  # the change stopped the chat: still not connected
+    assert "twitch:somechan" not in w.readers and row.status.full == "–"
+
+
+def test_invalid_channel_note_survives_edits_elsewhere(window):
+    w = window
+    row = w.panels[0].rows["twitch"]
+    row.edit.setText("not valid!")
+    w.toggle_row(row)
+    note = row.status.full
+    assert note != "–"
+    w.panels[0].rows["kick"].edit.setText("abc")
+    assert row.status.full == note
