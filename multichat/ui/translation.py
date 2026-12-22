@@ -148,7 +148,7 @@ class Translations:
                 if self.win.overlay.running:
                     self.win.overlay.publish(translation_payload(m))
         if changed:
-            self.win.update_lines(changed, gathered=True)
+            self.win.update_lines(changed)
 
     # ---- Requests -------------------------------------------------------- #
     def prepare(self, m: ChatMessage) -> None:
@@ -323,7 +323,7 @@ class Translations:
             entries = self.waiting.pop(k, [])
             changed += self._attach([m for m, _asked in entries], text, asked=any(a for _m, a in entries))
         if changed:
-            self.win.update_lines(changed, gathered=True)
+            self.win.update_lines(changed)
 
     def _attach(self, msgs: list, text: str, asked: bool = False) -> list:
         """Gives the messages this translation; returns those whose lines have to be drawn again."""

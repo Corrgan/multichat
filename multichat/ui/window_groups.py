@@ -133,9 +133,9 @@ class GroupsMixin:
         panel.split.setSizes([int(x) for x in sizes[:2]])
         panel.split.splitterMoved.connect(lambda _pos, _i, pn=panel: self._split_moved(pn))
         v = panel.view
-        v.document().setMaximumBlockCount(MAX_MESSAGES)
+        v.max_lines = MAX_MESSAGES
         v.name_clicked.connect(self.on_anchor)
-        v.rerender_needed.connect(lambda pn=panel: self.render_all(pn))  # e.g. its font size changed
+        v.zoom_requested.connect(self.change_font)
         v.image_failed.connect(self._image_changed)
         v.image_restored.connect(self._image_changed)
         v.name_context.connect(self.on_name_context)

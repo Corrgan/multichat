@@ -174,9 +174,7 @@ class MessagesMixin:
             if self._rerender_due(panel) or panel in self._catch_up:
                 continue  # a full re-render is due anyway, or the lines missed before these come first
             v.retain_messages(shown, MAX_MESSAGES)
-            v.append_many(v.items(shown))  # scrolls along
-            if v.needs_compaction:
-                self.render_all(panel)  # empties Qt's per-image format list (see COMPACT_AFTER)
+            v.append_many(shown)  # scrolls along
         if any(p not in visible for p in self.panels):
             self._update_titles()
 
@@ -238,9 +236,7 @@ class MessagesMixin:
         kept = [v.retained_messages[uid] for uid in shown if uid in v.retained_messages]
         v.retain_messages([*kept, *missing], MAX_MESSAGES, replace=True)
         if missing:
-            v.append_many(v.items(missing))
-            if v.needs_compaction:
-                self.render_all(panel)
+            v.append_many(missing)
 
     def _render_now(self) -> None:
         due, self._rerender = self._rerender, set()
@@ -276,7 +272,7 @@ class MessagesMixin:
         else:
             messages = [m for m in v.retained_messages.values()
                         if self.filters[m.platform].isChecked() and panel in self.panels_for(m)]
-        v.rebuild(v.items(messages))
+        v.rebuild(messages)
         self._resume_renders()
 
     def apply_deletion(self, ev: Deletion) -> None:
@@ -310,7 +306,7 @@ class MessagesMixin:
         """Strikes the lines of all deletions of a batch at once, in the same turn of the event loop."""
         if self._deleted:
             deleted, self._deleted = self._deleted, []
-            self.update_lines(deleted, gathered=True)
+            self.update_lines(deleted)
             self.mod.history_changed.emit()
 
     def _image_changed(self, key: str) -> None:
@@ -327,12 +323,11 @@ class MessagesMixin:
         keys, self._changed_images = self._changed_images, set()
         lines = {m.uid: m for key in keys for m in self.message_log.with_image(key)}
         lines.update((m.uid, m) for m in self._retained_only() if any(p[1] in keys for p in m.parts))
-        self.update_lines(lines.values(), gathered=True)
+        self.update_lines(lines.values())
 
-    def update_lines(self, msgs, *, gathered: bool = False) -> None:
+    def update_lines(self, msgs) -> None:
         """Re-renders just these messages' lines (busy chats delete and time out all the time –
-        rebuilding the whole view each time made the window stutter). gathered: the changes of a
-        whole batch, shown right now however many lines they are."""
+        rebuilding the whole view each time made the window stutter)."""
         if self._closing:
             return
         msgs = list(msgs)
@@ -341,13 +336,8 @@ class MessagesMixin:
                 continue  # a full re-render of this group is due anyway
             shown = [m for m in msgs if self.filters[m.platform].isChecked() and panel in self.panels_for(m)
                      and (panel.view.follow or m.uid in panel.view.retained_messages)]
-            if len(shown) > 200 and not gathered:  # e.g. selecting a very active user
-                self.render_all(panel)
-                continue
             if shown:
-                panel.view.update_messages(panel.view.items(shown), gathered=gathered)
-                if panel.view.needs_compaction:
-                    panel.view.compact()
+                panel.view.update_messages(shown)
 
     def set_selected_user(self, key) -> None:
         """Highlight of the selected user's name in every group."""

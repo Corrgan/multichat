@@ -3,36 +3,57 @@
 """Copying chat lines: the pictures in them turn back into words."""
 from __future__ import annotations
 
-import itertools
+import html
+import re
+from collections.abc import Callable
 
 from PyQt6.QtCore import QMimeData
 from PyQt6.QtGui import QTextCursor
 
-from ..platforms import all_platforms
+PICTURE = "\ufffc"  # what stands for an image in a document's text
+# The images of a line's HTML in the order of the text: address, rest of the tag – or the character
+# above itself, which somebody typed
+PICTURES = re.compile(rf"<img src=['\"]([^'\"]*)['\"]([^>]*)>|{PICTURE}")
+_FRAGMENT = re.compile(r"<!--StartFragment-->(.*)<!--EndFragment-->", re.DOTALL)
 
-_BADGES = {url: p.tag for p in all_platforms() for url in p.favicons}
-_PICTURE = "\ufffc"  # what stands for an image in a document's text
+
+def _cut(text: str, start: int, end: int | None) -> tuple[str, str]:
+    """(before, selected): document positions count UTF-16 units, an emoji is two."""
+    units = text.encode("utf-16-le", "surrogatepass")
+    selected = units[2 * start:] if end is None else units[2 * start:2 * end]
+    return units[:2 * start].decode("utf-16-le", "surrogatepass"), selected.decode("utf-16-le", "surrogatepass")
 
 
-def selection_mime(cursor: QTextCursor, emote_codes: dict[str, str]) -> QMimeData:
-    """The selection as clipboard data: an emote is what you type for it, a platform icon its tag, other
-    icons are left out. The rich text flavour stays as Qt makes it."""
-    pieces = cursor.selectedText().split(_PICTURE)
-    text = [pieces[0]]
-    at = cursor.selectionStart()  # document positions count UTF-16 units: an emoji is two
-    walk = QTextCursor(cursor)
-    for before, after in itertools.pairwise(pieces):
-        at += len(before.encode("utf-16-le", "surrogatepass")) // 2 + 1
-        walk.setPosition(at)  # charFormat() is that of the character before the position
-        fmt = walk.charFormat()
-        if fmt.isImageFormat():
-            url = fmt.toImageFormat().name()
-            text.append(emote_codes.get(url) or _BADGES.get(url, ""))
-        else:
-            text.append(_PICTURE)  # somebody typed the character itself
-        text.append(after)
+def line_text(row, start: int, end: int | None, name: Callable[[str], str]) -> str:
+    before, text = _cut(row.text, start, end) if start or end is not None else ("", row.text)
+    if PICTURE not in text:
+        return text
+    names = [name(html.unescape(m[1])) if m[1] is not None else PICTURE for m in PICTURES.finditer(row.html)]
+    pieces = text.split(PICTURE)
+    names = names[before.count(PICTURE):][: len(pieces) - 1]
+    return "".join(piece + word for piece, word in zip(pieces, [*names, ""], strict=True))
+
+
+def _rich(row, start: int, end: int | None) -> str:
+    if start == 0 and end is None:
+        part = row.html
+    else:
+        cursor = QTextCursor(row.doc)
+        last = row.doc.characterCount() - 1
+        cursor.setPosition(min(start, last))
+        cursor.setPosition(last if end is None else min(end, last), QTextCursor.MoveMode.KeepAnchor)
+        found = _FRAGMENT.search(cursor.selection().toHtml())
+        part = found[1] if found else ""
+    background = f";background-color:{row.bg}" if row.bg else ""
+    return f"<p style='margin:0{background}'>{part}</p>"
+
+
+def chat_mime(parts, name: Callable[[str], str]) -> QMimeData:
+    """Chat lines as clipboard data. parts: (row, start, end or None) – positions in the row's document;
+    name: what a picture is in the text (an emote is what you type for it, a platform icon its tag). Whole
+    lines are taken as they were rendered: making text and HTML out of 1000 documents takes far too long."""
     data = QMimeData()
-    data.setHtml(cursor.selection().toHtml())
-    # as QTextDocument.toPlainText() does with line separators, line breaks and no-break spaces
-    data.setText("".join(text).translate({0x2029: "\n", 0x2028: "\n", 0xA0: " "}))
+    data.setText("\n".join(line_text(row, start, end, name) for row, start, end in parts))
+    lines = "\n".join(_rich(row, start, end) for row, start, end in parts)
+    data.setHtml(f"<html><body><!--StartFragment-->{lines}<!--EndFragment--></body></html>")
     return data
