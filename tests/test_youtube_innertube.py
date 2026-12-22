@@ -13,8 +13,6 @@ from multichat.chat import youtube
 from multichat.chat import youtube_innertube as it
 from multichat.chat.models import ChatMessage, Deletion
 
-PORT = 18994
-
 
 def text_msg(mid, author, runs, channel="UCa"):
     return {"addChatItemAction": {"item": {"liveChatTextMessageRenderer": {
@@ -77,7 +75,8 @@ def test_parse_actions():
     assert len(ev) == 7
 
 
-def test_reader_against_fake_youtube(monkeypatch):
+def test_reader_against_fake_youtube(monkeypatch, free_port):
+    port = free_port()
     polls = []
 
     async def page(req):
@@ -100,9 +99,9 @@ def test_reader_against_fake_youtube(monkeypatch):
         app.router.add_post("/get_live_chat", get_live_chat)
         runner = web.AppRunner(app)
         await runner.setup()
-        await web.TCPSite(runner, "127.0.0.1", PORT).start()
-        monkeypatch.setattr(it, "LIVE_CHAT_URL", f"http://127.0.0.1:{PORT}/live_chat")
-        monkeypatch.setattr(it, "GET_LIVE_CHAT_URL", f"http://127.0.0.1:{PORT}/get_live_chat")
+        await web.TCPSite(runner, "127.0.0.1", port).start()
+        monkeypatch.setattr(it, "LIVE_CHAT_URL", f"http://127.0.0.1:{port}/live_chat")
+        monkeypatch.setattr(it, "GET_LIVE_CHAT_URL", f"http://127.0.0.1:{port}/get_live_chat")
         got, connected = [], []
         try:
             await youtube._read_chat("vid12345678", got.append, None, lambda: connected.append(1))
@@ -143,10 +142,11 @@ def test_falls_back_to_pytchat(monkeypatch):
     assert [m.text for m in got] == ["via pytchat"]
 
 
-def test_changed_response_shape_falls_back_to_pytchat(monkeypatch):
+def test_changed_response_shape_falls_back_to_pytchat(monkeypatch, free_port):
     """YouTube answers in a shape the reader doesn't know (here: a list, and an action that
     is no dict): that must become InnertubeError → pytchat takes over, instead of the same
     reader being retried forever with a KeyError/AttributeError."""
+    port = free_port()
     import sys
     import types
 
@@ -177,9 +177,9 @@ def test_changed_response_shape_falls_back_to_pytchat(monkeypatch):
         app.router.add_post("/get_live_chat", get_live_chat)
         runner = web.AppRunner(app)
         await runner.setup()
-        await web.TCPSite(runner, "127.0.0.1", PORT + 1).start()
-        monkeypatch.setattr(it, "LIVE_CHAT_URL", f"http://127.0.0.1:{PORT + 1}/live_chat")
-        monkeypatch.setattr(it, "GET_LIVE_CHAT_URL", f"http://127.0.0.1:{PORT + 1}/get_live_chat")
+        await web.TCPSite(runner, "127.0.0.1", port).start()
+        monkeypatch.setattr(it, "LIVE_CHAT_URL", f"http://127.0.0.1:{port}/live_chat")
+        monkeypatch.setattr(it, "GET_LIVE_CHAT_URL", f"http://127.0.0.1:{port}/get_live_chat")
         monkeypatch.setattr(it.asyncio, "sleep", fast_sleep)
         monkeypatch.delenv("MULTICHAT_YT_CHAT", raising=False)
         monkeypatch.setitem(sys.modules, "pytchat", types.SimpleNamespace(
