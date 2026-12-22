@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import threading
 import time
 
 from multichat.chat.chat_log import ChatLog
@@ -51,4 +52,22 @@ def test_never_writes_through_a_symlink(tmp_path):
     log.write(m)
     log.flush()
     assert target.read_text() == ""  # refused (O_NOFOLLOW), logging switched off
+    log.close()
+
+
+def test_switching_on_deletes_old_days_beside_the_window(tmp_path, monkeypatch):
+    folder, threads = tmp_path / "chatlog", []
+    folder.mkdir()
+    (folder / "2020-01-01_twitch_x.jsonl").write_text("{}\n")
+    prune = ChatLog.prune
+    monkeypatch.setattr(ChatLog, "prune", lambda self: (threads.append(threading.current_thread()), prune(self)))
+    log = ChatLog(folder)
+    log.set_enabled(True)
+    log.write(ChatMessage("kick", "chan", "U", "written meanwhile"))
+    log.flush()
+    for t in threading.enumerate():
+        if t.name == "chatlog-prune":
+            t.join(20)
+    assert threads and threads[0] is not threading.main_thread()
+    assert [p.name.endswith("_kick_chan.jsonl") for p in folder.iterdir()] == [True]
     log.close()

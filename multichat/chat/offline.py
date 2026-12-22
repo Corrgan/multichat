@@ -12,12 +12,15 @@ Cyrillic text falls under the "Ukrainian" option; the source model is chosen per
 letters and common words, because viewers switch between languages."""
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import html
+import importlib.util
 import logging
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -96,7 +99,24 @@ def models_dir() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "multichat" / "translate"
 
 
+def _load_library() -> None:
+    """Loads CTranslate2's native library (0.15 s) without Python's lock. The import holds the lock
+    meanwhile, so the window would stand still even with the import in another thread; now the import
+    finds the library loaded. Where this doesn't work, the import does it all."""
+    if os.name != "posix" or "ctranslate2" in sys.modules:
+        return
+    try:
+        spec = importlib.util.find_spec("ctranslate2")
+        dlopen = ctypes.CDLL(None).dlopen  # as a foreign function: ctypes.CDLL(path) keeps the lock
+        dlopen.argtypes, dlopen.restype = [ctypes.c_char_p, ctypes.c_int], ctypes.c_void_p
+        for lib in Path(spec.origin).parent.glob("_ext*.so") if spec and spec.origin else ():
+            dlopen(os.fsencode(lib), os.RTLD_NOW)
+    except (AttributeError, OSError, ValueError) as e:
+        log.debug("CTranslate2's library is loaded by its import: %s", e)
+
+
 def engine_available() -> bool:
+    _load_library()
     try:
         import ctranslate2  # noqa: F401
         import sentencepiece  # noqa: F401

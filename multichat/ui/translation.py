@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 
 import aiohttp
@@ -57,7 +57,13 @@ class Translations:
         # after a failure (then translations go on without it until the key changes), lock for the setup
         self.glossary: tuple[str, str] | None = None
         self.glossary_lock: asyncio.Lock | None = None
-        tr.preload()  # the first Persian/Latin-script lines need the identifier
+        # messages from before the language identifier or the offline engine was loaded: (message, asked
+        # by the user)
+        self.held: deque = deque(maxlen=MAX_WAITING)
+        self.loading: set[str] = set()  # "identifier", "engine": loaded or on the way
+        # one after the other: several threads at once keep Python's lock from the window for longer
+        self._loader = ThreadPoolExecutor(1, thread_name_prefix="multichat-io-load")
+        self.engine_loaded = False  # imported – or known to be missing in this build
         self.timer = QTimer(win)
         self.timer.setSingleShot(True)
         self.timer.setInterval(BATCH_MS)
@@ -95,6 +101,55 @@ class Translations:
         sources = ("uk", "ru") if source == "uk" else (source,)
         return all(offline.installed(p) for s in sources for p in offline.route(s, i18n.current()))
 
+    # ---- Loading --------------------------------------------------------- #
+    def preload(self, then=None) -> None:
+        """Once the window is drawn: what the first messages will need, then then() in the same thread."""
+        self._load("identifier")
+        if not self.key and any(offline.installed(p) for p in offline.needed_pairs(self.languages(), i18n.current())):
+            self._load("engine")
+        if then:
+            self._loader.submit(then)
+
+    def _load(self, what: str) -> None:
+        """In the background: each takes a few tenths of a second."""
+        if what in self.loading or self.win._closing:
+            return
+        self.loading.add(what)
+
+        def loaded(_ok: bool = False) -> None:
+            self.engine_loaded = self.engine_loaded or what == "engine"
+            self._retry_held()
+
+        future = self._loader.submit(tr.load_identifier if what == "identifier" else offline.engine_available)
+        future.add_done_callback(lambda f: self.win._deliver(loaded, None, loaded, f"loading the {what}", f, True))
+
+    def _wait(self, m: ChatMessage, source: str | None, asked: bool) -> bool:
+        """Whether this message has to wait for something that isn't loaded yet; it is kept then."""
+        if tr.undecided(source) and not (asked and self.key):  # DeepL recognises the language itself
+            what = "identifier"
+        elif (asked or source) and not self.engine_loaded and not self.key:
+            what = "engine"
+        else:
+            return False
+        self.held.append((m, asked))
+        self._load(what)
+        return True
+
+    def _retry_held(self) -> None:
+        held, self.held = self.held, deque(maxlen=MAX_WAITING)
+        changed = []
+        for m, asked in held:
+            if asked:
+                self.translate_now(m)
+                continue
+            self.prepare(m)
+            if m.translation:  # known by now – but the message is on screen without it
+                changed.append(m)
+                if self.win.overlay.running:
+                    self.win.overlay.publish(translation_payload(m))
+        if changed:
+            self.win.update_lines(changed)
+
     # ---- Requests -------------------------------------------------------- #
     def prepare(self, m: ChatMessage) -> None:
         """For each new message before it is shown: a known translation is attached right away,
@@ -102,8 +157,10 @@ class Translations:
         if m.translation or m.deleted:
             return
         text = message_text(m)
-        source = tr.wanted(text, self.languages(), i18n.current()) if text else None
-        if source is None:
+        if not text:
+            return
+        source = tr.wanted(text, self.languages(), i18n.current())
+        if self._wait(m, source, asked=False) or source is None:
             return
         if not self._can_translate(source):
             if not self.hinted:
@@ -123,6 +180,8 @@ class Translations:
         if not text:
             return
         source = tr.detect(text, i18n.current())
+        if self._wait(m, source, asked=True):
+            return
         if not self._can_translate(source):
             if not self.key and offline.engine_available() and source is None:
                 self.win.statusBar().showMessage(_("Language not recognised – offline translation needs it"), 8000)
@@ -203,6 +262,7 @@ class Translations:
         """Window closing: drop queued offline work (a running batch finishes in its thread)."""
         self.queue.clear()
         self.offline_pool.shutdown(wait=False, cancel_futures=True)
+        self._loader.shutdown(wait=False, cancel_futures=True)
 
     async def _fetch_offline(self, texts: list[str], lang: str, source: str):
         """Like _fetch, with the offline models in their worker thread (CPU work, seconds per batch)."""

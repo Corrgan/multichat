@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import errno
+import functools
 import logging
 import os
 import re
@@ -15,7 +17,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 import aiohttp
-from PyQt6.QtCore import QEvent, QObject, QProcess, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QEvent, QEventLoop, QObject, QProcess, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QImageReader, QKeySequence
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import (
@@ -50,6 +52,7 @@ from ..core import i18n
 from ..core.config import (
     CONF_DIR,
     OVERLAY_PORT,
+    SaveThread,
     clean_groups,
     clean_words,
     load_config,
@@ -103,6 +106,7 @@ class Bridge(QObject):
     result = pyqtSignal(object, object)
     account_lost = pyqtSignal(str)  # the platform (key) ended a login: its refresh token was rejected
     account_trouble = pyqtSignal(str)  # a login could not be renewed (it stays): what to show
+    settings_saved = pyqtSignal(object)  # None or the error
     login_url = pyqtSignal(str)  # login link to show when no browser could be opened
     update = pyqtSignal(str, str)  # newer version, release page
 
@@ -132,6 +136,8 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.bridge.incoming.connect(self._schedule_flush)
         self.bridge.status.connect(self._reader_status)
         self.bridge.result.connect(self._on_result)
+        self.bridge.settings_saved.connect(self._settings_saved)
+        self.saver = SaveThread()  # settings and moderation notes
 
         self.loop = asyncio.new_event_loop()
         self.loop.set_exception_handler(asyncio_exception_handler)
@@ -192,7 +198,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._render_step_timer = QTimer(self, singleShot=True, interval=1)
         self._render_step_timer.timeout.connect(self._render_step)
 
-        self.mod = ModActions(self, ModNotes(CONF_DIR / "modnotes.json"))
+        self.mod = ModActions(self, ModNotes(CONF_DIR / "modnotes.json", self.saver))
         self.chat_log = ChatLog()  # View → Save chat log (off unless switched on); before apply_config()
         self.chat_log.on_error = lambda e: self.statusBar().showMessage(
             _("Chat log could not be written: {error}").format(error=e), 15000)
@@ -248,14 +254,30 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
                 self.config["video"].update(panel.video.state())
             self.config["video"]["audio"] = self.audio.audio
         self.config["video"]["enabled"] = self.video_action.isChecked()
+        # a copy: the settings can change while it is written
+        self.saver.save("config", functools.partial(self._write_config, save_config, copy.deepcopy(self.config)))
+
+    def _write_config(self, write, config: dict) -> None:
+        """In the saver's thread."""
+        error = None
         try:
-            save_config(self.config)
+            write(config)
         except (OSError, ValueError) as e:  # full or read-only disk …: the old file stays, the app goes on
             log.error("Could not save the settings: %s", e)
+            error = e
+        try:
+            self.bridge.settings_saved.emit(error)
+        except RuntimeError:  # window already closed
+            pass
+
+    def _settings_saved(self, error: Exception | None) -> None:
+        if self._closing:
+            return
+        if error is not None:
             now = time.monotonic()
             if self._save_error_shown is None or now - self._save_error_shown >= 60:  # saves are frequent
                 self._save_error_shown = now
-                self.statusBar().showMessage(_("Could not save the settings: {error}").format(error=e), 12000)
+                self.statusBar().showMessage(_("Could not save the settings: {error}").format(error=error), 12000)
             return
         self._save_error_shown = None
 
@@ -953,6 +975,10 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.translations.shutdown()
         self.save_config()
         self.mod.notes.save()
+        self._vanish()
+        self.saver.wait()
+        self.mod.notes.save()  # only if that failed: once more
+        self.saver.close()
         for t in self.readers.values():
             t.cancel()
         for panel in [*self.panels, *self._spare]:
@@ -993,6 +1019,14 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
             store.close(max(0.0, end - time.monotonic()))
         self.keyring.stop()
         super().closeEvent(event)
+
+    def _vanish(self) -> None:
+        """Takes the closing window off the screen: what follows can take seconds (video tiles, a token
+        renewal, the keyring)."""
+        self.hide()
+        # Wayland: Qt only sends that to the compositor when it handles events the next time
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+                                   | QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers)
 
 
 def restart_app(win: QMainWindow) -> None:

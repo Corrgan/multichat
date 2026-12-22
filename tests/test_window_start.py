@@ -7,6 +7,7 @@ import json
 import sys
 
 import pytest
+from PyQt6.QtWidgets import QApplication
 from test_gui import app  # reusable offline application fixture  # noqa: F401
 
 from multichat.chat.chat_log import ChatLog
@@ -85,6 +86,12 @@ def test_saved_chat_log_writes_after_a_start(start, tmp_path, monkeypatch):
     assert "after the restart" in "".join(f.read_text(encoding="utf-8") for f in tmp_path.glob("*.jsonl"))
 
 
+def _written(w) -> None:
+    """The settings are saved in a thread: wait for it and let the window hear how it went."""
+    w.saver.wait()
+    QApplication.processEvents()
+
+
 def _no_space(_fd):
     raise OSError(errno.ENOSPC, "No space left on device")
 
@@ -96,14 +103,17 @@ def test_settings_that_cannot_be_saved_block_neither_connect_nor_close(start, mo
     w.panels[1].rows["twitch"].edit.setText("somechan")
     w.panels[1].connect_btn.click()
     assert list(w.readers) == ["twitch:somechan"]
+    _written(w)
     assert "No space left on device" in w.statusBar().currentMessage()
     assert config.CONFIG.read_text(encoding="utf-8") == before  # the old file is intact
 
     w.statusBar().clearMessage()
     w.save_config()
+    _written(w)
     assert not w.statusBar().currentMessage()  # not again for every save …
     w._save_error_shown -= 61
     w.save_config()
+    _written(w)
     assert w.statusBar().currentMessage()  # … but not only once either
 
     w.close()
@@ -121,6 +131,7 @@ def test_emoji_cut_in_half_by_the_length_limit_does_not_block_saving(start):
     assert name.text().encode("utf-16", "surrogatepass") != ("a" * 39).encode("utf-16")
     w.folders.append({"id": "halved", "name": "f\ud83d"})  # a folder name typed in the follows dialog
     w.save_config()
+    _written(w)
     saved = json.loads(config.CONFIG.read_text(encoding="utf-8"))
     assert saved["groups"][0]["name"] == "a" * 39
     assert saved["folders"][-1]["name"] == "f"

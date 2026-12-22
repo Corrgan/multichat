@@ -5,6 +5,7 @@ messages per user. All of it is bounded, so a long session in a busy chat can't 
 without limit."""
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import time
@@ -14,7 +15,7 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from ...chat.models import ChatMessage, Deletion, user_key
-from ...core.config import write_private
+from ...core.config import SaveThread, write_private
 from ...platforms import display_name
 
 log = logging.getLogger("multichat.moderation")
@@ -39,10 +40,12 @@ def _clean_action(a) -> dict | None:
 
 
 class ModNotes:
-    """Per-user notes and moderation log, stored as JSON next to the settings (0600)."""
+    """Per-user notes and moderation log, stored as JSON next to the settings (0600)
+    – by the saver, if there is one, else directly."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, saver: SaveThread | None = None) -> None:
         self.path = path
+        self.saver = saver
         self.data: OrderedDict[str, dict] = OrderedDict()
         self._dirty = False
         self._timer: QTimer | None = None
@@ -74,8 +77,8 @@ class ModNotes:
 
     def _entry(self, m: ChatMessage) -> dict:
         k = self.key(m)
-        entry = self.data.pop(k, None) or {"name": m.user, "note": "", "actions": []}
-        entry["name"] = m.user[:100]
+        # a new dict each time: save() hands the entries to another thread
+        entry = {**(self.data.pop(k, None) or {"note": "", "actions": []}), "name": m.user[:100]}
         self.data[k] = entry  # most recently used last
         while len(self.data) > NOTES_MAX_USERS:
             self.data.popitem(last=False)
@@ -106,10 +109,18 @@ class ModNotes:
             self._timer.stop()
         if not self._dirty:
             return
+        self._dirty = False
+        write = functools.partial(self._write, dict(self.data))
+        if self.saver is None:
+            write()
+        else:
+            self.saver.save(str(self.path), write)
+
+    def _write(self, data: dict) -> None:
         try:
-            write_private(self.path, dict(self.data))
-            self._dirty = False
+            write_private(self.path, data)
         except OSError as e:
+            self._dirty = True  # the next save (at the latest when closing) tries again
             log.error("Saving %s failed: %s", self.path, e)
 
 

@@ -104,9 +104,11 @@ def _ready_identifier():
     return _identifier
 
 
-def preload() -> None:
-    """Start loading the identifier now, so the first chat lines are already classified."""
-    _ready_identifier()
+def undecided(source: str | None) -> bool:
+    """Whether detect() may answer otherwise than source once the identifier is loaded (not for
+    the languages decided by their letters)."""
+    by_letters = source in SCRIPT_LANGUAGES and source not in _ARABIC_SCRIPT
+    return _identifier is None and not _load_failed and not by_letters
 
 
 def _identify(text: str, candidates) -> str | None:
