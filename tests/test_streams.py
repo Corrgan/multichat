@@ -251,3 +251,55 @@ def test_only_https_streams_reach_mpv(monkeypatch):
     assert streams.resolve("twitch", "examplechan", "best").url == "fdclose://7"
     monkeypatch.setattr(streams, "_youtube", lambda value, max_h: streams.Stream("https://www.youtube.com/watch?v=abcdefghijk"))
     assert streams.resolve("youtube", "@examplechannel", "best").url.startswith("https://")
+
+
+@pytest.mark.parametrize(("quality", "variant", "height"), [("360p", "v360", 360), ("480p", "v480", 480),
+                                                           ("source", "v720", 720)])
+def test_kick_stream_takes_the_variant_of_the_quality(monkeypatch, quality, variant, height):
+    from curl_cffi import requests as cf
+
+    from multichat.platforms.kick import chat as kick
+
+    monkeypatch.setattr(kick, "_kick_get", lambda url, slug: {"livestream": {"session_title": "Title"},
+                                                              "playback_url": "https://example.invalid/live/master.m3u8"})
+    monkeypatch.setattr(cf, "get", lambda url, **kw: types.SimpleNamespace(status_code=200, text=MASTER))
+    s = streams.resolve("kick", "examplekick", quality)
+    assert s.url == f"https://example.invalid/live/{variant}/index.m3u8" and s.title == "Title"
+    assert s.heights == (360, 480, 720) and s.height == height  # what "Automatic" can choose from
+
+
+def test_kick_stream_offline_or_refused(monkeypatch):
+    from curl_cffi import requests as cf
+
+    from multichat.platforms.kick import chat as kick
+
+    info = {"livestream": None, "playback_url": "https://example.invalid/master.m3u8"}
+    monkeypatch.setattr(kick, "_kick_get", lambda url, slug: info)
+    monkeypatch.setattr(cf, "get", lambda url, **kw: types.SimpleNamespace(status_code=403, text="no"))
+    with pytest.raises(streams.Offline):  # the tile says "offline", not an error
+        streams.resolve("kick", "examplekick", "480p")
+    info["livestream"] = {"session_title": "t"}
+    kick._channel_cache.clear()
+    with pytest.raises(RuntimeError, match="Kick playlist HTTP 403"):
+        streams.resolve("kick", "examplekick", "480p")
+
+
+@pytest.mark.parametrize(("addresses", "error"), [
+    (["0.0.0.0", "::"], "blocked by your DNS blocker"),
+    (OSError("no such name"), "cannot be resolved"),
+    (["142.250.0.1", "0.0.0.0"], None),  # one real address is enough
+])
+def test_a_dns_blocker_is_named(monkeypatch, addresses, error):
+    import socket
+
+    def lookup(*_a, **_kw):
+        if isinstance(addresses, Exception):
+            raise addresses
+        return [(0, 0, 0, "", (a, 443)) for a in addresses]
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    if error is None:
+        streams.check_dns("manifest.googlevideo.com")
+    else:
+        with pytest.raises(RuntimeError, match=error):
+            streams.check_dns("manifest.googlevideo.com")
