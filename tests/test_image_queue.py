@@ -2,10 +2,10 @@
 """More images than the download queue takes: noted until there is room, not failed."""
 import pytest
 from PyQt6.QtCore import QUrl
-from PyQt6.QtNetwork import QNetworkReply
+from PyQt6.QtNetwork import QHostAddress, QHostInfo, QNetworkReply
 from test_image_limits import ReplyFactory, png
 
-from multichat.ui import chat_view
+from multichat.ui import chat_view, image_io
 from multichat.ui.image_io import QUEUE_FULL
 
 LIMIT = chat_view.MAX_IMAGE_ACTIVE + chat_view.MAX_IMAGE_WAITING
@@ -119,3 +119,28 @@ def test_clearing_and_rebuilding_forget_noted_images(view, _session_qapplication
     assert set(view.cache) == {url(i) for i in (*range(LIMIT), *keep)} and not view.failed
     for i in keep:
         assert view.document().resource(chat_view.IMAGE_RES, QUrl(url(i))).height() == view.cache[url(i)].height()
+
+
+def test_noted_images_pass_the_address_check_too(view, _session_qapplication, monkeypatch):
+    """Direct connection, every other image from a name that leads into the local network."""
+    lookups = []
+    monkeypatch.setattr(image_io, "uses_proxy", lambda _url: False)
+    monkeypatch.setattr(image_io, "lookup_host", lambda host, slot: lookups.append((host, slot)))
+    count = LIMIT + 20
+    urls = [f"https://{'home' if i % 2 else 'cdn'}{i}.invalid/x.png" for i in range(count)]
+    view.append_many([(i + 1, view._part_html(("emote", u, f"Emote{i}")), None) for i, u in enumerate(urls)])
+    view.document().size()
+    assert list(view._deferred) == urls[LIMIT:] and not view.failed
+    while lookups:
+        host, slot = lookups.pop(0)
+        info = QHostInfo()
+        info.setHostName(host)
+        info.setAddresses([QHostAddress("192.168.1.1" if host.startswith("home") else "1.2.3.4")])
+        slot(info)
+        for state in list(view._images.active.values()):
+            if state.reply is not None:
+                state.reply.feed(png())
+                state.reply.complete()
+        _session_qapplication.processEvents()
+    assert sorted(view.failed) == sorted(urls[1::2]) and not view._deferred and not view.pending
+    assert len(requested(view)) == count // 2 and all("//1.2.3.4/" in address for address in requested(view))

@@ -21,6 +21,7 @@ class ConnectionsMixin:
 
     def _stop_reader(self, key: str) -> None:
         self.conn_gen[key] = self.conn_gen.get(key, 0) + 1  # ignore status messages of the old connection
+        self.statuses.pop(key, None)
         fut = self.readers.pop(key, None)
         if fut:
             fut.cancel()
@@ -55,6 +56,7 @@ class ConnectionsMixin:
         """(Re)connects one channel's chat."""
         key = source_key(platform, value)
         self._stop_reader(key)
+        self.first_chatters.restart(key)
         gen = self.conn_gen[key]
 
         def status(_platform: str, template: str, **kw) -> None:
@@ -157,6 +159,17 @@ class ConnectionsMixin:
             self.set_status(key, text)
 
     def set_status(self, key: str, text: str) -> None:
+        self.statuses[key] = text
         for panel in self.panels:
             for row in panel.rows_for(key):
                 row.status.set_full(text)
+
+    def _restore_statuses(self) -> None:
+        """After channels changed: every row shows the state of the channel it names now."""
+        for panel in self.panels:
+            for row in panel.all_rows():
+                key = row.key()
+                if key:
+                    row.status.set_full(self.statuses.get(key, "–"))
+                elif row.status.full != _("invalid channel name"):
+                    row.status.set_full("–")

@@ -45,11 +45,23 @@ Reload the developer console once after enabling it.
 5. Copy the **Client ID**. Under **Client Secret**, click **New Secret** and copy the value.
    A new secret invalidates the old one – enter the new one in MultiChat as well.
 
-You don't configure **permissions** (scopes) in the Twitch app; MultiChat requests them at login:
-`user:write:chat` (send), `moderator:manage:chat_messages` (delete messages),
-`moderator:manage:banned_users` (timeout/ban/unban), `moderator:read:followers` (followage in the
-user card) and `user:read:moderated_channels` (which channels you moderate – mod actions are
-hidden elsewhere).
+You don't configure **permissions** (scopes) in the Twitch app; MultiChat requests them at login,
+always all of these:
+
+| Scope | used by MultiChat for |
+|---|---|
+| `user:write:chat` | sending messages |
+| `moderator:manage:chat_messages` | deleting messages |
+| `moderator:manage:banned_users` | timeout, ban, unban |
+| `moderator:read:followers` | followage in the user card, lines for new followers |
+| `moderator:read:chatters` | who is in the chat – sends an "@name" to the right platform |
+| `user:read:moderated_channels` | which channels you moderate – mod actions are hidden elsewhere |
+| `user:read:emotes` | emote suggestions with all emotes you can use |
+| `user:read:follows` | "From follows…": the channels you follow |
+| `channel:read:redemptions` | channel point rewards in your own channel |
+| `channel:read:polls`, `channel:read:predictions` | polls and predictions in your own channel |
+| `channel:read:hype_train`, `channel:read:ads` | hype trains and ad breaks in your own channel |
+| `channel:manage:polls`, `channel:manage:predictions` | starting and ending polls and predictions |
 
 > **Twitch polls and predictions from MultiChat** (View → Chat poll …, View → Twitch prediction …) need two
 > more permissions (`channel:manage:polls`, `channel:manage:predictions`): log out and in again once
@@ -126,7 +138,7 @@ The console may be shown in your language; the menu items are named equivalently
    (check at the top that your project is selected).
 2. Click **Enable**. If the button says **Manage**, it is already enabled.
 
-> Without this, the login works, but sending and moderating fail with
+> Without this, the login fails at the end (MultiChat asks the API for your channel name) with
 > *"YouTube Data API v3 has not been used in project … or it is disabled"*.
 
 ### Step 3 – Consent screen ("Google Auth Platform")
@@ -203,7 +215,7 @@ client and use **Add secret**.
 | **Error 400: redirect_uri_mismatch** | Redirect URI not exactly `http://localhost:17563/callback`, or the client type isn't *Web application* → step 4. Changes can take a few minutes to apply. |
 | **Error 401: invalid_client** / "The OAuth client was not found" | Client ID or secret mistyped (spaces?) or from another project → copy them again (step 4) and re-enter (step 5.1). |
 | "Google hasn't verified this app" without a continue button | Click **Advanced** (small link bottom left) → **Go to MultiChat (unsafe)**. |
-| Login works, sending/moderating fails with *"… has not been used in project … or it is disabled"* | The YouTube Data API isn't enabled in this project → step 2. |
+| Login (or later sending/moderating) fails with *"… has not been used in project … or it is disabled"* | The YouTube Data API isn't enabled in this project → step 2. |
 | Sending fails with *"forbidden"* / *"The caller does not have permission"* | The account isn't owner/moderator of the channel, or the chat is restricted (members only, slow mode). |
 | *No active live chat for this video* | The channel isn't live, or the stream has its chat turned off. |
 | Worked before, now *"session expired – please log in again"* | 7-day limit of test apps → log in again, or publish the app (Good to know). |
@@ -212,6 +224,16 @@ client and use **Add secret**.
 📖 Docs: [YouTube Data API – OAuth 2.0 for web server apps](https://developers.google.com/youtube/v3/guides/auth/server-side-web-apps) ·
 [Manage the OAuth consent screen / test users](https://support.google.com/cloud/answer/15549945) ·
 [Testing vs. production](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview)
+
+---
+
+## Logging out
+
+**Accounts → … – log out** deletes the login on this computer at once and, in the background, asks the
+platform to revoke it (Twitch: the access token; Google: the whole access of your app; Kick: both tokens).
+Without a connection only the local part happens; you can always remove the app in the platform's account
+settings as well. MultiChat logs out by itself only when the platform rejects the login (it says so in the
+status bar). A wrong client secret or a network problem keeps it.
 
 ---
 
@@ -227,5 +249,6 @@ client and use **Add secret**.
 | Kick: login or an action is rejected | a required scope isn't ticked in the Kick app |
 | Sending fails with "rejected the message (… 403 …)" | the channel restricts its chat (followers only – often with a minimum follow time –, subscribers only, slow mode, verified accounts only); check in the browser whether you can write there. If it fails in your own channel as well, `chat:write` (Kick) is missing in the developer app – tick it, then log out and in again |
 | "session expired – please log in again" | token expired (with Google in Testing status after 7 days) – log in again |
+| "rejects the client ID or secret of your developer app" | the secret was replaced or mistyped – enter the current one under **Set up developer apps …**; the login itself is still there |
 
 The log always has more details: **Help → Copy log**.

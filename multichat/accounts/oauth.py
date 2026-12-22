@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import hashlib
 import html
 import json
@@ -34,11 +35,23 @@ log = logging.getLogger("multichat.accounts")
 REDIRECT_PORT = 17563
 REDIRECT_URI = f"http://localhost:{REDIRECT_PORT}/callback"
 LOGIN_TIMEOUT = 300
+REVOKE_TIMEOUT = 5  # s for telling the platform about a logout
+REFUSED_PAUSE = 30  # s until a token renewal the platform refused is asked for again (same token and app)
+
+# What a token endpoint answers when the refresh token itself is dead – only then the login is over.
+# RFC 6749 5.2 (Google) / Twitch: https://dev.twitch.tv/docs/authentication/refresh-tokens/
+TOKEN_REJECTED = {"invalid_grant", "invalid refresh token"}
+# … and when it is about the developer app (client ID/secret): the login is still good
+APP_REJECTED = {"invalid_client", "unauthorized_client", "invalid client", "invalid client secret"}
 
 # The login that is waiting for the browser. Only one can listen on REDIRECT_PORT – a new
 # attempt cancels it (e.g. the platform showed an error page and never redirected back,
 # which used to block every further login until the timeout or a restart).
 _waiting: asyncio.Task | None = None
+
+# The tokens of the login that is being completed, seen only by its own task: whoami() already
+# needs them, but they are stored together with its answer – a login is saved whole or not at all.
+_new_login: contextvars.ContextVar[dict | None] = contextvars.ContextVar("new_login", default=None)
 
 
 async def _take_over_login() -> None:
@@ -67,16 +80,56 @@ def failure_html(reason: str) -> str:
     return SUCCESS_HTML.format(title=_("Login failed"), text=html.escape(reason))
 
 
+def _open_browser(url: str) -> asyncio.Future:
+    """Opens the login page → future: whether a browser took it. In a thread of its own that nobody
+    waits for: a browser that stays in the foreground ($BROWSER) returns only when it is closed."""
+    loop = asyncio.get_running_loop()
+    result: asyncio.Future = loop.create_future()
+
+    def done(opened: bool) -> None:
+        if not result.done():
+            result.set_result(opened)
+
+    def work() -> None:
+        try:
+            opened = bool(webbrowser.open(url))
+        except Exception as e:  # noqa: BLE001 – the link is shown then
+            log.warning("Opening the browser failed: %s", e)
+            opened = False
+        try:
+            loop.call_soon_threadsafe(done, opened)
+        except RuntimeError:  # the app was closed meanwhile
+            pass
+
+    threading.Thread(target=work, name="login-browser", daemon=True).start()
+    return result
+
+
 class ApiError(Exception):
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, reasons: set[str] = frozenset()) -> None:
         super().__init__(message)
         self.status = status  # HTTP status of the platform API, if any
+        self.reasons = reasons  # token requests: what the platform says is wrong (_error_reasons)
+
+
+def _error_reasons(text: str) -> set[str]:
+    """"error", "error_description" and "message" of a token endpoint's answer, lower case."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return set()
+    if not isinstance(body, dict):
+        return set()
+    found = (body.get(k) for k in ("error", "error_description", "message"))
+    return {v.strip().lower() for v in found if isinstance(v, str)}
 
 
 def _short_error(text: str) -> str:
     try:
         body = json.loads(text)
     except Exception:  # noqa: BLE001
+        return text[:200]
+    if not isinstance(body, dict):
         return text[:200]
     err = body.get("error")
     if isinstance(err, dict):
@@ -92,6 +145,7 @@ class Account:
     name = ""
     auth_url = ""
     token_url = ""
+    revoke_url = ""
     scopes = ""
     pkce = True
     user_info_needs_login = True  # the user card's details (follow, subscription …) need this login
@@ -126,6 +180,16 @@ class Account:
         self._state_lock = threading.RLock()
         # called with the login URL if no browser could be opened (set by the UI)
         self.show_url: Callable[[str], None] | None = None
+        # runs revoke(tokens) in the background after a logout (set by the UI)
+        self.revoke_later: Callable[[dict], None] | None = None
+        # renewals and revocations under way: a new login and the closing window wait for them
+        self.busy: set[asyncio.Task] = set()
+        # called when the platform ended the login (refresh token rejected), not on logout() (set by the UI)
+        self.on_lost: Callable[[], None] | None = None
+        # called with a text when the login could not be renewed but stays (set by the UI)
+        self.on_trouble: Callable[[str], None] | None = None
+        self._trouble = ""  # the text told last: background work fails every few seconds with the same one
+        self._refused: tuple | None = None  # (refresh token, client ID, secret), until, text – see REFUSED_PAUSE
 
     # ---- State --------------------------------------------------------- #
     @property
@@ -149,10 +213,40 @@ class Account:
         return str(self.tokens.get("user_id", ""))
 
     def logout(self) -> bool:
+        """The user's logout: ends the login here at once, in the background at the platform as well."""
+        with self._state_lock:
+            tokens = self.tokens
+            try:
+                return self._forget()
+            finally:
+                if tokens.get("access_token") and self.revoke_later:
+                    self.revoke_later(tokens)
+
+    def _forget(self) -> bool:
         with self._state_lock:
             self.session_gen += 1
             self._cache.clear()
             return self.store.delete(self.platform)
+
+    def _revocations(self, tokens: dict) -> list[dict]:
+        """The requests (data, headers) that make these tokens invalid at the platform."""
+        return []
+
+    async def revoke(self, tokens: dict) -> None:
+        """Best effort – never raises: the login is already gone here."""
+        task = asyncio.current_task()
+        own = task not in self.busy  # else part of a renewal
+        self.busy.add(task)
+        try:
+            for request in self._revocations(tokens):
+                async with self.session.post(self.revoke_url, timeout=aiohttp.ClientTimeout(total=REVOKE_TIMEOUT),
+                                             **request) as r:
+                    log.info("%s: token revoked at the platform → HTTP %s", self.name, r.status)
+        except Exception as e:  # noqa: BLE001
+            log.info("%s: the token could not be revoked at the platform: %s", self.name, e or type(e).__name__)
+        finally:
+            if own:
+                self.busy.discard(task)
 
     def extra_headers(self) -> dict:
         return {}
@@ -178,11 +272,14 @@ class Account:
             params.update(code_challenge=challenge, code_challenge_method="S256")
 
         await _take_over_login()
+        if self.busy:  # Google revokes per user and app – a late one would end the new login, too
+            await asyncio.wait(set(self.busy), timeout=2 * REVOKE_TIMEOUT + 1)
         with self._state_lock:
             self.session_gen += 1
             gen = self.session_gen
         loop = asyncio.get_running_loop()
         code_fut: asyncio.Future = loop.create_future()
+        outcome: asyncio.Future = loop.create_future()  # why the login failed, "" = it is complete
 
         async def callback(request: web.Request) -> web.Response:
             q = request.query
@@ -195,6 +292,9 @@ class Account:
                 return web.Response(text=failure_html(reason), content_type="text/html", status=400)
             if not code_fut.done():
                 code_fut.set_result(q["code"])
+            reason = await asyncio.shield(outcome)  # the code still has to be exchanged for tokens
+            if reason:
+                return web.Response(text=failure_html(reason), content_type="text/html", status=400)
             return web.Response(text=success_html(), content_type="text/html")
 
         app = web.Application()
@@ -207,18 +307,31 @@ class Account:
             except OSError as e:
                 raise ApiError(_("Port {port} in use – is a login already running? ({error})").format(port=REDIRECT_PORT, error=e)) from e
             url = f"{self.auth_url}?{urlencode(params)}"
-            opened = await asyncio.to_thread(webbrowser.open, url)
-            if not opened:
+
+            def browser(opened: asyncio.Future) -> None:
+                if opened.cancelled() or opened.result() or code_fut.done():
+                    return  # also when a browser in the foreground is closed after the login
                 log.warning("%s login: no browser could be opened – showing the link", self.name)
                 if self.show_url:
                     self.show_url(url)
+
+            _open_browser(url).add_done_callback(browser)
             try:
                 code = await asyncio.wait_for(code_fut, LOGIN_TIMEOUT)
             except asyncio.TimeoutError as e:
                 raise ApiError(_("Login timed out")) from e
+            who = await self._complete_login(code, cid, secret, verifier, gen)
+            outcome.set_result("")
+            return who
+        except BaseException as e:
+            cancelled = isinstance(e, asyncio.CancelledError)
+            outcome.set_result(_("Login cancelled") if cancelled else str(e) or type(e).__name__)
+            raise
         finally:
-            await runner.cleanup()
+            await runner.cleanup()  # waits for the browser's page to go out
 
+    async def _complete_login(self, code: str, cid: str, secret: str, verifier: str | None, gen: int) -> dict:
+        """Code → tokens → whose they are → stored."""
         data = {
             "grant_type": "authorization_code",
             "code": code,
@@ -229,25 +342,18 @@ class Account:
         if verifier:
             data["code_verifier"] = verifier
         tokens = await self._token_request(data)
+        mark = _new_login.set(tokens)
+        try:
+            who = await self.whoami()
+        finally:
+            _new_login.reset(mark)
         with self._state_lock:
             if gen != self.session_gen:
                 raise ApiError(_("Login cancelled"))
             self.session_gen += 1  # a refresh started while the browser waited still belongs to the old account
-            gen = self.session_gen
-            self.store.replace(self.platform, tokens)
+            self.store.replace(self.platform, {**tokens, **who})
             self._cache.clear()
-        try:
-            who = await self.whoami()
-        except Exception:
-            with self._state_lock:
-                if gen == self.session_gen:
-                    self.session_gen += 1
-                    self.store.delete(self.platform)
-            raise
-        with self._state_lock:
-            if gen != self.session_gen:
-                raise ApiError(_("Login cancelled"))
-            self.store.update(self.platform, **who)
+            self._trouble, self._refused = "", None
         return who
 
     async def _token_request(self, data: dict) -> dict:
@@ -259,6 +365,7 @@ class Account:
             raise ApiError(
                 _("{platform} login failed ({status}): {error}").format(platform=self.name, status=status, error=_short_error(text)),
                 status=status,
+                reasons=_error_reasons(text),
             )
         body = json.loads(text)
         out = {
@@ -270,6 +377,20 @@ class Account:
         return out
 
     async def _refresh(self, stale_token: str | None = None) -> None:
+        """Renews the access token in a task of its own: the platform may have swapped the refresh
+        token already, so its answer is stored even if the request that needs it is cancelled."""
+        task = asyncio.ensure_future(self._renew(stale_token))
+        self.busy.add(task)
+
+        def done(task: asyncio.Task) -> None:
+            self.busy.discard(task)
+            if not task.cancelled():
+                task.exception()  # seen, also when nobody waits any more
+
+        task.add_done_callback(done)
+        await asyncio.shield(task)
+
+    async def _renew(self, stale_token: str | None) -> None:
         """Renews the access token. Several requests may need this at the same time; the
         platforms rotate refresh tokens, so only one refresh may run – the others reuse it."""
         if self._refresh_lock is None:
@@ -285,24 +406,58 @@ class Account:
             if not rt:
                 raise expired
             cid, secret = self.creds(self.platform)
+            if self._refused and self._refused[0] == (rt, cid, secret) and time.monotonic() < self._refused[1]:
+                raise ApiError(self._refused[2])
             try:
                 new = await self._token_request(
                     {"grant_type": "refresh_token", "refresh_token": rt, "client_id": cid, "client_secret": secret}
                 )
             except ApiError as e:
+                rejected = bool(e.reasons & TOKEN_REJECTED)
                 with self._state_lock:
                     if gen != self.session_gen or self.tokens.get("refresh_token") != rt:
                         raise expired from e  # a different session owns the store now
-                    if e.status in (400, 401):
+                    if rejected:
                         log.warning("%s: refresh token rejected – logging out", self.name)
-                        self.logout()
-                        raise expired from e
+                        self._forget()
+                if rejected:
+                    if self.on_lost:
+                        self.on_lost()
+                    raise expired from e
+                text = self._renewal_failed(e)
+                if e.status is not None and e.status < 500:
+                    self._refused = (rt, cid, secret), time.monotonic() + REFUSED_PAUSE, text
+                raise ApiError(text) from e  # no status: 401/403 would read as a missing permission
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError) as e:
+                self._renewal_failed(e)
                 raise
             with self._state_lock:
-                if gen != self.session_gen or self.tokens.get("refresh_token") != rt:
-                    log.info("%s: logged out during a token refresh – discarding the new token", self.name)
-                    raise expired
-                self.store.update(self.platform, **new)
+                # not by session_gen: a new login that is only being tried leaves the stored one valid
+                discarded = self.tokens.get("refresh_token") != rt
+                if not discarded:
+                    self.store.update(self.platform, **new)
+                logged_in = self.logged_in
+            if discarded:
+                log.info("%s: logged out during a token refresh – discarding the new token", self.name)
+                if not logged_in:
+                    await self.revoke(new)  # the logout only knew the old one
+                raise expired
+            self._trouble, self._refused = "", None
+
+    def _renewal_failed(self, e: Exception) -> str:
+        """The login stays, but the user has to know (once per reason) → what to show."""
+        if getattr(e, "reasons", frozenset()) & APP_REJECTED:
+            text = _("{platform} rejects the client ID or secret of your developer app – please check them "
+                     "(Accounts → Set up developer apps). You stay logged in.").format(platform=self.name)
+        else:
+            text = _("{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})").format(
+                platform=self.name, error=str(e) or type(e).__name__)
+        log.warning("%s: token renewal failed, the login stays: %s", self.name, e or type(e).__name__)
+        if text != self._trouble:
+            self._trouble = text
+            if self.on_trouble:
+                self.on_trouble(text)
+        return text
 
     async def request(self, method: str, url: str, *, _retry: bool = True,
                       _generation: int | None = None, **kw):
@@ -311,16 +466,17 @@ class Account:
             gen = self.session_gen if _generation is None else _generation
             if gen != self.session_gen:
                 raise expired
-            tok = self.tokens
+            new_login = _new_login.get()
+            tok = new_login or self.tokens
             if not tok.get("access_token"):
                 raise ApiError(_("Not logged in to {platform}").format(platform=self.name))
-        if tok.get("expires_at", 0) < time.time() + 60:
+        if not new_login and tok.get("expires_at", 0) < time.time() + 60:
             await self._refresh(tok.get("access_token"))
         extra = kw.pop("headers", {})
         with self._state_lock:
             if gen != self.session_gen:
                 raise expired
-            token = self.tokens.get("access_token")
+            token = (new_login or self.tokens).get("access_token")
             if not token:
                 raise expired
             headers = {"Authorization": f"Bearer {token}", **self.extra_headers(), **extra}
@@ -330,7 +486,7 @@ class Account:
         with self._state_lock:
             if gen != self.session_gen:
                 raise expired  # never retry an old action with a newly logged-in account
-        if status == 401 and _retry:
+        if status == 401 and _retry and not new_login:  # a renewal would be the stored login's
             await self._refresh(token)
             return await self.request(method, url, _retry=False, _generation=gen, headers=extra, **kw)
         if status >= 400:

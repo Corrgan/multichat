@@ -12,9 +12,11 @@ from ..chat import ChatMessage
 from ..chat.models import mention_name, user_key
 from ..core.i18n import _
 from ..platforms import KEYS, display_name, get_platform
+from .widgets import plain_text
 
 MAX_MENTION_NAMES = 500  # chatters offered after "@"
-MENTION = re.compile(r"(?<![\w@])@(\w(?:[\w.\-]*\w)?)")  # an "@name" as typed (names with spaces: see route_mentions)
+MENTION_WORD = re.compile(r"@(\w(?:[\w.\-]*\w)?)")
+MENTION = re.compile(r"(?<![\w@])" + MENTION_WORD.pattern)  # an "@name" as typed (names with spaces: see route_mentions)
 
 
 def route_mentions(text: str, seen: dict[str, set[str]]) -> tuple[set[str], set[str]]:
@@ -25,7 +27,10 @@ def route_mentions(text: str, seen: dict[str, set[str]]) -> tuple[set[str], set[
     targets: set[str] = set()
     covered: list[tuple[int, int]] = []
     for name in sorted((n for n in seen if f"@{n}" in low), key=len, reverse=True):  # "@anna lena" before "@anna"
-        for m in re.finditer(rf"@{re.escape(name)}(?!\w)", low):
+        for m in re.finditer(rf"(?<!\w)@{re.escape(name)}(?!\w)", low):
+            word = MENTION_WORD.match(low, m.start())
+            if word and word.end() > m.end():
+                continue  # "@anna-lena" or "@anna.muster" is someone else than "@anna"
             if not any(a <= m.start() < b for a, b in covered):
                 covered.append((m.start(), m.end()))
                 targets |= seen[name]
@@ -115,7 +120,8 @@ class SendMixin:
         waiting = self._next_unsent()
         self.unsent_btn.setVisible(waiting is not None)
         if waiting:
-            self.unsent_btn.setToolTip(_("Puts the text back once the input line is empty: {text}").format(text=waiting.text))
+            self.unsent_btn.setToolTip(plain_text(
+                _("Puts the text back once the input line is empty: {text}").format(text=waiting.text)))
         logged = any(self.accounts[p].logged_in for p in KEYS)
         enabled = bool(options)
         for w in (self.target, self.input, self.send_btn):

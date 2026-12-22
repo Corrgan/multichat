@@ -35,9 +35,8 @@ def test_p4_overlay_stop_does_not_wait_for_a_frozen_client():
             await asyncio.sleep(10)
 
     async def run():
-        ov = server.OverlayServer.__new__(server.OverlayServer)
+        ov = server.OverlayServer(asyncio.get_running_loop())
         ov.clients = {Frozen(), Frozen()}
-        ov.runner = None
         start = asyncio.get_running_loop().time()
         await ov.stop()
         return asyncio.get_running_loop().time() - start

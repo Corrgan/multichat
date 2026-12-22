@@ -445,6 +445,29 @@ def test_many_missed_lines_come_in_portions_without_a_gap(window, app):
     assert [i for i, text in enumerate(lines(w.view)) if text.endswith("(deleted)")] == [110, 300]
 
 
+def test_returning_does_not_bring_back_what_quiet_mode_left_out(window, app):
+    w = window
+    old, rebuilt = scrolled_up(w, app)
+    quiet = w.panels[0].quiet
+    quiet.enabled, quiet.on_rate = True, 1
+    burst(w, "Bob", "SPAM", count=30)
+    w.add_message(ChatMessage("twitch", "chan", "Mod", "KEEP", user_id="mod", msg_id="keep",
+                              source="twitch:chan", badges=("moderator",)))
+    w._flush_messages()
+    assert quiet.active and quiet.hidden == 30
+    w.view.jump.click()
+    settle(app, w)
+    assert not rebuilt and in_step(w) and len(lines(w.view)) == len(old) + 1 and "KEEP" in lines(w.view)[-1]
+    w.apply_deletion(Deletion("twitch", user_id="bob", source="twitch:chan"))
+    quiet.enabled = False  # everything is shown again: with the ban that came meanwhile
+    w.view.verticalScrollBar().setValue(0)
+    w.view.jump.click()
+    settle(app, w)
+    assert rebuilt == [len(old) + 31] and in_step(w)
+    spam = [text for text in lines(w.view) if "Bob" in text]
+    assert len(spam) == 30 and all(text.endswith("(deleted)") for text in spam)
+
+
 def test_source_removed_before_the_missed_lines_are_drawn(window, app):
     w = window
     scrolled_up(w, app)

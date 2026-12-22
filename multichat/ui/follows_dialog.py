@@ -55,6 +55,7 @@ class FollowsDialog(QDialog):
         if skipped:
             notes.append(_("{n} channels are already in a group and not listed.").format(n=skipped))
         note = QLabel("\n".join(notes))
+        note.setTextFormat(Qt.TextFormat.PlainText)
         note.setWordWrap(True)
         lay.addWidget(note)
         hint = QLabel(_("Each ticked line becomes one group. Where a Twitch and a YouTube channel have the same name, "

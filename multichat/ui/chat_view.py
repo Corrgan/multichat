@@ -37,6 +37,7 @@ from ..core.i18n import _
 from ..platforms import all_platforms, get_platform
 from . import icons, image_io
 from .image_io import QUEUE_FULL, ImageCache, ImageTransfers, raster_reader, read_scaled
+from .widgets import plain_text
 
 EMOTE_H = 22  # emote height at the default font size
 DEFAULT_FONT = 14
@@ -84,7 +85,8 @@ FIRST_LABEL_BG = "#2e8b57"
 
 def own_pattern(name: str):
     """Your name as a whole word, with or without @ ("@Me", "me" – not "meow", not "some")."""
-    return re.compile(r"(?<!\w)@?" + re.escape(name) + r"(?!\w)", re.IGNORECASE)
+    name = re.escape(name)  # behind "@" the whole account name: "@me-too" is someone else
+    return re.compile(rf"(?<!\w)@{name}(?!\w|[.\-]\w)|(?<![\w@]){name}(?!\w)", re.IGNORECASE)
 # Qt lays out everything from the first to the last line changed in one edit block (~0.045 ms per
 # line), an edit block of its own costs 2-4 ms: lines further apart than this get their own.
 EDIT_GAP = 60
@@ -849,8 +851,13 @@ class ChatView(QTextBrowser):
         return bool(self.keywords and m.text and not self._written_by_me(m) and self.keywords.search(m.text))
 
     def wants_attention(self, m: ChatMessage) -> bool:
-        """Counted on a hidden group's tab: mentions and highlight words."""
-        return self.mentions_me(m) or self.keyword_hit(m)
+        """Counted on a hidden group's tab: mentions, answers to you and highlight words."""
+        return self.mentions_me(m) or self.keyword_hit(m) or self._answers_me(m)
+
+    def _answers_me(self, m: ChatMessage) -> bool:
+        """The answered message was yours – the text itself needn't name you."""
+        own = self.own.get(m.platform)
+        return bool(own and m.reply_to and m.reply_to.lower() == own[2] and not self._written_by_me(m))
 
     def items(self, msgs) -> list:
         """Messages → (uid, html, background) for append_many/rebuild/update_messages."""
@@ -961,7 +968,7 @@ class ChatView(QTextBrowser):
             return
         self._shown_tip = tip
         if tip:
-            QToolTip.showText(global_pos, tip, self.viewport())
+            QToolTip.showText(global_pos, plain_text(tip), self.viewport())
         else:
             hide_tooltip_now()
 

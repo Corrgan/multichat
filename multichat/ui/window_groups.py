@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QCheckBox, QMessageBox, QTabBar
 
@@ -18,6 +18,7 @@ from .chat_view import MAX_ANIMATED, ChatView
 from .groups import GroupPanel, normalize_channel, uptime_text, viewers_text
 from .moderation import ActionBar
 from .poll_box import PollBox
+from .widgets import plain_text
 
 log = logging.getLogger("multichat")
 
@@ -44,6 +45,9 @@ def live_icon() -> QIcon:
 
 class GroupsMixin:
     """Groups part of MainWindow (expects panels, tabs, side, readers, config … from it)."""
+
+    _counted: dict[str, list[GroupPanel]] | None = None  # source key → its groups when the history was last counted
+    _sidebar_marks: list[tuple[str, str, bool]] | None = None  # the open groups' (ID, name, live) the sidebar was last told
 
     def views(self) -> list[ChatView]:
         return [panel.view for panel in self.panels]
@@ -161,9 +165,13 @@ class GroupsMixin:
         """The group at index (default: last): in the splitter (re-adding only moves it), as a tab, titles updated."""
         index = len(self.panels) if index is None else index
         self.panels.insert(index, panel)
+        if not self.side_by_side:
+            panel.hide()  # otherwise the splitter shows it at once and squeezes the group on screen for a moment
         self.side.insertWidget(index, panel)
         panel.setVisible(self.side_by_side)
         self._add_tab(panel, index)
+        if hasattr(self, "pause_action"):  # "Pause chat" holds for new and reused groups too
+            panel.view.set_paused(self.pause_action.isChecked())
         for j, pn in enumerate(self.panels):
             pn.set_index(j)
         self._rows_changed()
@@ -177,6 +185,7 @@ class GroupsMixin:
         panel = self._spare.pop()
         panel.load(cfg)
         panel.set_index(len(self.panels))
+        panel.quiet.on_rate = self.config["quiet_rate"]  # may have changed while it was closed
         first = self.panels[0].view
         panel.view.set_font_px(first.font_px)  # may have changed meanwhile
         panel.view.alerts_cfg = first.alerts_cfg
@@ -288,7 +297,8 @@ class GroupsMixin:
         if len(self.panels) <= 1:
             return
         if panel.keys() and QMessageBox.question(
-            self, _("Remove group"), _("Remove the group “{name}” and its channel list?").format(name=panel.title())
+            self, _("Remove group"), plain_text(
+                _("Remove the group “{name}” and its channel list?").format(name=panel.title()))
         ) != QMessageBox.StandardButton.Yes:
             return
         gid = panel.gid
@@ -337,7 +347,15 @@ class GroupsMixin:
         active = self.active_panel()
         shown = self._side_panels()
         for panel in self.panels:
+            sized = panel is active and panel.isHidden() and not self.side_by_side
+            if sized:
+                # the splitter keeps hidden groups at their minimum width and corrects that only after they are
+                # shown: a full chat would be laid out twice (~40 + 55 ms)
+                panel.setGeometry(self.side.contentsRect())
+                panel.split.refresh()  # shown for the first time: without the handle of a hidden video area
             panel.setVisible(panel in shown if self.side_by_side else panel is active)
+            if sized:  # else the splitter takes it for the group's own wish: a larger share side by side
+                panel.setAttribute(Qt.WidgetAttribute.WA_Resized, False)
         self._active_changed()
 
     def _focus_changed(self, _old, new) -> None:
@@ -363,8 +381,12 @@ class GroupsMixin:
         self._resume_renders()
 
     def _update_titles(self) -> None:
+        """The tabs' texts, dots and tooltips. This runs with every batch of messages while a group is
+        hidden: only what changed is set (each setter lays out the tab bar again), and the sidebar, which
+        shows no unread counters, is only told about other names or dots."""
+        tabs, marks = self.tabs, []
         for i, panel in enumerate(self.panels):
-            text = panel.title()
+            text = name = panel.title()
             live = [(r, self._uptime(r.key())) for r in panel.all_rows() if self._is_live(r.key())]
             # how long the streamer has been live: one channel's answer is enough (the rows
             # are in the order Twitch, Kick, YouTube)
@@ -378,18 +400,25 @@ class GroupsMixin:
                     panel.stats.see_viewers(sum(counts))
             if panel.unread:
                 text += f" ({'@' if panel.mentions else ''}{min(panel.unread, 999)})"
-            if i < self.tabs.count():
-                self.tabs.setTabText(i, text)
-                self.tabs.setTabTextColor(i, QColor("#ff9a3c") if panel.mentions else QColor())
+            marks.append((panel.gid, name, bool(live)))
+            if i < tabs.count():
+                color = QColor("#ff9a3c") if panel.mentions else QColor()
+                if tabs.tabText(i) != text:
+                    tabs.setTabText(i, text)
+                if tabs.tabTextColor(i) != color:
+                    tabs.setTabTextColor(i, color)
                 names = [f"{display_name(r.platform)} · {r.value()}"
                          + (" (" + _("{duration} h").format(duration=uptime_text(up)) + ")" if up is not None else "")
                          + (" · " + _("{n} watching").format(n=f"{n:,}".replace(",", "\u202f"))
                             if (n := self._viewers(r.key())) is not None else "")
                          for r, up in live]
-                self.tabs.setTabIcon(i, live_icon() if live else QIcon())
-                self.tabs.setTabToolTip(i, _("Live: {channels}").format(channels=", ".join(names)) if live else "")
+                if tabs.tabIcon(i).isNull() == bool(live):
+                    tabs.setTabIcon(i, live_icon() if live else QIcon())
+                tabs.setTabToolTip(i, _("Live: {channels}").format(channels=", ".join(names)) if live else "")
             panel.remove_btn.setVisible(len(self.panels) > 1)
-        self.sidebar_changed(rebuild=False)
+        if marks != self._sidebar_marks:
+            self._sidebar_marks = marks
+            self.sidebar_changed(rebuild=False)
 
     def _is_live(self, key: str) -> bool:
         watch = getattr(self, "live_watch", None)
@@ -409,7 +438,8 @@ class GroupsMixin:
         for panel in self.panels:
             for row in panel.all_rows():
                 row.set_live(self._is_live(row.key()), self._uptime(row.key()))
-        self._update_titles()  # also the sidebar's dots
+        self._sidebar_marks = None  # the sidebar is told in any case: also the dots of groups that are not open
+        self._update_titles()
 
     def _tab_moved(self, source: int, target: int) -> None:
         """A tab was dragged to another place: the groups follow – in the list (what is
@@ -461,19 +491,25 @@ class GroupsMixin:
             panel.poll_box.keep_only(panel.keys())  # a click there would vote in a channel the group doesn't have
             if panel.video is not None:
                 panel.video.forget(panel.keys())  # tiles of channels the group doesn't have any more
-        self.message_log.regroup(self.panels_for)  # history counted under the new routing
+        old, new = self._counted or {}, {**self._route, "": self.panels[:1]}  # "": messages without a source (see panels_for)
+        moved = {key for key in {*old, *new} if set(old.get(key, ())) != set(new.get(key, ()))}
+        self._counted = new
+        self.message_log.regroup(self.panels_for, moved)  # history counted under the new routing
         for key in [k for k in self.readers if k not in self._route]:
             # the channel was changed or its group removed: its chat would run on unseen
             self._stop_reader(key)
             log.info("%s: connection closed (no group shows it any more)", key)
-        self._sync_retained_routes()
+        if any(m.source in moved for v in self.views() for m in v.retained_messages.values()):
+            self._sync_retained_routes()
         self._update_titles()  # an unnamed group is named after its first channel
         for panel in self.panels:
             if panel.action_bar is not None:
                 panel.action_bar.refresh()  # the selected user may belong to another group now
+        self._restore_statuses()
         self._update_conn_buttons()
         self._refresh_targets()
         self._update_video()  # e.g. a video box was ticked
+        self.poll_group_moved()
 
     def _schedule_save(self) -> None:
         if not hasattr(self, "_save_timer"):

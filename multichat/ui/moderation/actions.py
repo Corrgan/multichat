@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
 from ...chat.models import ChatMessage, Deletion
 from ...core.i18n import _
 from ...platforms import display_name
+from ..widgets import plain_text
 from .store import ModNotes, ModState, UserHistory
 from .util import profile_url
 
@@ -106,11 +107,15 @@ class ModActions(QObject):
         new = self.history.key(m) if m else None
         self.win.set_selected_user(new)  # highlighted in every group
         if new != old:  # move the highlight: only the lines of the old and the new user change
-            keys = {k for k in (old, new) if k}
-            self.win.update_lines([x for x in self.win.known_messages() if self.history.key(x) in keys])
+            self.win.update_lines([x for k in (old, new) if k for x in self._known_of(k)])
         self.selection_changed.emit()
         if m and self.card and self.card.isVisible():
             self.card.show_user(m)
+
+    def _known_of(self, key: tuple[str, str]) -> list[ChatMessage]:
+        """The user's messages in the live history (by its index – a click must not walk all
+        groups' lines) and those only a paused group still shows."""
+        return [*self.win.message_log.of_user(*key), *(m for m in self.win._retained_only() if self.history.key(m) == key)]
 
     def messages_of(self, m: ChatMessage) -> list[ChatMessage]:
         return self.history.of(m)
@@ -118,7 +123,7 @@ class ModActions(QObject):
     def last_deletable(self, m: ChatMessage) -> ChatMessage | None:
         context = self.history.context_key(m)
         candidates = {msg.uid: msg for msg in self.history.in_context(m)}
-        candidates.update((msg.uid, msg) for msg in self.win.known_messages()
+        candidates.update((msg.uid, msg) for msg in self._known_of(self.history.key(m))
                           if self.history.context_key(msg) == context)
         return max((msg for msg in candidates.values() if msg.msg_id and not msg.deleted),
                    key=lambda msg: (msg.timestamp, msg.uid), default=None)
@@ -200,9 +205,9 @@ class ModActions(QObject):
             answer = QMessageBox.question(
                 self.win,
                 _("Ban"),
-                _("Permanently ban {user} on {platform}?").format(
+                plain_text(_("Permanently ban {user} on {platform}?").format(
                     user=msg.user, platform=f"{display_name(msg.platform)} · {msg.channel}"
-                ),
+                )),
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return

@@ -20,6 +20,7 @@ from PyQt6.QtGui import QIcon, QPixmap, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import QCompleter, QLineEdit
 
 from .image_io import ImageTransfers, raster_reader, read_scaled
+from .widgets import plain_text
 
 MIN_CHARS = 2  # letters after ":" before suggestions appear
 MAX_SHOWN = 40
@@ -169,7 +170,7 @@ class EmoteCompleter(QObject):
                 item.setData(url, URL_ROLE)
                 item.setData(name, INSERT_ROLE)
                 item.setIcon(self._icon(url))
-                item.setToolTip(name)
+                item.setToolTip(plain_text(name))
                 items.append(item)
         else:
             m = _MENTION.search(before)

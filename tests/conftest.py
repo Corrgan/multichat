@@ -45,6 +45,48 @@ def _local_http_only(monkeypatch):
     monkeypatch.setattr(aiohttp.ClientSession, "_request", local_request)
 
 
+@pytest.fixture(autouse=True)
+def _no_external_curl(monkeypatch):
+    """curl_cffi (Kick website, YouTube pages) resolves names itself: neither guard above reaches it."""
+    from curl_cffi import requests as cf
+
+    def guard(cls, method, url_index):
+        real = getattr(cls, method)
+
+        def local_only(self, *args, **kwargs):
+            url = kwargs["url"] if "url" in kwargs else args[url_index]
+            if urlsplit(str(url)).hostname not in ("127.0.0.1", "localhost", "::1"):
+                raise cf.exceptions.ConnectionError(f"External HTTP is disabled in tests: {url}")
+            return real(self, *args, **kwargs)
+        monkeypatch.setattr(cls, method, local_only)
+
+    for session in (cf.Session, cf.AsyncSession):
+        guard(session, "request", 1)  # get/post/stream and the module functions end up here
+        guard(session, "ws_connect", 0)
+
+
+@pytest.fixture
+def free_port():
+    """Returns a function that picks an unused loopback port, so parallel runs don't collide."""
+    import socket
+
+    def pick() -> int:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+    return pick
+
+
+@pytest.fixture(autouse=True)
+def _own_login_port(monkeypatch, free_port):
+    """Login tests must not need the app's real callback port (a running MultiChat may hold it)."""
+    from multichat.accounts import oauth
+
+    port = free_port()
+    monkeypatch.setattr(oauth, "REDIRECT_PORT", port)
+    monkeypatch.setattr(oauth, "REDIRECT_URI", f"http://localhost:{port}/callback")
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _offline_qt_network(_session_qapplication):
     """Emote/avatar URLs in test messages (https://e/1, www.twitch.tv …) must not reach the network:
@@ -84,6 +126,7 @@ def _fresh_shared_answers():
 
     kick._channel_cache.clear()
     youtube.LIVE_CACHE.clear()
+    youtube._shown.clear()
     yield
 
 

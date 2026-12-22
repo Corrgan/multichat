@@ -95,6 +95,7 @@ class MessagesMixin:
             log.warning("Chat overloaded: dropped %d events (%d total)", dropped, self._incoming.dropped)
             self.statusBar().showMessage(_("Chat overloaded: {n} events dropped").format(n=dropped), 5000)
         batch = []
+        record = []  # what the chat log gets, in the order it happened
         retained = None  # what only paused views still show, looked up once for a wave of bans
         for msg in events:
             if isinstance(msg, Deletion):
@@ -103,6 +104,7 @@ class MessagesMixin:
                     for m in self._retained_only():
                         retained.add(m, (None,))
                 self._apply_deletion(msg, retained)
+                record.append(msg)
                 continue
             if isinstance(msg, PollState):
                 self.poll_box_state(msg)
@@ -112,10 +114,13 @@ class MessagesMixin:
             if msg.shared_id and not self.panels_for(msg):
                 continue  # a copy of a shared chat message every group of it shows already
             batch.append(msg)
+            record.append(msg)
             self.translations.prepare(msg)  # a cached translation is shown at once, also in the overlay
             # where the platform doesn't flag a chatter's first message itself: derive it from this session
-            if not get_platform(msg.platform).marks_first_chat and not msg.event and msg.parts and self.first_chatters.is_first(msg):
-                msg.event, msg.event_text = "notice", _("First message in this session")
+            if (not get_platform(msg.platform).marks_first_chat and (not msg.event or msg.reply_to) and msg.parts
+                    and self.first_chatters.is_first(msg)):
+                note = f" · {msg.event_text}" if msg.reply_to else ""  # "… · Replying to …"
+                msg.event, msg.event_text = "notice", _("First message in this session") + note
                 msg.first_chat = True
             panels = self.panels_for(msg)
             for pn in panels:  # stream summary when the group is disconnected
@@ -131,8 +136,11 @@ class MessagesMixin:
         self._show_deletions()  # before anything below can ask for a (later) full re-render
         self._msg_count += len(batch)
         if self.chat_log.enabled:  # View → Save chat log (local, opt-in)
-            for msg in batch:
-                self.chat_log.write(msg)
+            for msg in record:
+                if isinstance(msg, Deletion):
+                    self.chat_log.write_deletion(msg)
+                else:
+                    self.chat_log.write(msg)
             self.chat_log.flush()
         self.count_votes(batch)
         visible = self._visible_panels()
@@ -148,7 +156,8 @@ class MessagesMixin:
                     group=panel.title(), n=q.hidden), 10000)
             if q.active:
                 keep = [m for m in shown if q.keeps(m) or panel.view.wants_attention(m)]
-                q.hidden += len(shown) - len(keep)
+                kept = {m.uid for m in keep}
+                q.hide(m for m in shown if m.uid not in kept)
                 shown = keep
             if not shown:
                 continue
@@ -193,12 +202,14 @@ class MessagesMixin:
             self._render_step_timer.start()
 
     def _group_messages(self, panel: GroupPanel) -> list[ChatMessage]:
-        """What a following group shows: its newest messages, without the platforms switched off."""
+        """What a following group shows: its newest messages, without the platforms switched off
+        and what quiet mode leaves out."""
         on = {platform for platform, box in self.filters.items() if box.isChecked()}
         sources = {source for source, panels in self._route.items() if panel in panels}
         # panels_for() only where the source does not decide: 1 instead of 7 ms for 5000 messages
         return [m for m in self.messages.values() if m.platform in on and
-                (m.source in sources if m.source and not m.shared_id else panel in self.panels_for(m))][-MAX_MESSAGES:]
+                (m.source in sources if m.source and not m.shared_id else panel in self.panels_for(m))
+                and not panel.quiet.hides(m)][-MAX_MESSAGES:]
 
     def _catch_up_now(self, panel: GroupPanel) -> None:
         """Adds the lines that are missing at the end, nothing if none is. Compared with the lines

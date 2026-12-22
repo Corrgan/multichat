@@ -44,6 +44,8 @@ POLL = 5.0  # seconds between looks at the connected channels
 KEEPALIVE_BUFFER = 5.0  # seconds on top of the announced keepalive before the connection counts as dead
 WELCOME_TIMEOUT = 10.0
 DEFAULT_KEEPALIVE = 15
+LOOKUP_FIRST, LOOKUP_MAX = 10, 600  # seconds until a channel whose ID wasn't found is looked up again
+STABLE = 60.0  # a reconnect request sooner than this after the welcome gets the growing delay
 CLOSE_TIMEOUT = 0.5  # don't hold up the shutdown waiting for the closing handshake
 # kind → the EventSub subscription that brings it for your own channel
 EVENTSUB_TYPES = {"poll": "channel.poll.begin", "prediction": "channel.prediction.begin",
@@ -58,17 +60,19 @@ class HermesClient:
 
     def __init__(self, channels: Callable[[], dict[str, str]], emit: Callable,
                  covered: Callable[[str, str], bool], session: Callable, connect=None, lookup=None,
-                 lookup_name=None) -> None:
+                 lookup_name=None, events: HermesEvents | None = None) -> None:
         self.channels = channels
         self.emit = emit
         self.covered = covered
         self.session = session
+        self.events = events or HermesEvents()  # what was shown; outlives the connections
         self.connect = connect or functools.partial(websockets.connect, close_timeout=CLOSE_TIMEOUT)
         self.lookup = lookup or self._lookup
         self.lookup_name = lookup_name or self._lookup_name
         self.unnamed: set[str] = set()  # shared chat channel IDs whose name lookup failed (not asked again)
         self.ids: dict[str, str] = {}  # login → channel ID
         self.warned: set[str] = set()  # logins whose ID lookup failed (logged once)
+        self.retry: dict[str, tuple[Backoff, float]] = {}  # login whose lookup failed → its delays, when to ask again
 
     async def run(self) -> None:
         backoff = Backoff()
@@ -92,15 +96,16 @@ class HermesClient:
         try:
             keepalive = await self._welcome(ws)
             backoff.connected()
-            events = HermesEvents()
             subs: dict[str, tuple[str, str]] = {}  # subscription ID → (login, kind)
             joined: set[str] = set()
-            last, due = time.monotonic(), 0.0
+            started = last = time.monotonic()
+            due = 0.0
             while True:
                 if time.monotonic() >= due:
                     logins = set(self.channels().values())
                     if not logins:
                         return
+                    self.retry = {k: v for k, v in self.retry.items() if k in logins}  # entered again: asked at once
                     await self._subscribe(ws, sorted(logins - joined), subs, joined)
                     await self._name_rooms()
                     due = time.monotonic() + POLL
@@ -111,7 +116,10 @@ class HermesClient:
                 now = time.monotonic()
                 if raw is not None:
                     last = now
-                    if not self._handle(raw, subs, events):
+                    if not self._handle(raw, subs):
+                        if now - started < STABLE:
+                            raise ConnectionError("asked to reconnect right after connecting")
+                        backoff.failures = 0  # it held: the next trouble starts with a short delay
                         return
                 elif now - last > keepalive + KEEPALIVE_BUFFER:
                     raise ConnectionError("no keepalive from Twitch Hermes – reconnecting")
@@ -125,18 +133,23 @@ class HermesClient:
         return _num((msg.get("welcome") or {}).get("keepaliveSec")) or DEFAULT_KEEPALIVE
 
     async def _subscribe(self, ws, logins: list[str], subs: dict[str, tuple[str, str]], joined: set[str]) -> None:
-        """Subscribes the channels not done yet; one whose ID can't be found is tried again
-        in the next round. A channel that was disconnected keeps its subscriptions until the
+        """Subscribes the channels not done yet; one whose ID can't be found (mistyped, banned) is
+        tried again after a growing delay. A channel that was disconnected keeps its subscriptions until the
         connection ends (its lines are dropped in _handle)."""
         for login in logins:
+            delays, due = self.retry.get(login) or (Backoff(first=LOOKUP_FIRST, maximum=LOOKUP_MAX), 0.0)
+            if time.monotonic() < due:
+                continue
             try:
                 cid = self.ids.get(login) or await self.lookup(login)
-            except Exception as e:  # noqa: BLE001 – network, HTTP or unexpected answer: next round
+            except Exception as e:  # noqa: BLE001 – network, HTTP or unexpected answer: later
+                self.retry[login] = delays, time.monotonic() + delays.next()
                 if login not in self.warned:
                     self.warned.add(login)
                     log.info("Twitch Hermes: no channel ID for %s (%s)", login, e)
                 continue
             self.ids[login] = cid
+            self.retry.pop(login, None)
             for topic, kind in TOPICS.items():
                 sid = uuid.uuid4().hex
                 subs[sid] = (login, kind)
@@ -147,7 +160,7 @@ class HermesClient:
                 }))
             joined.add(login)
 
-    def _handle(self, raw, subs: dict[str, tuple[str, str]], events: HermesEvents) -> bool:
+    def _handle(self, raw, subs: dict[str, tuple[str, str]]) -> bool:
         """One message; False when Twitch asks to reconnect."""
         try:
             msg = json.loads(raw)
@@ -180,7 +193,7 @@ class HermesClient:
             for key, channel in self.channels().items():  # the box above the chat
                 if channel == login:
                     self.emit(replace(state), key)
-        text = events.text(what, payload)
+        text = self.events.text(what, payload)
         if not text:
             return True
         for key, channel in self.channels().items():

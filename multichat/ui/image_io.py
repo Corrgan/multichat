@@ -2,6 +2,7 @@
 """Bounded Qt image transfers and raster metadata checks before decoding."""
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 from collections import OrderedDict, deque
@@ -9,24 +10,83 @@ from dataclasses import dataclass, field
 
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QSize, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QImage, QImageReader
-from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PyQt6.QtNetwork import (
+    QHostInfo,
+    QNetworkAccessManager,
+    QNetworkProxy,
+    QNetworkProxyFactory,
+    QNetworkProxyQuery,
+    QNetworkReply,
+    QNetworkRequest,
+)
 
 log = logging.getLogger("multichat.images")
 
 # Images are loaded over https only. Plain http to this machine is for the tests' local
 # servers and off otherwise: image addresses come from the platforms and the emote
 # services, and none of them should be able to make the app send requests to a service
-# that listens on the user's own computer.
+# that listens on the user's own computer or in the home network – neither directly nor
+# through a redirect or a name that resolves to such an address (see ImageTransfers._check).
 LOOPBACK_HTTP = bool(os.environ.get("MULTICHAT_TEST_LOOPBACK_IMAGES"))
+# Resolvers of VPN/proxy tools in "fake IP" mode answer every name with an address from this
+# range (reserved for benchmarks, not used by real networks) and route it to the real server.
+FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
+NAT64_NET = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _ip(host: str):
+    """The host as an IP address, None if it is a name."""
+    try:
+        return ipaddress.ip_address(host.split("%", 1)[0].rstrip("."))
+    except ValueError:
+        return None
+
+
+def public_address(text: str) -> bool:
+    """An IP address on the internet – not this computer, the local network, multicast …"""
+    ip = _ip(text)
+    if ip is None:
+        return False
+    if ip.version == 6:
+        inner = ip.ipv4_mapped or ip.sixtofour or (ipaddress.ip_address(int(ip) & 0xFFFFFFFF) if ip in NAT64_NET else None)
+        if inner is None:
+            return ip.is_global and not ip.is_multicast and not ip.is_site_local
+        ip = inner
+    return (ip.is_global and not ip.is_multicast) or ip in FAKE_IP_NET
+
+
+def _test_server(url: QUrl) -> bool:
+    return LOOPBACK_HTTP and url.scheme() == "http" and url.host() in ("127.0.0.1", "localhost")
 
 
 def allowed_image_url(url: QUrl) -> bool:
-    if url.scheme() == "https":
-        return True
-    return LOOPBACK_HTTP and url.scheme() == "http" and url.host() in ("127.0.0.1", "localhost")
+    """What the address itself tells; where a name leads to is checked before the request."""
+    if url.scheme() != "https":
+        return _test_server(url)
+    host = url.host()
+    if _ip(host) is not None:
+        return public_address(host)
+    return bool(host) and not f".{host.rstrip('.')}".endswith(".localhost")
+
+
+def uses_proxy(url: QUrl) -> bool:
+    """Qt will reach this address through a proxy (same choice as QNetworkAccessManager makes)."""
+    for proxy in QNetworkProxyFactory.proxyForQuery(QNetworkProxyQuery(url)):
+        if proxy.type() == QNetworkProxy.ProxyType.NoProxy:
+            return False
+        if proxy.capabilities() & QNetworkProxy.Capability.TunnelingCapability:
+            return True
+    return False
+
+
+def lookup_host(host: str, slot) -> None:
+    QHostInfo.lookupHost(host, slot)  # PyQt always returns 0 instead of the lookup's ID
+
 
 READ_BUFFER_BYTES = 64 * 1024
 TRANSFER_TIMEOUT_MS = 15_000
+MAX_REDIRECTS = 5
+MAX_ADDRESSES = 4  # of one name, tried one after the other if there is no connection
 MAX_IMAGE_PIXELS = 1024 * 1024
 MAX_IMAGE_SIDE = 2048
 MAX_DECODER_ALLOCATION_MIB = 16
@@ -36,8 +96,12 @@ RASTER_FORMATS = {b"png", b"jpeg", b"jpg", b"gif", b"webp", b"bmp", b"ico"}
 
 @dataclass
 class _Transfer:
-    reply: QNetworkReply
     timer: QTimer
+    url: QUrl  # the address being checked or loaded (changes with redirects)
+    reply: QNetworkReply | None = None  # None until the address has been checked
+    lookup: str | None = None  # the name being looked up
+    addresses: list[str] = field(default_factory=list)  # checked addresses of the name not tried yet
+    redirects: int = 0
     data: QByteArray = field(default_factory=QByteArray)
     rejected: bool = False
     connections: list = field(default_factory=list)
@@ -63,7 +127,7 @@ class ImageTransfers(QObject):
         self.user_agent, self.timeout_ms = user_agent, timeout_ms
         self.nam = QNetworkAccessManager(self)
         self.nam.setTransferTimeout(timeout_ms)
-        self.nam.setRedirectPolicy(QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy)
+        self.nam.setRedirectPolicy(QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)  # see _finish
         self.active: dict[str, _Transfer] = {}
         self.waiting: OrderedDict[str, deque[str]] = OrderedDict()
         self._queued: set[str] = set()
@@ -90,8 +154,9 @@ class ImageTransfers(QObject):
             state.rejected = True
             state.data.clear()
         for state in states:
-            state.reply.abort()
-            state.reply.deleteLater()
+            if state.reply is not None:
+                state.reply.abort()
+                state.reply.deleteLater()
             state.timer.deleteLater()
 
     def request(self, key: str) -> bool | None:
@@ -125,23 +190,66 @@ class ImageTransfers(QObject):
     def _start(self, key: str) -> None:
         if self._closed:
             return
-        request = QNetworkRequest(QUrl(key))
+        timer = QTimer(self, singleShot=True, interval=self.timeout_ms)
+        timer.setProperty("multichat_image_key", key)
+        state = self.active[key] = _Transfer(timer, QUrl(key))
+        state.connections = [timer.timeout.connect(self._timed_out)]
+        timer.start()  # wall deadline also covers peers trickling a byte before transfer timeout
+        self._check(key, state)
+
+    def _check(self, key: str, state: _Transfer) -> None:
+        """Before every request, also a redirected one: state.url must not lead to this computer or
+        the local network. A name is looked up here and the request goes to the address found: left to
+        Qt, it would be looked up again, and the answer could be another one by then. Behind a proxy it
+        is the proxy that resolves names – often the only one that can; there only the URL is checked."""
+        url = state.url
+        if not allowed_image_url(url):
+            self._abort(key, state)
+        elif _test_server(url) or _ip(url.host()) is not None or uses_proxy(url):
+            self._send(key, state)
+        else:
+            state.lookup = url.host()
+            lookup_host(state.lookup, self._looked_up)
+
+    @pyqtSlot(QHostInfo)
+    def _looked_up(self, info: QHostInfo) -> None:
+        addresses = [a.toString() for a in info.addresses()]
+        public = bool(addresses) and all(map(public_address, addresses))
+        for key, state in list(self.active.items()):
+            if state.lookup != info.hostName() or self.active.get(key) is not state:
+                continue
+            state.lookup = None
+            if public:  # IPv4 first: where only one of the two works, it is rarely IPv6
+                state.addresses = sorted(addresses, key=lambda a: ":" in a)[:MAX_ADDRESSES]
+                self._send(key, state, state.addresses.pop(0))
+            else:
+                self._abort(key, state)
+
+    def _send(self, key: str, state: _Transfer, address: str = "") -> None:
+        """address: connect to this one; the server and its certificate are still those of the URL's name."""
+        url = QUrl(state.url)
+        if address:
+            url.setHost(address)
+        request = QNetworkRequest(url)
+        if address:
+            host = state.url.host(QUrl.ComponentFormattingOption.FullyEncoded)
+            port = state.url.port()
+            request.setPeerVerifyName(host)
+            request.setRawHeader(b"Host", (host if port == -1 else f"{host}:{port}").encode())
+            # over HTTP/2 Qt would name the address instead of the host
+            request.setAttribute(QNetworkRequest.Attribute.Http2AllowedAttribute, False)
         request.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, self.user_agent)
         request.setTransferTimeout(self.timeout_ms)
         reply = self.nam.get(request)
         reply.setReadBufferSize(READ_BUFFER_BYTES)
-        timer = QTimer(self, singleShot=True, interval=self.timeout_ms)
-        state = self.active[key] = _Transfer(reply, timer)
+        state.reply = reply
         reply.setProperty("multichat_image_key", key)
-        timer.setProperty("multichat_image_key", key)
         # QObject-bound slots have a receiver lifetime; Python closures capturing
         # self/state instead form cycles with the reply and its slot proxy.
-        state.connections = [timer.timeout.connect(self._timed_out),
-                             reply.metaDataChanged.connect(self._headers_changed),
-                             reply.readyRead.connect(self._ready_read),
-                             reply.downloadProgress.connect(self._download_progress),
-                             reply.finished.connect(self._finished)]
-        timer.start()  # wall deadline also covers peers trickling a byte before transfer timeout
+        state.connections += [reply.metaDataChanged.connect(self._headers_changed),
+                              reply.readyRead.connect(self._ready_read),
+                              reply.downloadProgress.connect(self._download_progress),
+                              reply.finished.connect(self._finished)]
         self._headers(key, state)
 
     def _signal_state(self):
@@ -223,8 +331,37 @@ class ImageTransfers(QObject):
         if not self._closed and self.active.get(key) is state:
             state.rejected = True
             self._disconnect(state)
-            state.reply.abort()
+            if state.reply is not None:
+                state.reply.abort()
             self._finish(key, state)  # release the slot even if a backend delays finished
+
+    def _continue(self, key: str, state: _Transfer) -> bool:
+        """The reply ended, but not the transfer: there is another address to try or a redirect to follow."""
+        reply = state.reply
+        target = reply.attribute(QNetworkRequest.Attribute.RedirectionTargetAttribute)
+        answered = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute) is not None
+        again = reply.error() != QNetworkReply.NetworkError.NoError and not answered and bool(state.addresses)
+        if not again and (target is None or state.redirects >= MAX_REDIRECTS):
+            if target is not None:
+                state.rejected = True
+            return False
+        for connection in state.connections[1:]:  # all but the deadline's
+            QObject.disconnect(connection)
+        del state.connections[1:]
+        reply.deleteLater()
+        state.reply = None
+        state.data.clear()
+        if again:
+            self._send(key, state, state.addresses.pop(0))
+            return True
+        state.redirects += 1
+        url = state.url.resolved(target)
+        if state.url.scheme() == "https" and url.scheme() != "https":
+            self._abort(key, state)
+            return True
+        state.url, state.addresses = url, []
+        self._check(key, state)
+        return True
 
     def _finish(self, key: str, state: _Transfer) -> None:
         if self._closed or self.active.get(key) is not state:
@@ -233,16 +370,21 @@ class ImageTransfers(QObject):
             self._read(key, state)
         if self.active.get(key) is not state:
             return  # _read aborted this transfer
+        if not state.rejected and self._continue(key, state):
+            return
         del self.active[key]
         self._disconnect(state)
         state.timer.deleteLater()
-        success = not state.rejected and state.reply.error() == QNetworkReply.NetworkError.NoError
+        success = (not state.rejected and state.reply is not None
+                   and state.reply.error() == QNetworkReply.NetworkError.NoError)
         if not success and log.isEnabledFor(logging.DEBUG):  # verbose log: why an image is missing
-            reason = ("stopped (too large, too slow or unreadable)" if state.rejected
+            reason = ("stopped (address not allowed, too large, too slow or unreadable)"
+                      if state.rejected or state.reply is None
                       else state.reply.errorString() or "failed")
             log.debug("Image not loaded: %s – %s", key.split("?", 1)[0][:200], reason)
         data, state.data = state.data, QByteArray()  # reply signal closures must not retain completed bodies
-        state.reply.deleteLater()
+        if state.reply is not None:
+            state.reply.deleteLater()
         self._pump()
         if self._closed:
             return

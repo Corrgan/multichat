@@ -13,12 +13,13 @@ from multichat.chat.models import ChatMessage
 from multichat.platforms.kick.account import KickAccount
 
 
-def test_accounts(tmp_path, monkeypatch):
-    monkeypatch.setattr(TwitchAccount, "token_url", "http://127.0.0.1:18999/token")
-    monkeypatch.setattr(KickAccount, "token_url", "http://127.0.0.1:18999/token")
-    monkeypatch.setattr(TwitchAccount, "API", "http://127.0.0.1:18999/helix")
-    monkeypatch.setattr(KickAccount, "API", "http://127.0.0.1:18999/kick")
-    asyncio.run(_run(tmp_path))
+def test_accounts(tmp_path, monkeypatch, free_port):
+    port = free_port()
+    monkeypatch.setattr(TwitchAccount, "token_url", f"http://127.0.0.1:{port}/token")
+    monkeypatch.setattr(KickAccount, "token_url", f"http://127.0.0.1:{port}/token")
+    monkeypatch.setattr(TwitchAccount, "API", f"http://127.0.0.1:{port}/helix")
+    monkeypatch.setattr(KickAccount, "API", f"http://127.0.0.1:{port}/kick")
+    asyncio.run(_run(tmp_path, monkeypatch, port))
 
 
 
@@ -43,12 +44,12 @@ async def fake_api(req):
         return web.json_response({"data": [{"is_sent": True}]})
     return web.Response(status=204)
 
-async def _run(tmp_dir: Path):
+async def _run(tmp_dir: Path, monkeypatch, port):
     app = web.Application()
     app.router.add_post("/token", fake_token)
     app.router.add_route("*", "/{tail:.*}", fake_api)
     runner = web.AppRunner(app); await runner.setup()
-    await web.TCPSite(runner, "127.0.0.1", 18999).start()
+    await web.TCPSite(runner, "127.0.0.1", port).start()
     session = aiohttp.ClientSession()
     store = SecretStore("tokens", FileBackend(tmp_dir))
     creds = lambda p: ("CID", "SECRET")
@@ -63,7 +64,7 @@ async def _run(tmp_dir: Path):
         time.sleep(0.2)
         urllib.request.urlopen(f"{oauth.REDIRECT_URI}?code=THECODE&state={q['state'][0]}").read()
         return True
-    oauth.webbrowser.open = fake_open
+    monkeypatch.setattr(oauth.webbrowser, "open", fake_open)
 
 
     tw = TwitchAccount(store, creds, lambda: session)

@@ -85,7 +85,8 @@ def main(root: Path) -> None:
 
     # every remaining ELF file must find its libraries in the bundle or on a normal host
     bundled = {f.name for f in root.rglob("*.so*")}
-    host = subprocess.run(["ldconfig", "-p"], check=False, capture_output=True, text=True).stdout
+    ldconfig = shutil.which("ldconfig") or "/sbin/ldconfig"  # Debian: sbin is not in a user's PATH
+    host = subprocess.run([ldconfig, "-p"], check=False, capture_output=True, text=True).stdout
     missing = set()
     for f in root.rglob("*.so*"):
         if not f.is_file():

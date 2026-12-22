@@ -82,3 +82,10 @@ def test_mpv_render_does_not_block():
 
     src = (Path(__file__).resolve().parents[1] / "multichat" / "video" / "player.py").read_text()
     assert "block_for_target_time=False" in src  # three tiles share the UI thread
+
+
+def test_lock_header_names_the_command_that_creates_it():
+    lines = (ROOT / "packaging/requirements-lock.txt").read_text().splitlines()
+    header = "\n".join(line for line in lines[:10] if line.startswith("#"))
+    assert "uv pip compile pyproject.toml packaging/requirements-build.in" in header
+    assert "-o packaging/requirements-lock.txt" in header

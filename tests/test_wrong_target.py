@@ -135,6 +135,9 @@ def _name_pos(v, msg, offset=3):
 
 
 def _press(v, pos):
+    cur = v.textCursor()  # a press on marked text would start Qt's own drag and drop, which waits for a real mouse
+    cur.clearSelection()
+    v.setTextCursor(cur)
     QTest.mousePress(v.viewport(), Qt.MouseButton.LeftButton, pos=pos)
 
 

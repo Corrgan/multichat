@@ -39,6 +39,10 @@ class ChatEnded(Exception):
     """No continuation any more: the stream (or its chat) has ended."""
 
 
+class NoChat(ChatEnded):
+    """The chat page has no chat: switched off, or the stream is over. The text: what YouTube says about it."""
+
+
 def _find_json(page: str, marker: str) -> dict:
     """The JSON object that follows `marker` in the page (e.g. 'ytInitialData')."""
     i = page.find(marker)
@@ -61,10 +65,15 @@ def _cfg(page: str, key: str) -> str | None:
 _SHAPE_ERRORS = (KeyError, IndexError, TypeError, AttributeError, ValueError, OverflowError)
 
 
+_KINDS = ("invalidationContinuationData", "timedContinuationData", "reloadContinuationData")
+# continuations of a recording (pytchat knows the same two): the live chat is over
+_REPLAY = ("liveChatReplayContinuationData", "playerSeekContinuationData")
+
+
 def _continuation(conts: list) -> tuple[str, float]:
     """→ (token, seconds to wait) from a `continuations` list."""
     for c in conts or []:
-        for kind in ("invalidationContinuationData", "timedContinuationData", "reloadContinuationData"):
+        for kind in _KINDS:
             data = c.get(kind)
             if data and data.get("continuation"):
                 try:
@@ -72,6 +81,8 @@ def _continuation(conts: list) -> tuple[str, float]:
                 except (TypeError, ValueError):
                     wait = 5.0
                 return str(data["continuation"]), wait
+    if any(c and not any(k in c for k in _KINDS + _REPLAY) for c in conts or []):  # there is more, but under a name we don't know
+        raise InnertubeError(f"unknown continuation: {', '.join(k for c in conts for k in c)[:200]}")
     raise ChatEnded
 
 
@@ -83,7 +94,7 @@ def parse_page(page: str) -> tuple[dict, str, list]:
         # e.g. "chat is disabled for this live stream" or the stream is over
         msg = (data.get("contents") or {}).get("messageRenderer", {})
         text = "".join(r.get("text", "") for r in (msg.get("text") or {}).get("runs", []))
-        raise ChatEnded(text or "no live chat on this page")
+        raise NoChat(text.strip())
     # prefer "Live chat" (all messages) over the default "Top chat"
     token = None
     try:
@@ -218,6 +229,19 @@ def _check_server(r, what: str) -> None:
         raise aiohttp.ClientError(f"{what} HTTP {r.status}")
 
 
+MAX_SHOWN = 5000  # message IDs remembered per chat
+
+
+def first_time(seen: OrderedDict, msg_id: str) -> bool:
+    """Notes a shown message; False if it was shown before."""
+    if msg_id in seen:
+        return False
+    seen[msg_id] = None
+    while len(seen) > MAX_SHOWN:
+        seen.popitem(last=False)
+    return True
+
+
 class InnertubeChat:
     """Reads one live chat until it ends. Raises InnertubeError if YouTube's format changed,
     aiohttp.ClientError/TimeoutError if YouTube can't be reached."""
@@ -233,12 +257,8 @@ class InnertubeChat:
         out = []
         for ev in events:
             mid = getattr(ev, "msg_id", None) if isinstance(ev, ChatMessage) else None
-            if mid:
-                if mid in self.seen:
-                    continue
-                self.seen[mid] = None
-                while len(self.seen) > 5000:
-                    self.seen.popitem(last=False)
+            if mid and not first_time(self.seen, mid):
+                continue
             out.append(ev)
         return out
 

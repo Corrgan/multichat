@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 import re
@@ -39,7 +40,7 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__ as APP_VERSION
 from ..accounts import SecretStore
-from ..accounts.store import choose_backend
+from ..accounts.store import KeyringThread, choose_backend
 from ..accounts.web import WebLogins
 from ..chat import EmoteStore
 from ..chat.chat_log import CHATLOG_DIR, KEEP_DAYS, ChatLog
@@ -86,6 +87,8 @@ from .window_sidebar import SidebarMixin
 log = logging.getLogger("multichat")
 
 
+CLOSE_WAIT = 5  # s the closing window waits for token renewals and then for the keyring
+OVERLAY_RETRY_S = 10  # the overlay's port was taken: seconds until the next attempt
 MAX_INPUT = 500  # longest message the platforms accept
 MAX_OPEN_GROUPS = 30  # open groups the incoming mailbox is sized for (more groups can exist, only these are tabs)
 
@@ -98,6 +101,8 @@ class Bridge(QObject):
     incoming = pyqtSignal(bool)  # coalesced mailbox wakeup; True makes moderation urgent
     status = pyqtSignal(str, str, int)  # source key ("twitch:channel"), text, connection generation
     result = pyqtSignal(object, object)
+    account_lost = pyqtSignal(str)  # the platform (key) ended a login: its refresh token was rejected
+    account_trouble = pyqtSignal(str)  # a login could not be renewed (it stays): what to show
     login_url = pyqtSignal(str)  # login link to show when no browser could be opened
     update = pyqtSignal(str, str)  # newer version, release page
 
@@ -138,26 +143,38 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._closing = False
         self.session = asyncio.run_coroutine_threadsafe(self._make_session(), self.loop).result()
 
-        backend, files = choose_backend(CONF_DIR)
-        store = SecretStore("tokens", backend, files)
-        self.apps = SecretStore("apps", backend, files)  # client IDs and secrets of the developer apps
+        # Only this thread uses the keyring. The start has to wait for what is in it (as long as it asks
+        # to be unlocked), the running window never does.
+        self.keyring = KeyringThread()
+
+        def open_stores() -> list[SecretStore]:
+            backend, files = choose_backend(CONF_DIR)
+            return [SecretStore(key, backend, files, self.keyring) for key in ("tokens", "apps", "web", "translate")]
+
+        self.stores = self.keyring.submit(open_stores).result()
+        store, self.apps, web, translate = self.stores  # apps: client IDs and secrets of the developer apps
         if self.config.pop("apps", None):  # older versions kept them in config.json
             legacy = load_config_apps()
             if legacy and not self.apps.all():
                 self.apps.replace_all(legacy)
+                self.apps.saved().result()  # before they leave the settings
             save_config(self.config)
-        log.info("Secrets: stored in %s", backend.name)
+        log.info("Secrets: stored in %s", store.backend_name)
         args = (store, self.app_creds, lambda: self.session)
         self.accounts = {p.key: p.runtime().Account(*args) for p in all_platforms()}
         # website logins taken over from a browser, to vote in other channels (off by default, ui/vote.py)
-        self.web = WebLogins(SecretStore("web", backend, files), lambda: self.session)
-        self.translations = Translations(self, SecretStore("translate", backend, files))  # DeepL key
+        self.web = WebLogins(web, lambda: self.session)
+        self.translations = Translations(self, translate)  # DeepL key
         self.overlay = OverlayServer(self.loop)
+        self._overlay_retry = QTimer(self, singleShot=True, interval=OVERLAY_RETRY_S * 1000)
+        self._overlay_retry.timeout.connect(self._start_overlay)
+        self._overlay_trouble = False  # it could not start, and the user has been told
         qt_formats = {bytes(f).decode().lower() for f in QImageReader.supportedImageFormats()}
         # gif before png: 7TV only offers GIF (not PNG) for animated emotes when WebP is unavailable
         self.emotes = EmoteStore(lambda: self.session, [f for f in ("webp", "gif", "png") if f in qt_formats])
         self.readers: dict = {}  # source key ("twitch:channel") → running chat reader (concurrent future)
         self.conn_gen: dict[str, int] = {}  # increases with every (dis)connect of a channel
+        self.statuses: dict[str, str] = {}  # source key → what its rows show
         self.panels: list[GroupPanel] = []
         self._spare: list[GroupPanel] = []  # removed groups, hidden – reused by add_group()
         self._route: dict[str, list[GroupPanel]] = {}  # source key → groups that show it
@@ -182,6 +199,8 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
 
         self.mod = ModActions(self, ModNotes(CONF_DIR / "modnotes.json"))
         self.chat_log = ChatLog()  # View → Save chat log (off unless switched on); before apply_config()
+        self.chat_log.on_error = lambda e: self.statusBar().showMessage(
+            _("Chat log could not be written: {error}").format(error=e), 15000)
         self._build_ui()
         self._build_menus()
         self.apply_config()
@@ -190,7 +209,12 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.start_eventsub()
         self.bridge.login_url.connect(self._show_login_url)
         self.bridge.update.connect(self._show_update)
-        for acc in self.accounts.values():
+        self.bridge.account_lost.connect(self._login_lost)
+        self.bridge.account_trouble.connect(lambda text: self.statusBar().showMessage(text, 30000))
+        for p, acc in self.accounts.items():
+            acc.revoke_later = lambda tokens, acc=acc: self.run(acc.revoke(tokens), quiet=True)
+            acc.on_lost = lambda p=p: self.bridge.account_lost.emit(p)
+            acc.on_trouble = self.bridge.account_trouble.emit
             acc.show_url = self.bridge.login_url.emit
         if self.config.get("_warnings"):
             self.statusBar().showMessage(
@@ -539,6 +563,14 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         except RuntimeError:  # window already closed – nobody left to tell
             pass
 
+    def _when_saved(self, store: SecretStore, then) -> None:
+        """then(whether the store's last change was saved) – at once, or when the keyring has answered."""
+        saved = store.saved()
+        if saved.done():
+            then(saved.result())
+        else:
+            saved.add_done_callback(lambda f: self._deliver(then, None, None, "saving", f, True))
+
     def _on_result(self, meta, fut) -> None:
         if self._closing:
             return
@@ -759,11 +791,28 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
             log.exception("%s: could not persist logout", platform)
         self.refresh_accounts()
         self.mod.account_changed(platform)
+        if saved:  # or on its way to the keyring
+            self._when_saved(self.accounts[platform].store, lambda ok: self._logged_out(platform, ok))
+        else:
+            self._logged_out(platform, False)
+
+    def _logged_out(self, platform: str, saved: bool) -> None:
         if saved:
             self.statusBar().showMessage(_("Logged out of {platform}").format(platform=display_name(platform)), 5000)
         else:
             self.statusBar().showMessage(_("Logged out of {platform}, but could not save the logout. "
                                           "The account may return after restarting.").format(platform=display_name(platform)), 15000)
+
+    def _login_lost(self, platform: str) -> None:
+        """Logged out by the platform, often during background work nobody waits for: say so, and
+        no longer offer it for sending and moderating."""
+        if self._closing or self.accounts[platform].logged_in:  # logged in again meanwhile
+            return
+        self.refresh_accounts()
+        self.mod.account_changed(platform)
+        self._fill_accounts_menu()  # in case it is open
+        self.statusBar().showMessage(
+            _("{platform} session expired – please log in again").format(platform=display_name(platform)), 30000)
 
     def edit_alerts(self) -> None:
         dlg = AlertsDialog(self, self.config["alerts"])
@@ -817,8 +866,10 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
             languages, key = dlg.values()
             self.config["translate_languages"] = languages
             self.save_config()
-            if key != t.key and not t.set_key(key):
-                self.statusBar().showMessage(_("Could not save the DeepL key"), 10000)
+            if key != t.key:
+                t.set_key(key)
+                self._when_saved(t.store, lambda ok: ok or self.statusBar().showMessage(
+                    _("Could not save the DeepL key"), 10000))
 
     def edit_apps(self) -> None:
         dlg = AppsDialog(self, self.apps.all())
@@ -833,18 +884,46 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
 
     def toggle_overlay(self, on: bool) -> None:
         self.config["overlay"]["enabled"] = on
+        self._overlay_retry.stop()
+        self._overlay_trouble = False
         if on:
-            port = int(self.config["overlay"].get("port", OVERLAY_PORT))
-            self.run(
-                self.overlay.start(port),
-                then=lambda _result: self.statusBar().showMessage(
-                    _("Overlay running: {url} – add it in OBS as a browser source").format(url=self.overlay_url()),
-                    15000,
-                ),
-                on_error=lambda: self.overlay_action.setChecked(False),
-            )
+            self._start_overlay()
         else:
             self.run(self.overlay.stop())
+
+    def _start_overlay(self) -> None:
+        port = int(self.config["overlay"].get("port", OVERLAY_PORT))
+
+        async def start() -> OSError | None:
+            try:
+                await self.overlay.start(port)
+            except OSError as e:
+                return e
+            return None
+
+        self.run(start(), then=lambda error: self._overlay_started(port, error))
+
+    def _overlay_started(self, port: int, error: OSError | None) -> None:
+        """A port that is taken (often only for a moment) doesn't switch the overlay off for good:
+        the setting stays, and it starts as soon as the port is free."""
+        if not self.config["overlay"]["enabled"]:  # switched off meanwhile
+            return
+        if error is None:
+            self._overlay_trouble = False
+            self.statusBar().showMessage(
+                _("Overlay running: {url} – add it in OBS as a browser source").format(url=self.overlay_url()), 15000)
+            return
+        self._overlay_retry.start()
+        if self._overlay_trouble:
+            return
+        self._overlay_trouble = True
+        log.warning("Overlay: cannot use port %d (%s) – trying again every %d s", port, error, OVERLAY_RETRY_S)
+        if error.errno == errno.EADDRINUSE:
+            text = _("Overlay: port {port} is in use by another program – trying again every {seconds} s").format(
+                port=port, seconds=OVERLAY_RETRY_S)
+        else:
+            text = _("Error: {error}").format(error=error)
+        self.statusBar().showMessage(text, 15000)
 
     def overlay_link_dialog(self) -> None:
         dlg = OverlayLinkDialog(self, int(self.config["overlay"].get("port", OVERLAY_PORT)),
@@ -872,6 +951,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._render_timer.stop()
         self._render_step_timer.stop()
         self._image_timer.stop()
+        self._overlay_retry.stop()
         self._render_pending.clear()
         self._catch_up.clear()
         if hasattr(self, "_save_timer"):
@@ -890,23 +970,35 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         async def shutdown() -> None:
             # This event loop belongs exclusively to this window. Finish cancellation
             # before closing its HTTP session/loop, including pending account queries.
-            tasks = asyncio.all_tasks() - {asyncio.current_task()}
+            # A token renewal is finished first: the platform may have swapped the refresh token.
+            busy = {task for acc in self.accounts.values() for task in acc.busy}
+            tasks = asyncio.all_tasks() - {asyncio.current_task()} - busy
             for task in tasks:
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
+            if busy:
+                _done, late = await asyncio.wait(busy, timeout=CLOSE_WAIT)
+                for task in late:
+                    task.cancel()
+                await asyncio.gather(*late, return_exceptions=True)
             await self.overlay.stop()
             await self.session.close()
             await self.loop.shutdown_asyncgens()
 
         try:
-            asyncio.run_coroutine_threadsafe(shutdown(), self.loop).result(3)
+            wait = CLOSE_WAIT if any(acc.busy for acc in self.accounts.values()) else 0
+            asyncio.run_coroutine_threadsafe(shutdown(), self.loop).result(3 + wait)
         except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._loop_thread.join(timeout=1)
         if not self._loop_thread.is_alive():
             self.loop.close()
+        end = time.monotonic() + CLOSE_WAIT
+        for store in self.stores:
+            store.close(max(0.0, end - time.monotonic()))
+        self.keyring.stop()
         super().closeEvent(event)
 
 
