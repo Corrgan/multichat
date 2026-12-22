@@ -25,7 +25,7 @@ bash packaging/build-flatpak-builder.sh         # builds the pinned flatpak-buil
                                                 # flatpak-builder on packaging/flatpak/io.github.Corrgan.MultiChat.yml)
 ./MultiChat-x86_64.AppImage --selftest          # also --selftest-net, --selftest-video FILE, --component-probe
 # Windows ZIP (MultiChat-windows-x86_64.zip; no offline translation engine yet – PyPI CTranslate2 has MKL):
-packaging/build-windows-mpv.sh OUT              # MSYS2 UCRT64 shell: FFmpeg n9.0.2 + backports, mpv → libmpv-2.dll + DLLs
+packaging/build-windows-mpv.sh OUT              # MSYS2 UCRT64 shell: FFmpeg n9.0.3 + backports, mpv → libmpv-2.dll + DLLs
 MPV_DIR=OUT packaging/build-windows.sh          # Git Bash with Python 3.12, CMake, VS Build Tools (lxml from source)
 ```
 
