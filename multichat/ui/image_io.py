@@ -90,6 +90,7 @@ MAX_ADDRESSES = 4  # of one name, tried one after the other if there is no conne
 MAX_IMAGE_PIXELS = 1024 * 1024
 MAX_IMAGE_SIDE = 2048
 MAX_DECODER_ALLOCATION_MIB = 16
+QUEUE_FULL = None  # answer of ImageTransfers.request(): nothing wrong with the image, only no room now
 RASTER_FORMATS = {b"png", b"jpeg", b"jpg", b"gif", b"webp", b"bmp", b"ico"}
 
 
@@ -109,8 +110,9 @@ class _Transfer:
 class ImageTransfers(QObject):
     """Limit before NAM.get(), with bounded per-host round-robin waiting.
 
-    A full waiting queue defers new URLs (False); it never creates another Qt
-    request/event. Callers decide whether a later render or their backoff retries.
+    A full waiting queue takes no new URL (QUEUE_FULL); it never creates another Qt
+    request/event. Callers decide when they ask again. Any other refusal is False: this
+    address is not loaded at all.
     """
 
     loaded = pyqtSignal(str, object)  # URL, bounded QByteArray
@@ -157,7 +159,8 @@ class ImageTransfers(QObject):
                 state.reply.deleteLater()
             state.timer.deleteLater()
 
-    def request(self, key: str) -> bool:
+    def request(self, key: str) -> bool | None:
+        """True: on its way. QUEUE_FULL: ask again later. False: refused."""
         if self._closed:
             return False
         if key in self.active or key in self._queued:
@@ -169,7 +172,7 @@ class ImageTransfers(QObject):
             self._start(key)
             return True
         if len(self._queued) >= self.max_waiting:
-            return False
+            return QUEUE_FULL
         self.waiting.setdefault(url.host(), deque()).append(key)
         self._queued.add(key)
         self._pump()

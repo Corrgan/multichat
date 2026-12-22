@@ -195,8 +195,13 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._render_timer.timeout.connect(self._render_now)
         self._rerender: set | None = set()  # groups waiting for a full re-render; None = all of them
         self._render_pending: set = set()
+        self._catch_up: set = set()  # groups back at the newest message that may have missed lines
         self._render_step_timer = QTimer(self, singleShot=True, interval=1)
         self._render_step_timer.timeout.connect(self._render_step)
+        self._deleted: list = []  # messages the current batch deleted, not struck yet
+        self._changed_images: set[str] = set()  # images that failed or came back, not shown yet
+        self._image_timer = QTimer(self, singleShot=True, interval=FLUSH_MS)
+        self._image_timer.timeout.connect(self._show_changed_images)
 
         self.mod = ModActions(self, ModNotes(CONF_DIR / "modnotes.json", self.saver))
         self.chat_log = ChatLog()  # View → Save chat log (off unless switched on); before apply_config()
@@ -967,8 +972,10 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._flush_timer.stop()
         self._render_timer.stop()
         self._render_step_timer.stop()
+        self._image_timer.stop()
         self._overlay_retry.stop()
         self._render_pending.clear()
+        self._catch_up.clear()
         if hasattr(self, "_save_timer"):
             self._save_timer.stop()
         self.emote_complete.shutdown()

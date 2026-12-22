@@ -794,8 +794,19 @@ def test_back_at_the_bottom_rebuilds_only_that_group(window, app):
     w._render_timer.stop()
     first = w.panels[0]
     w.tabs.setCurrentIndex(0)
+    for pn in w.panels:
+        pn.rows["twitch"].edit.setText("chan")
+    w.add_message(ChatMessage("twitch", "chan", "Alice", "Hi", source="twitch:chan"))
+    w._flush_messages()
+    rebuilt.clear()
     first.view.held = True
     w._follow_changed(first, True)
+    w._render_now()
+    w._render_now()
+    assert rebuilt == []  # nothing is missing
+    first.view.shown_uids = lambda: [-1]  # a gap that lines at the end do not close
+    w._follow_changed(first, True)
+    w._render_now()  # finds the gap
     w._render_now()
     assert rebuilt == [first]
     rebuilt.clear()

@@ -25,6 +25,8 @@ def test_pause_applies_to_new_and_reused_groups(window):
     reused.rows["twitch"].edit.setText("chan")
     w.add_message(_msg("chan", "Alice", "after the pause"))
     w._flush_messages()
+    while w._catch_up:  # just resumed: added in the next turn of the event loop
+        w._render_step()
     assert "after the pause" in reused.view.toPlainText()
 
 

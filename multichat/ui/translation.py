@@ -148,7 +148,7 @@ class Translations:
                 if self.win.overlay.running:
                     self.win.overlay.publish(translation_payload(m))
         if changed:
-            self.win.update_lines(changed)
+            self.win.update_lines(changed, gathered=True)
 
     # ---- Requests -------------------------------------------------------- #
     def prepare(self, m: ChatMessage) -> None:
@@ -190,7 +190,9 @@ class Translations:
             return
         k = (text, i18n.current())
         if k in self.cache:
-            self._apply([m], self.cache[k], asked=True)
+            changed = self._attach([m], self.cache[k], asked=True)
+            if changed:
+                self.win.update_lines(changed)
             return
         self.paused_until = 0.0  # asked for by the user: try again even after a failure
         self._request(m, k, source, asked=True)
@@ -310,6 +312,7 @@ class Translations:
             log.warning("Translation failed: %s", value)
             self.win.statusBar().showMessage(_("Translation failed: {error}").format(error=value), 10000)
             return
+        changed = []
         for k, (text, detected) in zip(keys, value):
             original, lang = k
             if not text or detected == tr.base(lang) or text == original:
@@ -318,17 +321,19 @@ class Translations:
             while len(self.cache) > MAX_CACHE:
                 self.cache.popitem(last=False)
             entries = self.waiting.pop(k, [])
-            self._apply([m for m, _asked in entries], text, asked=any(a for _m, a in entries))
+            changed += self._attach([m for m, _asked in entries], text, asked=any(a for _m, a in entries))
+        if changed:
+            self.win.update_lines(changed, gathered=True)
 
-    def _apply(self, msgs: list, text: str, asked: bool = False) -> None:
+    def _attach(self, msgs: list, text: str, asked: bool = False) -> list:
+        """Gives the messages this translation; returns those whose lines have to be drawn again."""
         if not text:
             if asked:
                 self.win.statusBar().showMessage(_("The message is already in the app language"), 5000)
-            return
+            return []
         changed = [m for m in msgs if m.translation != text]
         for m in changed:
             m.translation = text
             if self.win.overlay.running:
                 self.win.overlay.publish(translation_payload(m))
-        if changed:
-            self.win.update_lines(changed)
+        return changed

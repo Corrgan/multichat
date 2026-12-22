@@ -154,8 +154,9 @@ def clean_languages(value) -> list[str] | None:
     return [c for c in LANGUAGES if c in value]
 
 
-def detect(text: str, app_lang: str | None = None) -> str | None:
-    """Language of text if it is clear, else None.
+def detect(text: str, app_lang: str | None = None, among=None) -> str | None:
+    """Language of text if it is clear, else None. With `among` only these languages matter:
+    the identifier (~0.4 ms per line) is not asked for a script none of them is written in.
 
     A script must hold at least a third of the letters (and two of them), so an English
     line with one Chinese name stays English. Latin-script and Arabic-script text is
@@ -180,10 +181,14 @@ def detect(text: str, app_lang: str | None = None) -> str | None:
         if enough(script) and (lang != "zh" or cjk_text):
             return lang
     if enough("arabic"):
+        if among is not None and not among.intersection(_ARABIC_SCRIPT):
+            return None
         # without the identifier (not loaded yet) Persian or Urdu must not be sent as Arabic;
         # only a build without it at all falls back to Arabic
         return "ar" if _load_failed else _identify(text, _ARABIC_SCRIPT)
     if enough("latin"):
+        if among is not None and not among.intersection(LATIN_LANGUAGES):
+            return None
         lang = _identify(text, LATIN_LANGUAGES) if len(_WORD.findall(text)) >= MIN_WORDS else None
         return lang or _insult_language(text)
     return None
@@ -210,10 +215,9 @@ def wanted(text: str, enabled, app_lang: str) -> str | None:
     """Source language if this message should be translated automatically: only a configured
     language (user 2026-12-09: English lines with a swear word were translated although English
     was off). Insults only help detect() name the language of short lines."""
-    lang = detect(text, app_lang)
-    if not lang or lang == base(app_lang):
-        return None
-    return lang if lang in enabled else None
+    targets = set(enabled) - {base(app_lang)}
+    lang = detect(text, app_lang, targets) if targets else None
+    return lang if lang in targets else None
 
 
 class TranslateError(Exception):
