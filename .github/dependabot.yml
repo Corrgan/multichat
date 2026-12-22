@@ -6,7 +6,18 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # One pull request a week: each lock change needs python-deps.json regenerated (tests.yml
+    # offers the file as an artifact when the tests fail).
+    groups:
+      python:
+        patterns: ["*"]
+        exclude-patterns:  # own pull requests, so they cannot hold back the others
+          - lxml  # must match packaging/native-sources.json and the Flatpak manifest
+          - ruff  # requirements-lint.txt; new releases add rules
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

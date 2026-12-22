@@ -49,7 +49,8 @@ def test_malformed_twitch_emote_tags_are_ignored():
     assert twitch_parts("Kappa", "a.b:0-4") == [("text", "Kappa", "")]
 
 
-def test_concurrent_requests_refresh_once(tmp_path, monkeypatch):
+def test_concurrent_requests_refresh_once(tmp_path, monkeypatch, free_port):
+    port = free_port()
     refreshes = []
 
     async def token(req):
@@ -70,18 +71,18 @@ def test_concurrent_requests_refresh_once(tmp_path, monkeypatch):
         app.router.add_get("/api", api)
         runner = web.AppRunner(app)
         await runner.setup()
-        await web.TCPSite(runner, "127.0.0.1", 18997).start()
-        monkeypatch.setattr(TwitchAccount, "token_url", "http://127.0.0.1:18997/token")
+        await web.TCPSite(runner, "127.0.0.1", port).start()
+        monkeypatch.setattr(TwitchAccount, "token_url", f"http://127.0.0.1:{port}/token")
         store = SecretStore("tokens", FileBackend(tmp_path))
         store.replace("twitch", {"access_token": "AT1", "refresh_token": "RT1", "expires_at": time.time() - 1})
         async with aiohttp.ClientSession() as s:
             acc = TwitchAccount(store, lambda p: ("CID", "SEC"), lambda: s)
-            await asyncio.gather(*(acc.request("GET", "http://127.0.0.1:18997/api") for _ in range(5)))
+            await asyncio.gather(*(acc.request("GET", f"http://127.0.0.1:{port}/api") for _ in range(5)))
             assert refreshes == ["RT1"] and acc.logged_in
 
             store.update("twitch", access_token="AT1", expires_at=time.time() - 1)  # RT2 is unknown to the fake
             try:
-                await acc.request("GET", "http://127.0.0.1:18997/api")
+                await acc.request("GET", f"http://127.0.0.1:{port}/api")
                 raise AssertionError("expected an error")
             except Exception as e:  # noqa: BLE001
                 assert getattr(e, "status", None) == 401
@@ -91,12 +92,13 @@ def test_concurrent_requests_refresh_once(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
-def test_overlay_keeps_order():
+def test_overlay_keeps_order(free_port):
+    port = free_port()
     async def run():
         ov = OverlayServer(asyncio.get_running_loop())
-        await ov.start(18996)
+        await ov.start(port)
         try:
-            async with aiohttp.ClientSession() as s, s.ws_connect("http://127.0.0.1:18996/ws") as ws:
+            async with aiohttp.ClientSession() as s, s.ws_connect(f"http://127.0.0.1:{port}/ws") as ws:
                 await asyncio.sleep(0.05)
                 for i in range(200):
                     ov._broadcast(str(i))

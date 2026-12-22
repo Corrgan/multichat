@@ -50,7 +50,7 @@ def window(app, monkeypatch):
     i18n.set_language("en")
 
 
-def test_chat_and_moderation_menu(window):
+def test_chat_and_moderation_menu(window, monkeypatch):
     w = window
     img = QImage(28, 28, QImage.Format.Format_ARGB32)
     img.fill(QColor("#f5c542"))
@@ -74,7 +74,7 @@ def test_chat_and_moderation_menu(window):
     assert "Bob" in w.view.toPlainText()
 
     shown = []
-    QMenu.exec = lambda self, *a: shown.append([x.text() for x in self.actions()])
+    monkeypatch.setattr(QMenu, "exec", lambda self, *a: shown.append([x.text() for x in self.actions()]))
     w.on_name_context(QUrl(f"msg:{alice.uid}"))  # right click: menu
     assert any(t.startswith("Log in to Twitch") for t in shown[0])
     w.accounts["twitch"].store.update("twitch", access_token="x", expires_at=9e12, user_name="TestUser")
@@ -130,7 +130,7 @@ def test_selection_action_bar_and_user_card(window, app, monkeypatch):
     # Twitch said: not a moderator in #chan → mod buttons hidden, menu says so
     assert w.mod.is_mod(first) is False and bar.ban.isHidden() and bar.delete.isHidden()
     shown = []
-    QMenu.exec = lambda self, *a: shown.append([x.text() for x in self.actions()])
+    monkeypatch.setattr(QMenu, "exec", lambda self, *a: shown.append([x.text() for x in self.actions()]))
     w.on_name_context(QUrl(f"msg:{first.uid}"))
     assert "You are not a moderator in this channel" in shown[0] and "Ban …" not in shown[0]
     # your own message with a moderator badge wins over the API answer
@@ -229,7 +229,7 @@ def test_single_channel_connect_disconnect(window, app):
     assert w.readers == {} and not panel.disconnect_btn.isEnabled()
 
 
-def test_several_channels_and_groups(window, app):
+def test_several_channels_and_groups(window, app, monkeypatch):
     w = window
     first = w.panels[0]
     assert set(first.rows) == {"twitch", "kick", "youtube"}  # one channel per platform
@@ -316,7 +316,7 @@ def test_several_channels_and_groups(window, app):
     w.disconnect_group(group_b)
     assert set(w.readers) == {"twitch:chan_a", "twitch:chan_b", "youtube:@first_yt"}
     w.remove_group(group_b) if not group_b.keys() else None
-    QMessageBox.question = lambda *a, **k: QMessageBox.StandardButton.Yes
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     w.remove_group(group_b)
     w.remove_group(group_c)
     assert len(w.panels) == 1 and w.tabs.count() == 1 and first.isVisibleTo(w)
@@ -668,7 +668,7 @@ def test_overlay_payloads_carry_source_and_groups(window):
     assert window.overlay_url(2).endswith("&group=2") and "group" not in window.overlay_url()
 
 
-def test_removed_group_is_reused_empty(window, app):
+def test_removed_group_is_reused_empty(window, app, monkeypatch):
     from PyQt6.QtWidgets import QMessageBox
 
     w = window
@@ -676,7 +676,7 @@ def test_removed_group_is_reused_empty(window, app):
     g.name.setText("Old")
     g.rows["kick"].edit.setText("examplekick")
     w.connect_group(g)
-    QMessageBox.question = lambda *a, **k: QMessageBox.StandardButton.Yes
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     w.remove_group(g)
     assert g not in w.panels and g.isHidden() and "kick:examplekick" not in w.readers
     again = w.add_group()
@@ -733,14 +733,14 @@ def test_overlapping_groups_keep_each_groups_newest(window, monkeypatch):
     assert [m.text for m in w.messages.values() if b in w.panels_for(m)] == [f"shared {i}" for i in range(30)]
 
 
-def test_reused_group_follows_new_messages(window, app):
+def test_reused_group_follows_new_messages(window, app, monkeypatch):
     from PyQt6.QtWidgets import QMessageBox
 
     w = window
     g = w.add_group()
     g.view._set_follow(False)  # scrolled up in the old group
     g.view.note_unseen(7)
-    QMessageBox.question = lambda *a, **k: QMessageBox.StandardButton.Yes
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     w.remove_group(g)
     again = w.add_group()
     assert again is g and again.view.follow and again.view.unseen == 0 and again.view.jump.isHidden()

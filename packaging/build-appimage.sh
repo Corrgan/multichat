@@ -108,7 +108,8 @@ python3 packaging/collect-licenses.py "$DOC/licenses" --toc "$BUILD/work/multich
 LIBMPV=""
 if [ "${MPV_BUNDLE:-0}" = "1" ]; then
   echo "==> Bundling libmpv"
-  LIBMPV="$(ldconfig -p | awk '/libmpv\.so\.2 /{print $NF; exit}')"
+  LDCONFIG="$(command -v ldconfig || echo /sbin/ldconfig)"  # Debian: sbin is not in a user's PATH
+  LIBMPV="$("$LDCONFIG" -p | awk '/libmpv\.so\.2 /{print $NF; exit}')"
   [ -n "$LIBMPV" ] || { echo "ERROR: libmpv not found (sudo apt install libmpv-dev)"; exit 1; }
 else
   echo "==> libmpv: using the system library (MPV_BUNDLE=1 to bundle it)"
