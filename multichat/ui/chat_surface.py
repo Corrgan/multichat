@@ -71,6 +71,7 @@ HIGHLIGHT_GAP = 3  # … and keep a distance to their neighbours
 KEEP_DOCUMENTS = 120  # laid out lines kept in memory; all others only keep their height
 SLICE = 0.004  # seconds of layout per turn of the event loop
 WORK_EVERY_MS = 6  # pause between two turns of background work …
+HURRY_AGAIN = 0.025  # seconds
 REST = 0.004  # … which never follows directly on a repaint: both together would be felt
 TELL_EVERY = 0.2  # seconds between two reports to screen readers (each makes Qt repaint everything)
 ZOOM_MS = 60  # Ctrl+wheel: the steps of one turn of the wheel are one change
@@ -121,7 +122,7 @@ class Turns(QObject):
         super().__init__(parent)
         self._due: dict[ChatSurface, None] = {}  # the lines on screen changed
         self._work: dict[ChatSurface, None] = {}  # something is left to do in the background
-        self._painted = 0.0
+        self._painted = self._hurried = 0.0
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self._turn)
 
@@ -139,6 +140,15 @@ class Turns(QObject):
 
     def placed(self, view: ChatSurface) -> None:
         self._due.pop(view, None)
+
+    def hurry(self) -> bool:
+        """A resized view would be placed before it is painted. Only the first of several does that at once
+        (the window was resized), the others show their old lines a few milliseconds longer."""
+        now = time.perf_counter()
+        if now - self._hurried < HURRY_AGAIN:
+            return False
+        self._hurried = now
+        return True
 
     def painted(self) -> None:
         self._painted = time.perf_counter()
@@ -708,7 +718,7 @@ class ChatSurface(QListView):
         painter = QPainter(self.viewport())
         try:
             region = event.region()
-            if self._place_before_paint:
+            if self._place_before_paint and (not self._picture or self._turns.hurry()):
                 self.place()
                 region = QRegion(self.viewport().rect())
             self._repaint_pending = False

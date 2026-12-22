@@ -10,7 +10,7 @@ from chat_lines import drawn, lay_out, lines, place_of, reading
 from PyQt6.QtCore import QEvent, QMimeData, QPoint, QPointF, QSize, Qt, QUrl
 from PyQt6.QtGui import QClipboard, QColor, QImage, QMouseEvent, QTextDocument, QWheelEvent
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QWidget
 from test_gui import app, window  # noqa: F401
 
 from multichat.chat.models import ChatMessage
@@ -768,6 +768,7 @@ def test_ctrl_and_wheel_change_the_font_size(window):
     wheel(-120)
     zoomed(w.view)
     assert w.view.font_px == before + 1
+    w.change_font(0)  # it is kept in the settings
 
 
 def test_the_wheel_scrolls(make):
@@ -811,3 +812,57 @@ def test_the_list_for_screen_readers_follows_the_chat(make):
     v.scrollTo(model_index)
     drawn(v)
     assert v.visualRect(model_index).top() >= 0 and v.indexAt(v.visualRect(model_index).center()) == model_index
+
+
+def test_the_font_size_reaches_every_group(window):
+    w = window
+    while len(w.panels) < 3:
+        w.add_group()
+    w.show()
+    w.change_font(2)
+    assert w.view.font_px == w.config["chat_font"] == 16
+    for _ in range(200):
+        QTest.qWait(5)
+        if {v.font_px for v in w.views()} == {16}:
+            break
+    assert [v.font_px for v in w.views()] == [16] * len(w.panels)
+    w.change_font(0)
+
+
+def test_until_a_new_font_size_is_laid_out_the_old_picture_stays(make, monkeypatch):
+    v = make([message(i, "word " * 12) for i in range(30)])
+    QTest.qWait(50)
+    before = on_screen(v)
+    monkeypatch.setattr(chat_surface, "SLICE", -1.0)
+    v.set_font_px(22)
+    QTest.qWait(60)
+    assert on_screen(v) == before
+    monkeypatch.setattr(chat_surface, "SLICE", 0.004)
+    drawn(v)
+    QTest.qWait(50)
+    assert on_screen(v) != before
+
+
+def test_of_several_resized_views_only_the_first_is_placed_before_it_is_painted(make):
+    host = QWidget()
+    views = [make([message(i, "word " * 12) for i in range(30)], show=False) for _ in range(4)]
+    for i, v in enumerate(views):
+        v.setParent(host)
+        v.setGeometry(i * 250, 0, 250, 300)
+    host.resize(1000, 300)
+    host.show()
+    for v in views:
+        drawn(v)
+        lay_out(v)
+    QTest.qWait(50)
+    for i, v in enumerate(views):
+        v.setGeometry(i * 220, 0, 220, 300)
+        v.viewport().repaint()
+    placed = [v.rows[-1].width == v.viewport().width() for v in views]
+    assert placed == [True, False, False, False]
+    for v in views:
+        drawn(v)
+        assert v.rows[-1].width == v.viewport().width()
+    for v in views:
+        v.setParent(None)
+    host.close()

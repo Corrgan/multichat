@@ -645,10 +645,18 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
 
     def change_font(self, step: int) -> None:
         px = self.view.font_px + step if step else DEFAULT_FONT
-        for v in self.views():
-            v.set_font_px(px)
+        self.view.set_font_px(px)
         self.config["chat_font"] = self.view.font_px
+        QTimer.singleShot(1, self._change_next_font)
         self.statusBar().showMessage(_("Chat font size: {px} px").format(px=self.view.font_px), 3000)
+
+    def _change_next_font(self) -> None:
+        """The other groups follow one after the other, each takes some milliseconds."""
+        px = self.config["chat_font"]
+        view = next((v for v in self.views() if v.font_px != px), None)
+        if view is not None and not self._closing:
+            view.set_font_px(px)
+            QTimer.singleShot(1, self._change_next_font)
 
     def toggle_debug(self, on: bool) -> None:
         set_debug(on)
