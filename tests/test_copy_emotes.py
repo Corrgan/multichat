@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Copied chat lines carry the emote names, not invisible picture characters."""
 import pytest
-from PyQt6.QtGui import QClipboard, QTextCursor
+from PyQt6.QtGui import QClipboard
 from PyQt6.QtWidgets import QApplication
 
 from multichat.chat.models import ChatMessage
@@ -37,10 +37,9 @@ def test_copy_puts_the_emote_names_back():
 def test_copy_part_of_a_line():
     view = _view(ChatMessage("twitch", "chan", "Anna", "x", parts=[("text", "😀 a ", ""), ("emote", KEKW, "KEKW"),
                                                                    ("text", " b", "")]))
-    cur = view.document().find("a ")
-    cur.setPosition(cur.selectionStart())
-    cur.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
-    view.setTextCursor(cur)
+    view.place()
+    row = view.rows[0]
+    view._select(((row, row.doc.find("a ").selectionStart()), (row, view._length(row))))
     view.copy()
     assert QApplication.clipboard().text() == "a KEKW b"
 

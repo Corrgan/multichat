@@ -4,8 +4,9 @@ clicks on names while the chat moves, the send target and texts that could not b
 import asyncio
 
 import pytest
+from chat_lines import place_of
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt6.QtGui import QMouseEvent, QTextCursor
+from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 from test_gui import _wait_for, app, window  # noqa: F401 – offline fixtures
@@ -113,7 +114,7 @@ def test_shortcuts_only_reach_a_user_of_a_visible_group(window, monkeypatch):
 def chat(app):
     """A full chat view (its lines and the clicks on names it reported)."""
     v = ChatView()
-    v.document().setMaximumBlockCount(60)
+    v.max_lines = 60
     v.resize(600, 400)
     v.show()
     v.msgs = [ChatMessage("twitch", "c", f"user{i:03d}", f"text number {i}") for i in range(60)]
@@ -126,18 +127,11 @@ def chat(app):
 
 
 def _name_pos(v, msg, offset=3):
-    block = v.document().firstBlock()
-    while block.userState() != msg.uid:
-        block = block.next()
-    cur = QTextCursor(block)
-    cur.setPosition(block.position() + block.text().index(msg.user) + offset)
-    return v.cursorRect(cur).center()
+    return place_of(v, msg.uid, msg.user, offset)
 
 
 def _press(v, pos):
-    cur = v.textCursor()  # a press on marked text would start Qt's own drag and drop, which waits for a real mouse
-    cur.clearSelection()
-    v.setTextCursor(cur)
+    v.clear_selection()  # a press on marked text would drag it, which waits for a real mouse
     QTest.mousePress(v.viewport(), Qt.MouseButton.LeftButton, pos=pos)
 
 
@@ -174,18 +168,18 @@ def test_no_click_when_the_mouse_moved_or_marked_text(chat):
     _press(v, _name_pos(v, a))
     _drag(v, _name_pos(v, b))
     _release(v, _name_pos(v, b))  # dragged to another name
-    assert v.textCursor().hasSelection() and v.hits == []
+    assert v.has_selection() and v.hits == []
     text = _name_pos(v, a) + QPoint(150, 0)
     _press(v, text)
     _drag(v, _name_pos(v, a))
     _release(v, _name_pos(v, a))  # marked from the text back to the name
-    assert v.textCursor().hasSelection() and v.hits == []
+    assert v.has_selection() and v.hits == []
     left, right = _name_pos(v, a, 0), _name_pos(v, a, 6)
     assert (right - left).manhattanLength() >= QApplication.startDragDistance()
     _press(v, left + QPoint(1, 0))
     _drag(v, right)
     _release(v, right)  # marked the name itself, e.g. to copy it
-    assert v.textCursor().selectedText() and v.hits == []
+    assert v.selected_text() and v.hits == []
 
 
 def test_double_click_counts_for_the_name_under_each_press(chat, app):

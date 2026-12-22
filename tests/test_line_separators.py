@@ -2,6 +2,7 @@
 """One chat message is one line of the chat view, whatever characters it contains (Qt starts a new paragraph
 or frame at some of them, and only the last paragraph then belonged to the message)."""
 import pytest
+from chat_lines import lay_out
 from test_gui import app, window  # shared real MainWindow fixture; no live readers  # noqa: F401
 
 from multichat.chat.models import ChatMessage, Deletion, PollState
@@ -12,11 +13,9 @@ KEPT = "👩‍👩‍👧 مرحبا עברית é 日本"  # joined emoji, rig
 
 
 def blocks(view):
-    out, block = [], view.document().firstBlock()
-    while block.isValid():
-        out.append((block.userState(), block.layout().lineCount(), block.text()))
-        block = block.next()
-    return out
+    lay_out(view)
+    assert all(row.doc.blockCount() == 1 for row in view.rows)
+    return [(row.uid, row.doc.firstBlock().layout().lineCount(), row.doc.firstBlock().text()) for row in view.rows]
 
 
 @pytest.mark.parametrize("char", SEPARATORS)

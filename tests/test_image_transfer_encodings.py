@@ -121,7 +121,7 @@ def test_chat_shows_an_image_from_a_chunked_response(app, server):
     url = f"{base}/chunked.png"
     view.append_many([f'<img src="{url}">'])
     view.show()
-    view.document().resource(IMAGE_RES, QUrl(url))
+    view.loadResource(IMAGE_RES, QUrl(url))
     wait_for(app, lambda: url in view.cache or url in view.failed)
     assert url in view.cache and url not in view.failed
     view.close()

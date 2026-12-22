@@ -3,8 +3,9 @@
 import time
 
 import pytest
+from chat_lines import lines, place_of, reading, row_of
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QContextMenuEvent, QTextCursor
+from PyQt6.QtGui import QContextMenuEvent
 from PyQt6.QtNetwork import QNetworkAccessManager
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QMenu, QMessageBox
@@ -63,30 +64,30 @@ def paused_passage(w, app):
 def test_bulk_moderation_and_full_rebuild_preserve_paused_passage_then_catch_up(window, app):
     w = window
     old, new = paused_passage(w, app)
-    anchor = w.view._read_anchor()
+    anchor = reading(w.view)
     # Exact HTML N03 trigger: all new (not currently displayed) Bob lines are deleted.
     w.bridge.deletion.emit(Deletion("twitch", user_id="bob", source="twitch:chan"))
     settle(app, w)
     assert all(m.deleted for m in new) and all(not m.deleted for m in old)
-    assert "Alice: OLD 0" in w.view.document().firstBlock().text()
-    assert w.view._read_anchor()[:3] == anchor[:3] and not w.view.follow and w.view.held
+    assert "Alice: OLD 0" in lines(w.view)[0]
+    assert reading(w.view) == anchor and not w.view.follow and w.view.held
     # Other automatic reasons for a full rebuild must use the same pinned model.
     w.render_all()
     settle(app, w)
-    assert "Alice: OLD 0" in w.view.document().firstBlock().text()
+    assert "Alice: OLD 0" in lines(w.view)[0]
     # Deletion also reaches old lines no longer in live history or per-user history.
     assert old[0] not in w.mod.history.of(old[0])
     w.bridge.deletion.emit(Deletion("twitch", user_id="alice", source="twitch:chan"))
     settle(app, w)
     assert all(m.deleted for m in old)
-    assert "Alice: OLD 0 (deleted)" in w.view.document().firstBlock().text()
-    assert w.view._read_anchor()[:3] == anchor[:3]
+    assert "Alice: OLD 0 (deleted)" in lines(w.view)[0]
+    assert reading(w.view) == anchor
     assert len(w.view.retained_messages) == MAX_MESSAGES
     assert len(list(w.known_messages())) == MAX_MESSAGES * 2
     w.view.jump.click()
     settle(app, w)
     assert w.view.follow and not w.view.held and w.view.unseen == 0
-    assert "Bob: NEW 0 (deleted)" in w.view.document().firstBlock().text()
+    assert "Bob: NEW 0 (deleted)" in lines(w.view)[0]
     assert set(w.view.retained_messages) == {m.uid for m in new}
     assert w.message_by_uid(old[0].uid) is None
 
@@ -107,10 +108,7 @@ def test_old_visible_name_and_delete_menu_work_after_both_histories_trim_it(wind
     assert w.message_by_uid(original.uid) is original
     # Real name hit testing emits the original block UID through MainWindow's handler.
     view = w.view
-    block = view.document().firstBlock()
-    cursor = QTextCursor(block)
-    cursor.setPosition(block.position() + block.text().index("Alice") + 1)
-    position = view.cursorRect(cursor).center()
+    position = place_of(view, original.uid, "Alice")
     assert view.message_at(position).path() == str(original.uid)
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=position)
     assert w.mod.selected.user_id == "alice" and w.mod.selected.source == "twitch:chan"
@@ -133,7 +131,7 @@ def test_old_visible_name_and_delete_menu_work_after_both_histories_trim_it(wind
         QTest.qWait(5)
     settle(app, w)
     assert calls == [(original.uid, "OLD-0", "twitch:chan")]
-    assert original.deleted and "OLD 0 (deleted)" in view.document().firstBlock().text()
+    assert original.deleted and "OLD 0 (deleted)" in lines(view)[0]
     bar = w.panels[0].action_bar
     assert bar.delete.isEnabled()
     bar.delete.click()
@@ -154,18 +152,15 @@ def test_paused_model_survives_filters_and_font_but_is_removed_on_source_change(
     assert v.toPlainText() == "" and len(v.retained_messages) == MAX_MESSAGES and not v.follow
     w.filters["twitch"].setChecked(True)
     settle(app, w)
-    assert "Alice: OLD 0" in v.document().firstBlock().text()
+    assert "Alice: OLD 0" in lines(v)[0]
     v.verticalScrollBar().setValue(v.verticalScrollBar().maximum() // 2 + 7)
-    anchor = v._read_anchor()
+    anchor = reading(v)
     w.change_font(3)
     settle(app, w)
-    assert not v.follow and v._read_anchor()[0] == anchor[0]
-    block = v.document().firstBlock()
-    while block.isValid() and block.userState() != anchor[0]:
-        block = block.next()
-    cursor = QTextCursor(block)
-    cursor.setPosition(block.position() + min(anchor[1], block.length() - 1))
-    assert v.cursorRect(cursor).top() == anchor[2]
+    assert not v.follow and reading(v)[0] == anchor[0]
+    # the text line that was at the top still is, as far above the edge as before
+    row, y = v._shown[0]
+    assert row is row_of(v, anchor[0]) and v._char_top(row, anchor[1]) + y == -anchor[2]
     # A changed channel removes its model immediately, with a fresh follow state.
     w.panels[0].rows["twitch"].edit.setText("replacement")
     settle(app, w)
@@ -243,17 +238,13 @@ def test_long_pause_does_not_accumulate_additional_message_models(window, app):
     assert len(w.view.retained_messages) == MAX_MESSAGES
     assert set(w.view.retained_messages) == {m.uid for m in old}
     assert {m.uid for m in w.known_messages()} == {m.uid for m in old + latest}
-    assert w.view.document().blockCount() == MAX_MESSAGES
+    assert len(w.view.shown_uids()) == MAX_MESSAGES
     w.render_all()
     settle(app, w)
-    assert "Alice: OLD 0" in w.view.document().firstBlock().text()
+    assert "Alice: OLD 0" in lines(w.view)[0]
 
 
 # ---- back at the newest message: only what was missed is added ---------------- #
-def lines(view):
-    return view.document().toPlainText().split("\n")
-
-
 def scrolled_up(w, app, count=100):
     """A chat of `count` lines that is followed, then scrolled up. Counts full rebuilds from here on."""
     w.accounts["twitch"].store.replace_all({})
@@ -279,7 +270,7 @@ def in_step(w):
 def test_returning_without_missed_lines_leaves_the_document_alone(window, app):
     w = window
     scrolled_up(w, app)
-    revision = w.view.document().revision()
+    versions = [row.version for row in w.view.rows]
     for back in (w.view.jump.click, lambda: w.view.verticalScrollBar().setValue(w.view.verticalScrollBar().maximum())):
         w.view.verticalScrollBar().setValue(0)
         assert not w.view.follow
@@ -289,7 +280,7 @@ def test_returning_without_missed_lines_leaves_the_document_alone(window, app):
     w.pause_chat(True)
     w.pause_chat(False)
     settle(app, w)
-    assert w.view.follow and in_step(w) and w.view.document().revision() == revision
+    assert w.view.follow and in_step(w) and [row.version for row in w.view.rows] == versions
 
 
 def test_returning_adds_only_the_missed_lines_in_order(window, app):

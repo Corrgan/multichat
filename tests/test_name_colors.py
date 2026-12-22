@@ -24,8 +24,9 @@ def _contrast(a: str, b: str) -> float:  # independent of the code under test
 
 
 def _name_color(view, message) -> str:
-    view.rebuild(view.items([message]))
-    return re.search(r"color:\s*(#[0-9a-fA-F]{6})[^\"]*\">" + message.user, view.toHtml()).group(1)
+    view.rebuild([message])
+    view.place()
+    return view.rows[0].doc.find(message.user).charFormat().foreground().color().name()
 
 
 COLORS = ["#0000ff", "#000000", "#8a2be2", "#b22222", "#008000", "#00008b"]

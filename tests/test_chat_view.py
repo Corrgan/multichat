@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Emote images: scaled once, animated GIFs play, bounded cache, size limit."""
 import pytest
+from chat_lines import drawn, lay_out, place_of, reading
 from PyQt6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QPoint, QPointF, Qt, QUrl
-from PyQt6.QtGui import QColor, QImage, QTextCursor
+from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtNetwork import QNetworkReply
 from PyQt6.QtWidgets import QApplication
 from test_image_limits import ControlledReply
@@ -77,47 +78,36 @@ def test_drawn_icons_are_not_empty():
     assert not icons.icon("user").isNull()
 
 
-def test_evicted_images_leave_the_document(app, monkeypatch):
-    """The image limit covers the document's copies too, not only the dict."""
-    from PyQt6.QtCore import QUrl
-    from PyQt6.QtGui import QImage, QTextDocument
-
-    from multichat.ui import chat_view
-
+def test_evicted_images_leave_the_documents(app, monkeypatch):
+    """The image limit covers the documents of the lines too, not only the dict."""
     monkeypatch.setattr(chat_view, "MAX_CACHED", 3)
-    v = chat_view.ChatView()
-    T = QTextDocument.ResourceType.ImageResource.value
+    v = ChatView()
+    monkeypatch.setattr(v._images, "request", lambda key: True)
     big = QImage(400, 400, QImage.Format.Format_ARGB32)
-    for i in range(5):
-        v._store(f"https://example.invalid/{i}.png", big)
+    urls = [f"https://example.invalid/{i}.png" for i in range(5)]
+    for i, url in enumerate(urls):
+        v._store(url, big)
+        v.append_many([(i + 1, f"<img src='{url}' height='22'>", None)])
+        lay_out(v)  # the line has shown its image
     assert len(v.cache) == 3
-    first = v.document().resource(T, QUrl("https://example.invalid/0.png"))  # asks loadResource again
-    assert first.size() == v.placeholder.size()
-    assert v.document().resource(T, QUrl("https://example.invalid/4.png")).size() == big.size()
-
+    first, last = (v.rows[i].doc.resource(chat_view.IMAGE_RES, QUrl(urls[i])) for i in (0, 4))
+    assert first.size() == v.placeholder.size() and last.size() == big.size()
+    v.close()
 
 
 def test_name_links_find_their_message_without_unique_urls(app):
-    """One text format per message (unique "msg:<uid>" links) made memory grow with every
-    message – the links are all "msg:" now and the clicked line tells the message."""
-    from PyQt6.QtGui import QTextCursor
-
+    """The links are all "msg:", the clicked line tells the message."""
     from multichat.chat.models import ChatMessage
 
     v = ChatView()
     v.resize(600, 400)
-    v.document().setMaximumBlockCount(50)
+    v.max_lines = 50
     msgs = [ChatMessage("twitch", "c", f"user{i}", f"text {i}") for i in range(500)]
     for k in range(0, 500, 25):
         v.append_many(v.items(msgs[k:k + 25]))
-    # text formats don't grow with the number of messages (images do – see COMPACT_AFTER)
-    assert len([f for f in v.document().allFormats() if not f.isImageFormat()]) < 40
     v.show()
-    app.processEvents()
-    block = v.document().lastBlock()
-    cur = QTextCursor(block)
-    cur.setPosition(block.position() + block.text().index("user499") + 2)
-    pos = v.cursorRect(cur).center()
+    drawn(v)
+    pos = place_of(v, msgs[-1].uid, "user499", 2)
     assert v.message_at(pos).toString() == f"msg:{msgs[-1].uid}"
     hits = []
     v.name_clicked.connect(lambda url: hits.append(url.toString()))
@@ -132,50 +122,51 @@ def test_name_links_find_their_message_without_unique_urls(app):
     assert hits == [f"msg:{msgs[-1].uid}"]
 
 
-def test_view_is_compacted_after_many_lines(app, monkeypatch):
-    """Qt keeps one format per inserted image until clear() – the view asks for a rebuild."""
+def test_nothing_is_left_of_lines_that_are_gone(app, monkeypatch):
+    """Qt keeps the formats of everything a document ever contained: here they go with the line."""
+    import gc
+
     from multichat.chat.models import ChatMessage
+    from multichat.ui import chat_surface
 
-    monkeypatch.setattr(chat_view, "COMPACT_AFTER", 100)
+    monkeypatch.setattr(chat_surface, "KEEP_DOCUMENTS", 30)
     v = ChatView()
-    v.document().setMaximumBlockCount(50)
-    msgs = [ChatMessage("twitch", "c", f"user{i}", f"text {i}") for i in range(150)]
-    v.append_many(v.items(msgs[:100]))
-    assert not v.needs_compaction
-    v.append_many(v.items(msgs[100:]))
-    grown = len(v.document().allFormats())
-    assert v.needs_compaction and grown > 100
-    v.rebuild(v.items(msgs[-50:]))
-    assert not v.needs_compaction and len(v.document().allFormats()) < grown / 2
+    v.resize(400, 200)
+    v.max_lines = 80
+    msgs = [ChatMessage("twitch", "c", f"user{i}", f"text {i}", badges=("vip",)) for i in range(600)]
+    v.show()
+    for k in range(0, 600, 20):
+        v.append_many(msgs[k:k + 20])
+        lay_out(v)
+        for m in msgs[k:k + 5]:
+            v.update_messages([m])
+        lay_out(v)
+    assert len(v.rows) == len(v._by_uid) == 80 and len(v._documents) <= 50
+    assert all((row.doc is not None) == (row in v._documents) for row in v.rows)
+    assert max(len(row.doc.allFormats()) for row in v._documents) < 15
+    gc.collect()
+    documents = [o for o in gc.get_objects() if isinstance(o, chat_surface.LineDocument) and o._view is v]
+    assert len(documents) <= 50
+    v.close()
 
 
-def test_compaction_preserves_paused_wrapped_line_and_message_ids(app, monkeypatch):
-    monkeypatch.setattr(chat_view, "COMPACT_AFTER", 200)
+def test_updates_preserve_paused_wrapped_line_and_message_ids(app):
     v = ChatView()
     v.resize(380, 250)
     items = [(i, f"<img src='mcicon:user'> user{i}: " + "wrapped text " * 12, None) for i in range(80)]
     v.append_many(items)
     v.show()
-    app.processEvents()
+    drawn(v)
     bar = v.verticalScrollBar()
     bar.setValue(bar.maximum() // 2 + 11)
     assert not v.follow
-    anchor = v._read_anchor()
+    anchor = reading(v)
     text = v.toPlainText()
     for _ in range(140):
         v.update_messages([items[3]])
-    assert v.needs_compaction
-    grown = len(v.document().allFormats())
-    v.compact()
-    assert not v.needs_compaction and len(v.document().allFormats()) < grown
-    assert v.toPlainText() == text and v._read_anchor()[:3] == anchor[:3]
-    assert not v.follow
-    block = v.document().firstBlock()
-    ids = []
-    while block.isValid():
-        ids.append(block.userState())
-        block = block.next()
-    assert ids == list(range(80))
+    drawn(v)
+    assert v.toPlainText() == text and reading(v) == anchor
+    assert not v.follow and v.shown_uids() == list(range(80))
     v.close()
 
 
@@ -185,13 +176,13 @@ def test_rebuild_anchors_to_message_after_earlier_lines_are_trimmed(app):
     items = [(i, f"user{i}: " + "wrapped text " * 8, None) for i in range(100)]
     v.append_many(items)
     v.show()
-    app.processEvents()
+    drawn(v)
     bar = v.verticalScrollBar()
     bar.setValue(bar.maximum() // 2 + 7)
-    anchor = v._read_anchor()
+    anchor = reading(v)
     assert not v.follow and anchor[0] > 20
     v.rebuild(items[20:])
-    assert v._read_anchor()[:3] == anchor[:3]
+    assert reading(v) == anchor
     v.close()
 
 
@@ -242,7 +233,8 @@ def test_transient_image_failure_expires_and_refreshes_existing_line(app, monkey
     assert v.toPlainText() == "Kappa"
     requests[-1].finished.emit()
     assert key in v.cache and key not in v.failed and len(rendered) == 2
-    assert key in v.toHtml() and "Kappa" not in v.toPlainText()
+    lay_out(v)
+    assert v.rows[0].pictures == {key} and v.toPlainText() == "\ufffc"
     v.close()
 
 
@@ -273,7 +265,8 @@ def test_image_that_never_loads_leaves_an_idle_chat_alone(app, monkeypatch):
     requests[0].finished.emit()
     app.processEvents()
     assert signals == ["failed"] and v.toPlainText() == "Kappa"
-    shown = v.toHtml()
+    drawn(v)
+    shown = v.rows[0].version
     waits = []
     for _attempt in range(8):
         waits.append(v.failed[key] - now[0])
@@ -284,7 +277,7 @@ def test_image_that_never_loads_leaves_an_idle_chat_alone(app, monkeypatch):
         requests[-1].finished.emit()
         app.processEvents()
     assert len(requests) == 9  # it is still tried …
-    assert signals == ["failed"] and v.toHtml() == shown  # … but the chat stays as it is
+    assert signals == ["failed"] and v.rows[0].version == shown  # … but the chat stays as it is
     # less and less often
     assert waits[:3] == pytest.approx([30, 60, 120]) and waits[-1] == pytest.approx(chat_view.IMAGE_RETRY_MAX_SECONDS)
     v.close()
@@ -335,19 +328,9 @@ def test_emote_tooltip_shows_what_you_type(app):
     url = "https://cdn.7tv.app/emote/abc/2x.webp"
     m = ChatMessage("twitch", "examplechan", "Viewer", "hi KEKW", parts=[("text", "hi ", ""), ("emote", url, "KEKW")])
     v.append_many(v.items([m]))
-    app.processEvents()
-    # find the emote in the document and point the mouse at its middle
-    doc = v.document()
-    cur = QTextCursor(doc)
-    pos = None
-    for p in range(1, doc.characterCount()):
-        cur.setPosition(p)
-        if cur.charFormat().isImageFormat() and cur.charFormat().toImageFormat().name() == url:
-            cur.setPosition(p - 1)
-            r = v.cursorRect(cur)
-            pos = QPoint(r.x() + v.emote_h // 2, r.y() + r.height() // 2)
-            break
-    assert pos is not None
+    drawn(v)
+    # point the mouse at the middle of the emote
+    pos = place_of(v, m.uid, "hi ", 3) + QPoint(v.emote_h // 2, 0)
     assert v.emote_tip_at(pos) == "KEKW\n7TV"
     assert v.emote_tip_at(QPoint(590, 290)) is None  # empty space: no tooltip
     # the tooltip comes on the mouse move itself (no Qt wake-up delay) and goes as soon as the mouse leaves the emote

@@ -4,6 +4,7 @@ import asyncio
 import os
 
 import pytest
+from chat_lines import background, drawn
 from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
@@ -541,17 +542,19 @@ def test_deletion_updates_single_lines(window):
         w.add_message(m)
     w._flush_messages()
     w._render_now()
-    blocks = w.view.document().blockCount()
+    blocks = len(w.view.shown_uids())
     called = []
     w.render_all = lambda: called.append(1)  # must not be needed
     w.apply_deletion(Deletion("twitch", msg_id="m150"))
-    assert not called and w.view.document().blockCount() == blocks
+    assert not called and len(w.view.shown_uids()) == blocks
     text = w.view.toPlainText()
     assert "text 150 (deleted)" in text and "text 149" in text and "text 151 (deleted)" not in text
     # the alert line keeps its highlight when it changes
     raid = msgs[-1]
     w.view.update_messages(w.view.items([raid]))
-    assert w.view.document().lastBlock().blockFormat().background().color().name() != "#000000"
+    w.show()
+    drawn(w.view)
+    assert background(w.view, raid.uid) and not background(w.view, msgs[-2].uid)
 
 
 def test_watchdog_reports_stalls(window, caplog):

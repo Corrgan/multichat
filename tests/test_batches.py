@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bans, images and translations of one batch change their lines together, and lose nothing by it."""
 import pytest
+from chat_lines import lay_out, reading
+from chat_lines import lines as lines_of
 from PyQt6.QtNetwork import QNetworkAccessManager
 from PyQt6.QtTest import QTest
 from test_chat_view import png
@@ -28,7 +30,7 @@ def window(base_window, monkeypatch):
     for v in w.views():
         update = v.update_messages
         monkeypatch.setattr(v, "update_messages",
-                            lambda items, *, gathered=False, u=update: (w.updates.append(len(items)), u(items, gathered=gathered))[1])
+                            lambda items, u=update: (w.updates.append(len(items)), u(items))[1])
     return w
 
 
@@ -48,8 +50,7 @@ def deliver(w, *events):
 
 
 def lines(w):
-    document = w.view.document()
-    return [document.findBlockByNumber(i).text() for i in range(document.blockCount())]
+    return lines_of(w.view)
 
 
 def struck(w):
@@ -121,26 +122,36 @@ def test_reading_position_stays_when_lines_above_change_height(window):
     bar = w.view.verticalScrollBar()
     bar.setValue(bar.maximum() // 2)
     assert not w.view.follow
-    anchor, height = w.view._read_anchor(), w.view.document().size().height()
+    lay_out(w.view)
+    anchor, height = reading(w.view), bar.maximum()
     deliver(w, *(ban(f"U{i}") for i in range(100)))
-    assert w.view.document().size().height() > height  # " (deleted)" took another row in some of them
-    assert w.view._read_anchor()[:3] == anchor[:3] and not w.view.follow
+    lay_out(w.view)
+    assert bar.maximum() > height  # " (deleted)" took another row in some of them
+    assert reading(w.view) == anchor and not w.view.follow
 
 
-# ---- update_messages(gathered=True) ---------------------------------------------- #
+# ---- update_messages --------------------------------------------------------------- #
 @pytest.mark.parametrize("changed", [[0], [0, 199], [3, 4, 5, 90, 91, 170], list(range(0, 200, 61)), list(range(200))])
-def test_gathered_update_gives_the_same_document(app, changed):
-    views = []
-    for gathered in (False, True):
+def test_update_gives_the_same_chat_as_drawing_it_anew(app, changed):
+    items = [(i + 1, f"line {i}", None) for i in range(200)]
+    new = {i + 1: (i + 1, f"<b>changed {i}</b>", chat_view.MENTION_BG if i % 2 else None) for i in changed}
+    pictures = []
+    for updated in (True, False):
         v = ChatView()
-        v.append_many([(i + 1, f"line {i}", None) for i in range(200)])
-        items = [(i + 1, f"<b>changed {i}</b>", chat_view.MENTION_BG if i % 2 else None) for i in changed]
-        assert v.update_messages(items, gathered=gathered) == len(changed)
-        assert v.shown_uids() == list(range(1, 201)) and v.inserted == 200 + len(changed)
-        views.append(v)
-    assert views[0].toHtml() == views[1].toHtml()
-    for v in views:
+        v.resize(400, 300)
+        v.show()
+        v.append_many(items if updated else [new.get(item[0], item) for item in items])
+        lay_out(v)
+        if updated:
+            assert v.update_messages(list(new.values())) == len(changed)
+            lay_out(v)
+        assert v.shown_uids() == list(range(1, 201))
+        shown = [v.viewport().grab().toImage()]
+        v.verticalScrollBar().setValue(0)
+        shown.append(v.viewport().grab().toImage() if v.place() is None else None)
+        pictures.append((v.toPlainText(), v.verticalScrollBar().maximum(), shown))
         v.close()
+    assert pictures[0] == pictures[1]
 
 
 # ---- images ---------------------------------------------------------------------- #
@@ -176,13 +187,12 @@ def test_a_returned_image_is_laid_out_once_at_its_real_size(window):
     assert not v._relayout.isActive()  # its line is rendered again anyway
     settle(w)
 
-    def width():
-        v.document().size()
-        return v.document().firstBlock().layout().lineAt(0).naturalTextWidth()
-
-    shown = width()
-    v.document().markContentsDirty(0, v.document().characterCount())
-    assert "Name0" not in v.toPlainText() and shown == width() and w.updates == [1, 1]
+    row = v.rows[0]
+    shown = row.doc.firstBlock().layout().lineAt(0).naturalTextWidth()
+    row.doc = None  # laid out anew: no other width comes out
+    lay_out(v)
+    assert "Name0" not in v.toPlainText() and w.updates == [1, 1]
+    assert shown == row.doc.firstBlock().layout().lineAt(0).naturalTextWidth()
 
 
 def test_image_lines_of_a_scrolled_up_view_and_platform_icons(window):
@@ -223,7 +233,7 @@ def test_translations_of_one_answer_change_their_lines_once(window):
     for i, m in enumerate(msgs):
         n = i % 30
         assert m.translation == (f"translated {n}" if n < 28 else "")
-        assert shown[i].split(": ", 1)[1] == (f"translated {n}\u2028text {n}" if n < 28 else f"text {n}")
+        assert shown[i].split(": ", 1)[1] == (f"translated {n}\ntext {n}" if n < 28 else f"text {n}")
     assert t.cache[keys[29]] == ""
 
 

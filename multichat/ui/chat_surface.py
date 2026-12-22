@@ -375,6 +375,7 @@ class ChatSurface(QListView):
                 self._outdate(row)
                 done += 1
         if done:
+            self._tops_known = None  # highlighted lines take more room
             self._changed()
         return done
 
@@ -413,6 +414,7 @@ class ChatSurface(QListView):
         return max(1, ceil(chars * self._char_width / max(50, self.viewport().width() - 2 * MARGIN))) * self._line_height
 
     def _markup(self, row: Row) -> str:
+        before = row.bg
         if row.html is None and not row.broken:
             try:
                 row.html, row.bg = self.render_row(row)
@@ -421,6 +423,8 @@ class ChatSurface(QListView):
                 row.broken = True
         if row.html is None:  # without any extras
             row.html, row.bg = html.escape(f"{row.message.user}: {row.message.text}"), None
+        if row.bg != before:
+            self._tops_known = None
         return row.html
 
     def _build(self, row: Row) -> None:
@@ -634,7 +638,7 @@ class ChatSurface(QListView):
         self._deadline = time.perf_counter() + budget
         try:
             count = len(self.rows)
-            for row in self._near():
+            for row in reversed(self._near()):  # images are asked for in this order, too
                 if row.doc is None or row.width != self.viewport().width():
                     self._build(row)
             while self._unmeasured < count:
@@ -800,6 +804,12 @@ class ChatSurface(QListView):
 
     def scroll_to_bottom(self) -> None:
         self._set_follow(True)
+        if not self.follow:  # paused: to the end, but it does not move on
+            self._reading = None
+        self._internal += 1
+        self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
+        self._internal -= 1
+        self._bar_value = self.verticalScrollBar().value()
         self._changed()
 
     def _on_scroll(self, value: int) -> None:
