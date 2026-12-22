@@ -197,6 +197,7 @@ class MpvWidget(QOpenGLWidget):
         self.idle = True
         try:
             self.player.observe_property("idle-active", self._on_idle)
+            self.player.event_callback("start-file", "end-file")(self._on_file_event)
             self.player.observe_property("paused-for-cache", self._on_stall)
             self.player.observe_property("height", self._on_height)
             self.player.observe_property("video-params/aspect", self._on_aspect)
@@ -214,6 +215,15 @@ class MpvWidget(QOpenGLWidget):
 
     def _on_idle(self, _name, value) -> None:
         self.idle = bool(value)
+
+    def _on_file_event(self, event) -> None:
+        """A stream that fails at once can be over before mpv reports "idle-active" as no longer
+        true – then nothing changed for mpv and no report comes. Its end is always an event of
+        its own (reasons: stopped or replaced by us, redirected to another address – not idle)."""
+        if event.event_id.value == mpv.MpvEventID.START_FILE:
+            self.idle = False  # an end reported just now was the previous stream's
+        elif event.data.reason in (mpv.MpvEventEndFile.EOF, mpv.MpvEventEndFile.ERROR):
+            self.idle = True
 
     def _on_stall(self, _name, value) -> None:
         self.stalls.append((time.monotonic(), bool(value)))

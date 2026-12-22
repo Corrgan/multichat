@@ -2,6 +2,7 @@
 """Video tiles: starting, stopping and reloading. The player is a stand-in that notes what it
 is told (test_mpv_* at the end use the real libmpv); no stream lookup, no network."""
 import asyncio
+import os
 import time
 from collections import deque
 
@@ -9,7 +10,7 @@ import pytest
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from multichat.video import streams, tiles
+from multichat.video import player, streams, tiles
 
 
 @pytest.fixture(scope="module")
@@ -201,3 +202,39 @@ def test_low_resources_switches_automatic_off(make_panel):
     tile.set_low_resources(False)  # opened again at the level it had, and "Automatic" works on
     stall_twice()
     assert panel.lookups == [("a", "360p"), ("a", "720p"), ("a", "480p")]
+
+
+@pytest.fixture
+def mpv_widget(app):
+    if not player.load_mpv():
+        if os.environ.get("MULTICHAT_REQUIRE_MPV") == "1":
+            pytest.fail("libmpv is required in this test environment")
+        pytest.skip("libmpv unavailable")
+    widget = player.MpvWidget()
+    yield widget
+    widget.shutdown()
+
+
+def wait_until(condition, seconds=5.0):
+    end = time.monotonic() + seconds
+    while not condition() and time.monotonic() < end:
+        time.sleep(0.01)
+    return condition()
+
+
+def test_mpv_reports_a_stream_that_failed_at_once(mpv_widget):
+    """mpv sometimes never reports "idle-active" when a stream is over at once (about 3 of 100
+    tries) – the tile then stayed "live" without a picture. Here that report never comes."""
+    widget = mpv_widget
+    widget.player.unobserve_property("idle-active", widget._on_idle)
+    widget.play("/does/not/exist.mp4")
+    assert not widget.idle
+    widget._load("/does/not/exist.mp4", {})  # play() itself waits for the window's OpenGL context
+    assert wait_until(lambda: widget.idle)
+
+    read, write = os.pipe()  # a pipe without data, still open: loading
+    widget._load(f"fdclose://{read}", {})
+    assert wait_until(lambda: not widget.idle)
+    widget._load("/does/not/exist.mp4", {})  # replaced: only the end of the new one counts
+    os.close(write)
+    assert wait_until(lambda: widget.idle)
