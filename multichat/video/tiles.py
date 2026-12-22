@@ -238,14 +238,17 @@ class VideoTile(QFrame):
         self.auto_timer.stop()
         self.state = "idle"
         self._release()
-        try:
-            self.video.player.command_async("stop")  # doesn't wait for mpv
-        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
-            pass
+        self._stop_player()
         self.stop_btn.setIcon(self.icon_play)
         self.set_status(_("stopped"))
         self._show_message(_("Stopped – ▶ starts the stream again"))
         log.info("Video %s: stopped", self.platform)
+
+    def _stop_player(self) -> None:
+        try:
+            self.video.player.command_async("stop")  # doesn't wait for mpv
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
+            pass
 
     def toggle_stop(self) -> None:
         if self.state == "idle":
@@ -309,6 +312,7 @@ class VideoTile(QFrame):
         nxt = time.strftime("%H:%M", time.localtime(time.time() + delay))
         text = _("offline") if kind == "offline" else _("Error: {error}").format(error=data)
         self.state = "offline"
+        self._stop_player()  # a reload that failed: the old stream would play on, unseen but heard
         self.set_status(text)
         self._show_message(f"{text}\n\n" + _("next attempt at {time}").format(time=nxt))
         self.retry.start(delay * 1000)
