@@ -185,6 +185,40 @@ def bring_to_front(win) -> None:
     QApplication.alert(win)
 
 
+def close_on_signals(win) -> None:
+    """Ctrl+C in the terminal and SIGTERM (logging out, `kill`) close the window like its close button:
+    settings and notes are saved, connections and videos stopped.
+
+    Python runs signal handlers only between its own instructions – with Qt waiting for events that can
+    take any time. The byte Python writes into the socket at the signal itself wakes Qt up at once."""
+    import signal
+    import socket
+
+    from PyQt6.QtCore import QSocketNotifier
+
+    reader, writer = socket.socketpair()
+    reader.setblocking(False)
+    writer.setblocking(False)
+    notifier = QSocketNotifier(reader.fileno(), QSocketNotifier.Type.Read, win)
+
+    def wake() -> None:
+        try:
+            received = reader.recv(64)
+        except OSError:
+            return
+        if not {signal.SIGINT, signal.SIGTERM} & set(received):  # some other signal with a Python handler
+            return
+        log.info("Asked to end by signal %d", received[0])
+        win.close()
+        QApplication.quit()  # also when a dialog is open
+
+    notifier.activated.connect(wake)
+    win._signal_sockets = (reader, writer)  # they live as long as the window
+    signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, lambda _number, _frame: None)  # the work is done in wake()
+
+
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "--component-probe":
         from .core.component_probe import main as component_probe
@@ -237,4 +271,5 @@ def main() -> None:
         instance.raise_requested.connect(lambda: bring_to_front(win))
         app.aboutToQuit.connect(instance.release)
     win.show()
+    close_on_signals(win)
     sys.exit(app.exec())
