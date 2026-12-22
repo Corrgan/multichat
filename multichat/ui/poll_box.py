@@ -159,6 +159,13 @@ class PollBox(QWidget):
                 card.tick()
         self.setVisible(bool(self.cards))
 
+    def keep_only(self, sources: set[str]) -> None:
+        """The group's channels changed (or it was emptied for reuse): cards of other channels go."""
+        for key in [k for k in self.cards if k[0] not in sources]:
+            self._remove(key)
+        self.hidden = {k for k in self.hidden if k[0] in sources}
+        self.setVisible(bool(self.cards))
+
     def close_card(self, key: tuple) -> None:
         self.hidden.add(key)
         self._remove(key)

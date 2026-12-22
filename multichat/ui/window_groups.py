@@ -258,6 +258,7 @@ class GroupsMixin:
         # blocked the window for ~0.3 s (GPU decoder teardown on the UI thread).
         panel.hide()
         panel.reset(len(self.panels))
+        panel.poll_box.keep_only(set())
         if panel.video is not None:
             panel.video.set_entries([], shown=False)
             panel.video.forget(set())  # stopped, kept for reuse
@@ -457,6 +458,7 @@ class GroupsMixin:
         for panel in self.panels:
             for key in panel.keys():  # noqa: SIM118 – GroupPanel.keys() is a method, not a dict
                 self._route.setdefault(key, []).append(panel)
+            panel.poll_box.keep_only(panel.keys())  # a click there would vote in a channel the group doesn't have
             if panel.video is not None:
                 panel.video.forget(panel.keys())  # tiles of channels the group doesn't have any more
         self.message_log.regroup(self.panels_for)  # history counted under the new routing
