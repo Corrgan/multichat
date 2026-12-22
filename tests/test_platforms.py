@@ -130,3 +130,20 @@ def test_web_vote_requests_per_platform():
     rt["youtube"].web_vote(web, NS(kind="poll", id="y1", channel="v"), "x", 2, 0)
     assert rt["youtube"].web_vote(web, NS(kind="prediction", id="y2", channel="v"), "x", 0, 9) is None
     assert calls == [("tp", "p1", "o1"), ("tb", "e1", "o2", 50), ("yp", "v", "y1", 2)]
+
+
+def test_the_docs_name_all_scopes_and_cookies():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    guide = (root / "docs" / "LOGIN.md").read_text(encoding="utf-8")
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    for key in platforms.KEYS:
+        platform = platforms.get_platform(key)
+        for scope in platform.runtime().Account.scopes.split():
+            assert f"`{scope}`" in guide, scope
+        domain, names = platform.web_cookies
+        for name in names or ():
+            assert f"`{name}`" in readme, name
+        if names is None:  # all of the site's cookies are kept – the README must say so
+            assert domain.lstrip(".") in readme.split("**all** cookies of", 1)[1].splitlines()[0]

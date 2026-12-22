@@ -167,7 +167,7 @@ docs/                 additional documentation
 - **View → Chat font size** (Ctrl + / Ctrl − / Ctrl 0) makes the chat text and emotes larger, e.g. to read it from further away. Only the chat changes, not the rest of the window.
 - **Input line at the bottom:** send to one platform or to all you're logged in to.
 - Settings: `~/.config/multichat/config.json` (readable only by you).
-- Logins and the client secrets of your developer apps are stored in the system keyring (KWallet, GNOME Keyring, KeePassXC … via the Secret Service API). Without one, they go to `tokens.json` / `apps.json` next to the settings, readable only by you. `MULTICHAT_SECRETS=file` forces the files; the log and `--selftest` show which storage is used. Data from older versions is moved into the keyring automatically.
+- Logins and the client secrets of your developer apps are stored in the system keyring (KWallet, GNOME Keyring, KeePassXC … via the Secret Service API). Without one, they go to `tokens.json` / `apps.json` next to the settings, readable only by you. `MULTICHAT_SECRETS=file` forces the files; the log and `--selftest` show which storage is used. Data from older versions is moved into the keyring automatically. If the keyring is locked or missing for a while, changes go to the files and are merged into it at the next start with it.
 - `MULTICHAT_SECRETS=keyring` prevents plaintext fallback. If the wallet cannot save a logout, the app removes the in-memory session and warns that the account may return after restarting; it does not report a durable logout as successful.
 - Chat ingestion is bounded before GUI delivery and processed fairly across sources. When overloaded, dropped events are counted and reported; debug statistics separately count lost moderation events, which can leave the local display incomplete. Temporary image failures retry after a delay instead of hiding the emote until restart.
 - Scrolling up pauses incoming lines without replacing the passage you are reading, including during bulk moderation updates. Visible messages still receive deletions and updates. Return to the bottom with the jump button to catch up with current chat.
@@ -274,7 +274,10 @@ the channel points.
 The platforms have no interface for viewers to vote, so MultiChat does what their websites do, with your
 **website login**: **Take over login** reads it from a browser on this computer where you are logged in
 (Firefox, Chrome, Chromium, Brave, Edge, Vivaldi, Opera – the same way as yt-dlp's `--cookies-from-browser`) and
-keeps only the cookies a vote needs in the system keyring. It is **off by default**:
+keeps its cookies with your other logins in the system keyring (without one: `web.json` next to the settings, readable
+only by you). For Twitch these are four cookies (`auth-token`, `login`, `persistent`, `unique_id`), for Kick and YouTube
+**all** cookies of kick.com and youtube.com – treat them like a password. **Forget** deletes them. It is
+**off by default**:
 
 - the platforms don't allow it in their terms – in the worst case they can restrict your account,
 - it stops working when a website changes,
