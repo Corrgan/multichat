@@ -7,7 +7,7 @@ import html
 import time
 
 from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QPalette
 from PyQt6.QtWidgets import (
     QDockWidget,
     QFormLayout,
@@ -25,6 +25,7 @@ from ...chat.models import ChatMessage
 from ...core.i18n import _
 from ...platforms import display_name, get_platform
 from .. import icons
+from ..colors import readable
 from .actions import ModActions
 from .store import HISTORY_PER_USER
 from .util import profile_url, role_label, since_text
@@ -221,7 +222,8 @@ class UserCard(QDockWidget):
     # ---- content ---------------------------------------------------------- #
     def show_user(self, m: ChatMessage) -> None:
         self.msg = m
-        color = m.color or get_platform(m.platform).color
+        window = self.palette().color(QPalette.ColorRole.Window).name()  # light or dark, the system's choice
+        color = readable(m.color or get_platform(m.platform).color, window)
         self.title.setText(f"<span style='font-size:16px;font-weight:bold;color:{color}'>{html.escape(m.user)}</span>"
                            f" <span style='color:#888'>· {display_name(m.platform)} · {html.escape(m.channel)}</span>")
         self.setWindowTitle(_("User card") + f" – {m.user} · {display_name(m.platform)} · {m.channel}")
@@ -239,6 +241,12 @@ class UserCard(QDockWidget):
         self._info_req += 1
         req = self._info_req
         self.mod.user_info(m, lambda info: self._show_info(req, info))
+
+    def reload_info(self) -> None:
+        """Asks the platform again; "…" until it has answered."""
+        for key in ("created", "following", "sub", "banned"):
+            self.info_labels[key].setText("…")
+        self._load_info(self.msg)
 
     def account_changed(self, platform: str) -> None:
         if self.msg and self.msg.platform == platform:

@@ -38,6 +38,7 @@ class ModActions(QObject):
         self.selected: ChatMessage | None = None  # latest message in the selected user's channel
         self.card = None  # UserCard, created on first use
         self._info: dict[tuple, tuple[float, dict]] = {}
+        self._info_changes: dict[tuple, int] = {}  # user in a channel → moderation actions since the start
         self._account_gen: dict[str, int] = {}
 
     # ---- incoming messages ---------------------------------------------- #
@@ -154,7 +155,8 @@ class ModActions(QObject):
         """Calls then(info) with the platform's facts about the user (cached a few minutes)."""
         generation = self._generation(m.platform)
         # Follow/subscription/ban facts depend on the channel as well as the viewer account.
-        key = (*self.history.context_key(m), generation)
+        context = self.history.context_key(m)
+        key = (*context, generation, self._info_changes.get(context, 0))  # answers from before an action don't count
         hit = self._info.get(key)
         if hit and hit[0] > time.monotonic():
             then(hit[1])
@@ -182,6 +184,15 @@ class ModActions(QObject):
             then(info)
 
         self.win.run(fetch(), then=done)
+
+    def forget_info(self, m: ChatMessage) -> None:
+        """What the platform said about this user is out of date (ban, unban …): the open card asks again."""
+        context = self.history.context_key(m)
+        self._info_changes[context] = self._info_changes.get(context, 0) + 1
+        self._info = {k: v for k, v in self._info.items() if k[:len(context)] != context}
+        card = self.card
+        if card and card.msg and card.isVisible() and self.history.context_key(card.msg) == context:
+            card.reload_info()
 
     # ---- actions ---------------------------------------------------------- #
     def moderate(self, msg: ChatMessage, action: str, seconds: int = 0) -> None:
@@ -222,6 +233,8 @@ class ModActions(QObject):
             self.notes.add_action(msg, entry)
             if ev:
                 self.win.apply_deletion(ev)
+            if action != "delete":
+                self.forget_info(msg)
             self.history_changed.emit()
 
         self.win.run(coro, then=done, label=label)

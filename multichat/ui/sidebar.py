@@ -125,6 +125,7 @@ class GroupSidebar(QWidget):
     new_folder = pyqtSignal()
     import_follows = pyqtSignal()
     watch_toggled = pyqtSignal(str, bool)  # group ID, on
+    folding_changed = pyqtSignal()  # a folder was opened or closed by hand
 
     def __init__(self) -> None:
         super().__init__()
@@ -136,8 +137,8 @@ class GroupSidebar(QWidget):
         self.tree.itemActivated.connect(self._double_clicked)
         self.tree.customContextMenuRequested.connect(self._context)
         self.tree.currentItemChanged.connect(lambda *_a: self._sync_watch_button())
-        self.tree.itemExpanded.connect(lambda it: self._expanded.__setitem__(it.data(0, ITEM_ID), True))
-        self.tree.itemCollapsed.connect(lambda it: self._expanded.__setitem__(it.data(0, ITEM_ID), False))
+        self.tree.itemExpanded.connect(lambda it: self._folded(it, True))
+        self.tree.itemCollapsed.connect(lambda it: self._folded(it, False))
         self.filter = QLineEdit(placeholderText=_("Search groups"))
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self._apply_filter)
@@ -168,6 +169,20 @@ class GroupSidebar(QWidget):
         lay.addWidget(self.filter)
         lay.addWidget(self.tree, 1)
         self.setMinimumWidth(160)
+
+    # ---- open and closed folders --------------------------------------------- #
+    def set_collapsed(self, ids: list[str]) -> None:
+        """The folders that are closed, from the settings (before the first rebuild)."""
+        self._expanded = dict.fromkeys(ids, False)
+
+    def collapsed(self) -> list[str]:
+        return [ident for ident, expanded in self._expanded.items() if not expanded]
+
+    def _folded(self, item: QTreeWidgetItem, expanded: bool) -> None:
+        if self.filter.text().strip():
+            return  # the search opens folders to show its hits: not the user's choice
+        self._expanded[item.data(0, ITEM_ID)] = expanded
+        self.folding_changed.emit()
 
     # ---- content ------------------------------------------------------------ #
     def rebuild(self, folders: list[tuple[str, str, list[GroupRow]]], selected: str = "") -> None:
@@ -352,7 +367,9 @@ class GroupSidebar(QWidget):
                 item.setHidden(hide)
                 shown += not hide
             folder.setHidden(bool(text) and not shown)
-            if text and shown:
+            if not text:
+                folder.setExpanded(self._expanded.get(folder.data(0, ITEM_ID), True))
+            elif shown:
                 folder.setExpanded(True)
 
     # ---- events -------------------------------------------------------------- #

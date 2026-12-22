@@ -36,6 +36,8 @@ from ..core.constants import BROWSER_UA
 from ..core.i18n import _
 from ..platforms import all_platforms, get_platform
 from . import icons, image_io
+from .colors import readable
+from .copytext import selection_mime
 from .image_io import QUEUE_FULL, ImageCache, ImageTransfers, raster_reader, read_scaled
 from .widgets import plain_text
 
@@ -77,6 +79,8 @@ FAILURE_NOTIFY_BATCH = 8
 # in memory even after the line scrolled out. After this many inserted lines the view is
 # rebuilt once (needs_compaction), which empties that list.
 COMPACT_AFTER = 8000
+CHAT_BG = "#18181b"
+SELECTED_BG = "#3a3a55"  # behind the selected user's name
 MENTION_BG = "#4d1b26"  # lines that name you (the account you are logged in with)
 KEYWORD_BG = "#173a47"  # lines with one of your highlight words (View → Highlight words)
 FIRST_BG = "#1d3a24"  # a chatter's first message (greenish), see ChatMessage.first_chat
@@ -872,13 +876,13 @@ class ChatView(QTextBrowser):
                 bg = FIRST_BG
             elif bg is None and self.keyword_hit(m):
                 bg = KEYWORD_BG
-            out.append((m.uid, self.message_html(m), bg))
+            out.append((m.uid, self.message_html(m, bg), bg))
         return out
 
     # ---- Font size and selection ----------------------------------------- #
     def _apply_style(self) -> None:
         self.setStyleSheet(
-            f"QTextBrowser {{ background:#18181b; color:#efeff1; font-size:{self.font_px}px; border:none; }}"
+            f"QTextBrowser {{ background:{CHAT_BG}; color:#efeff1; font-size:{self.font_px}px; border:none; }}"
         )
 
     def set_font_px(self, px: int) -> None:
@@ -985,6 +989,9 @@ class ChatView(QTextBrowser):
             return True  # Qt's delayed tooltip: the emote tip is already shown on mouse move
         return super().viewportEvent(event)
 
+    def createMimeDataFromSelection(self):
+        return selection_mime(self.textCursor(), self.emote_codes)
+
     def contextMenuEvent(self, event) -> None:
         target = self.message_at(event.pos())
         if target is not None:
@@ -1009,10 +1016,9 @@ class ChatView(QTextBrowser):
         h = round(self.font_px * 1.1)
         return f"<img src='mcicon:{name}' width='{h}' height='{h}' align='middle'>"
 
-    def message_html(self, m: ChatMessage) -> str:
+    def message_html(self, m: ChatMessage, line_bg: str | None = None) -> str:
         platform = get_platform(m.platform)
         color, tag = platform.color, platform.tag
-        name_color = html.escape(m.color or "#b9a3e3", quote=True)
         ts = time.strftime("%H:%M", time.localtime(m.timestamp))
         body = "".join(self._part_html(p) for p in m.parts)
         if m.translation and not m.deleted:
@@ -1029,9 +1035,10 @@ class ChatView(QTextBrowser):
         roles = "".join(self.icon_html(r) for r in ROLE_ORDER if r in m.badges)
         roles = f"{roles}&nbsp;" if roles else ""
         selected = self.selected == (m.platform, user_key(m))
-        name_style = f"color:{name_color};font-weight:bold;text-decoration:none"
+        behind = SELECTED_BG if selected else line_bg or CHAT_BG
+        name_style = f"color:{readable(m.color or '#b9a3e3', behind)};font-weight:bold;text-decoration:none"
         if selected:
-            name_style += ";background:#3a3a55"
+            name_style += f";background:{SELECTED_BG}"
         name = f"<a href='msg:' style='{name_style}'>{html.escape(m.user)}</a>"  # see message_at()
         if m.first_chat:
             label = html.escape(_("NEW"))

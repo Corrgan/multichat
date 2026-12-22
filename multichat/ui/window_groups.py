@@ -330,6 +330,21 @@ class GroupsMixin:
         if self.width() < want:
             self.resize(want, self.height())
 
+    def switch_group(self, index: int) -> None:
+        """To the group of this tab (keyboard)."""
+        if not 0 <= index < len(self.panels):
+            return
+        if index != self.tabs.currentIndex():
+            self.tabs.setCurrentIndex(index)
+        elif self.side_by_side:  # side by side the active group can be another than the selected tab
+            self._tab_changed()
+
+    def step_group(self, step: int) -> None:
+        """To the next or previous group on screen (side by side) or tab, round the end."""
+        panels = self._side_panels() if self.side_by_side else self.panels
+        i = panels.index(self.active_panel())
+        self.switch_group(self.panels.index(panels[(i + step) % len(panels)]))
+
     def _tab_changed(self) -> None:
         if not self.side_by_side:
             self._show_panels()

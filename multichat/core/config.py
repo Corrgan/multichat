@@ -24,6 +24,7 @@ DEFAULT_ALERTS = {
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "multichat"
 CONFIG = CONF_DIR / "config.json"
 OVERLAY_PORT = 17564
+SIDEBAR_WIDTH = 230
 
 
 def write_private(path: Path, data: dict) -> None:
@@ -133,6 +134,8 @@ def load_config() -> dict:
         "groups": clean_groups(None, {}),
         "folders": [],  # [{"id", "name"}] – the sidebar's folders in their order (see organize)
         "sidebar": True,  # View → Group sidebar
+        "sidebar_width": SIDEBAR_WIDTH,
+        "collapsed_folders": [],  # IDs of the sidebar folders that are closed
         "active_group": 0,
         "side_by_side": False,
         "alerts": dict(DEFAULT_ALERTS),
@@ -178,6 +181,9 @@ def load_config() -> dict:
     cfg["groups"] = clean_groups(data.get("groups"), cfg["channels"])
     cfg["folders"] = clean_folders(data.get("folders"))
     cfg["sidebar"] = pick(data.get("sidebar"), True)
+    cfg["sidebar_width"] = max(160, min(2000, pick(data.get("sidebar_width"), SIDEBAR_WIDTH)))
+    cfg["collapsed_folders"] = [f for f in pick(data.get("collapsed_folders"), [])
+                                if isinstance(f, str) and _ID_RE.fullmatch(f)][:500]
     organize(cfg)
     cfg["active_group"] = max(0, min(len(cfg["groups"]) - 1, pick(data.get("active_group"), 0)))
     cfg["side_by_side"] = pick(data.get("side_by_side"), False)

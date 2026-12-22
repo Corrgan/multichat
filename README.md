@@ -9,7 +9,7 @@ Under [Releases](https://github.com/Corrgan/multichat/releases) there is a **Fla
 | | Flatpak | AppImage |
 |---|---|---|
 | Brings along | everything: Qt, mpv, FFmpeg, Deno for YouTube | Python, Qt and the app – everything else comes from the system |
-| You need | Flatpak with Flathub (fetches the KDE runtime once) | a desktop distribution with glibc ≥ 2.35 and OpenSSL 3, plus **libmpv** and **Node.js or Deno** for video (see below) |
+| You need | Flatpak with Flathub (fetches the KDE runtime once) | a desktop distribution with glibc ≥ 2.35 and OpenSSL 3, plus **libmpv** and, for YouTube video, **Node.js ≥ 22 or Deno ≥ 2.3** (see below) |
 | Good for | SteamOS, Bazzite, Fedora Atomic and other immutable systems; anyone who wants no setup | regular distributions (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch) – uses the system's graphics drivers, fonts, codecs and CA certificates |
 | Settings | `~/.var/app/io.github.Corrgan.MultiChat/` | `~/.config/multichat/` |
 
@@ -48,11 +48,12 @@ The AppImage deliberately leaves system libraries (C++ runtime, GLib, fonts, X11
 
 ## Requirements (AppImage only)
 
-The video tiles need **libmpv**, YouTube video additionally needs a **JavaScript runtime** (Node.js or Deno). Chat, moderation and the overlay work without them.
+The video tiles need **libmpv**, YouTube video additionally needs a **JavaScript runtime**: **Deno ≥ 2.3** or **Node.js ≥ 22** (yt-dlp refuses older ones). Chat, moderation and the overlay work without them.
 
 ```bash
-# Ubuntu/Debian
-sudo apt install libmpv2 nodejs
+# Ubuntu/Debian – their nodejs package can be too old (Debian 13: Node.js 20):
+# install Deno or a current Node.js from deno.com / nodejs.org
+sudo apt install libmpv2
 # Fedora (see below: RPM Fusion for Twitch/Kick)
 sudo dnf install mpv-libs nodejs
 # Arch
@@ -156,11 +157,12 @@ docs/                 additional documentation
 - **View → Highlight words …** takes a comma-separated list of your own words (game name, clip, bug …). Lines that contain one – as a whole word, any case, not your own messages – get their own background and count like mentions on a hidden group's tab.
 - **Click on a name** to select the user. The **action bar** above that group's chat then works on that user: user card, mention, delete their last message, timeout (1 min / 10 min / 1 h), ban, unban.
 - **Right-click a name** for the menu: user card, mention, copy text and the same moderation actions.
+- **Switching groups:** Ctrl+Tab / Ctrl+Shift+Tab go to the next or previous group, Ctrl+1 … Ctrl+9 to the group of that tab (**View → Switch group**).
 - **Moderation** menu: Ctrl+Shift+D deletes the selected user's last message, Ctrl+Shift+T times them out for 10 minutes, Ctrl+Shift+P pauses the chat (no scrolling) until pressed again. Without a selected user in a group on screen or without moderator rights the status bar says why.
 - **User card** (👤): roles, account age, followage (Twitch, Kick), subscription months (Kick), ban status (Kick), the user's recent messages, your moderation actions and your own notes. It opens as a window; the 📌 button docks it next to the chat (remembered). Notes and the action log are stored only on this computer in `~/.config/multichat/modnotes.json`.
 - **Moderation context:** the selected user and card retain their channel even when that user writes in another channel. The card, action bar and ban confirmation show the target channel; opening a different channel's message changes it explicitly. Cross-channel history labels each message's channel.
 - **Moderator check:** MultiChat asks Twitch which channels you moderate; on Kick and YouTube it knows your own channel. In addition, the badge on your own chat messages counts. Where you are known **not** to be a moderator, the moderation actions are hidden.
-- **Alerts:** subs, resubs, gifted subs, raids/hosts, bits/Kicks, Super Chats and memberships are shown with a headline and highlighted in the chat and in the OBS overlay. **View → Alerts …** turns each kind on or off and sets minimum values (e.g. bits from 100). The alert settings of the streamer (StreamElements, Streamlabs …) can't be read by other apps, so set values that match them. Events below the minimum are still shown, without highlight. Follows aren't part of the chat and are not shown.
+- **Alerts:** subs, resubs, gifted subs, raids/hosts, bits/Kicks, Super Chats and memberships are shown with a headline and highlighted in the chat and in the OBS overlay. **View → Alerts …** turns each kind on or off and sets minimum values (e.g. bits from 100). The alert settings of the streamer (StreamElements, Streamlabs …) can't be read by other apps, so set values that match them. Events below the minimum are still shown, without highlight. Twitch follows are shown too (logged in to Twitch, in your own channel and in channels you moderate), and new YouTube subscribers of your account if you turn on **Ask YouTube for new subscribers** there (off by default, only subscribers with a public subscription list); Kick follows are not shown.
 - **View → Quiet mode during raids/spam …** (off by default): choose the groups it applies to and the pace that switches it on (default 15 lines per second over 5 s, settable from 3 to 500). While it is on, only the broadcaster, moderators, VIPs, subscribers/members, alerts and other notices, and lines with mentions or highlight words are shown; it ends once the chat has stayed below 5 lines per second (a third of the set pace, if that is lower) for 30 s and says in the status bar how many lines were not shown. Each group measures its own pace; the OBS overlay, the user card's recent messages and the chat log keep everything.
 - **View → Save chat log on this computer** (off by default): one JSON-lines file per channel and day in `~/.local/state/multichat/chatlog/` (Flatpak: below `~/.var/app/io.github.Corrgan.MultiChat/`), readable only by you and deleted after 30 days – e.g. to find a clip moment or keep a moderation record: deleted messages, timeouts, bans and cleared chats get a line of their own (`"event": "deletion"` with the message or user ID). If the log can't be written, the status bar says so and MultiChat keeps trying. Nothing is uploaded. **View → Open chat log folder** opens it.
 - **Stream summary:** disconnecting a group (or **View → Disconnect everything**) shows what happened since its first message, as copyable text – duration, messages (per platform if there are several), different chatters, the most viewers at once, new subs/members, gifted subs, bits, Kicks, raids and Super Chats. An empty session shows nothing.

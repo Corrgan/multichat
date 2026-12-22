@@ -40,6 +40,9 @@ class FollowsMixin:
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         folder_id, new_name = dialog.target()
+        same = self.folder_named(new_name) if new_name else None
+        if same is not None:  # "a new folder" that exists: the groups go into that one
+            folder_id, new_name = same["id"], ""
         if new_name:
             folder_id = new_id()
             self.folders.append({"id": folder_id, "name": new_name[:40]})

@@ -496,5 +496,10 @@
   "NEW": "NEU",
   "{platform} rejects the client ID or secret of your developer app – please check them (Accounts → Set up developer apps). You stay logged in.": "{platform} lehnt Client-ID oder Secret deiner Entwickler-App ab – bitte prüfen (Konten → Entwickler-Apps einrichten). Du bleibst angemeldet.",
   "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform}: Die Anmeldung konnte nicht erneuert werden – MultiChat versucht es weiter, du bleibst angemeldet ({error})",
-  "Chat log could not be written: {error}": "Chat-Protokoll konnte nicht geschrieben werden: {error}"
+  "Chat log could not be written: {error}": "Chat-Protokoll konnte nicht geschrieben werden: {error}",
+  "Could not save the developer apps": "Die Entwickler-Apps konnten nicht gespeichert werden",
+  "A folder called “{name}” already exists": "Einen Ordner „{name}“ gibt es schon",
+  "Switch group": "Gruppe wechseln",
+  "Next group": "Nächste Gruppe",
+  "Previous group": "Vorherige Gruppe"
 }
