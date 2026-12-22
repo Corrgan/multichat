@@ -148,8 +148,8 @@ def log_system_info() -> None:
 
 
 def log_versions() -> None:
-    """The versions of the bundled modules and the JavaScript runtimes – from a thread, and only once
-    the window is drawn: importing the modules slows down everything else in the app meanwhile."""
+    """The versions of the bundled modules and the JavaScript runtimes. Takes ~0.7 s and slows down everything
+    else in the app (it imports the modules): in a thread, and only once the window is drawn."""
     def ver(mod: str) -> str:
         try:
             m = __import__(mod)
@@ -158,14 +158,9 @@ def log_versions() -> None:
         except Exception as e:  # noqa: BLE001
             return f"missing ({type(e).__name__})"
 
-    def details() -> None:
-        # importing yt-dlp/pytchat/curl_cffi only for their version and asking up to four JS runtimes for theirs
-        # took ~0.7 s on the Qt thread at every start; the same lines now arrive a moment later from a thread
-        log.info("Modules: websockets %s, aiohttp %s, curl_cffi %s, pytchat %s, yt-dlp %s",
-                 ver("websockets"), ver("aiohttp"), ver("curl_cffi"), ver("pytchat"), ver("yt_dlp"))
-        log.info("JavaScript runtimes (for YouTube video): %s", _js_runtimes())
-
-    threading.Thread(target=details, name="log-versions", daemon=True).start()
+    log.info("Modules: websockets %s, aiohttp %s, curl_cffi %s, pytchat %s, yt-dlp %s",
+             ver("websockets"), ver("aiohttp"), ver("curl_cffi"), ver("pytchat"), ver("yt_dlp"))
+    log.info("JavaScript runtimes (for YouTube video): %s", _js_runtimes())
 
 
 def _js_runtimes() -> str:

@@ -48,7 +48,7 @@ def _run_app(tmp_path, when_open: str) -> subprocess.CompletedProcess:
 
         for platform in main_window.all_platforms():
             platform.runtime().run_chat = platform.runtime().run_account_events = idle
-        app.log_versions = lambda: None
+        app.FirstFrame = lambda *_a: None  # nothing but what the test starts is running
 
         class Window(main_window.MainWindow):
             def show(self):

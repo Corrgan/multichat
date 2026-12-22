@@ -168,11 +168,12 @@ def test_building_the_window_starts_neither_thread(app, monkeypatch, request, ca
     with caplog.at_level("INFO"):
         logsetup.log_system_info()
         request.getfixturevalue("window")
-        assert not {"log-versions", "langid"} & set(started)
+        assert not [n for n in started if n in ("log-versions", "langid") or n.startswith("multichat-io-load")]
         assert "MultiChat" in caplog.text and "yt-dlp" not in caplog.text
 
-        logsetup.log_versions()  # what main() does after the first frame: the lines are still written
-        next(t for t in threading.enumerate() if t.name == "log-versions").join(60)
+        w = request.getfixturevalue("window")
+        w.translations.preload(then=logsetup.log_versions)  # what main() does after the first frame
+        w.translations._loader.shutdown()  # waits for it
     assert "yt-dlp" in caplog.text and "JavaScript runtimes" in caplog.text
 
 

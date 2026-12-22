@@ -61,6 +61,8 @@ class Translations:
         # by the user)
         self.held: deque = deque(maxlen=MAX_WAITING)
         self.loading: set[str] = set()  # "identifier", "engine": loaded or on the way
+        # one after the other: several threads at once keep Python's lock from the window for longer
+        self._loader = ThreadPoolExecutor(1, thread_name_prefix="multichat-io-load")
         self.engine_loaded = False  # imported – or known to be missing in this build
         self.timer = QTimer(win)
         self.timer.setSingleShot(True)
@@ -100,24 +102,26 @@ class Translations:
         return all(offline.installed(p) for s in sources for p in offline.route(s, i18n.current()))
 
     # ---- Loading --------------------------------------------------------- #
-    def preload(self) -> None:
-        """Once the window is drawn: what the first messages will need."""
+    def preload(self, then=None) -> None:
+        """Once the window is drawn: what the first messages will need, then then() in the same thread."""
         self._load("identifier")
         if not self.key and any(offline.installed(p) for p in offline.needed_pairs(self.languages(), i18n.current())):
             self._load("engine")
+        if then:
+            self._loader.submit(then)
 
     def _load(self, what: str) -> None:
         """In the background: each takes a few tenths of a second."""
-        if what in self.loading:
+        if what in self.loading or self.win._closing:
             return
         self.loading.add(what)
-        job = tr.load_identifier if what == "identifier" else offline.engine_available
 
         def loaded(_ok: bool = False) -> None:
             self.engine_loaded = self.engine_loaded or what == "engine"
             self._retry_held()
 
-        self.win.run(asyncio.to_thread(job), then=loaded, on_error=loaded, quiet=True)
+        future = self._loader.submit(tr.load_identifier if what == "identifier" else offline.engine_available)
+        future.add_done_callback(lambda f: self.win._deliver(loaded, None, loaded, f"loading the {what}", f, True))
 
     def _wait(self, m: ChatMessage, source: str | None, asked: bool) -> bool:
         """Whether this message has to wait for something that isn't loaded yet; it is kept then."""
@@ -248,6 +252,7 @@ class Translations:
         """Window closing: drop queued offline work (a running batch finishes in its thread)."""
         self.queue.clear()
         self.offline_pool.shutdown(wait=False, cancel_futures=True)
+        self._loader.shutdown(wait=False, cancel_futures=True)
 
     async def _fetch_offline(self, texts: list[str], lang: str, source: str):
         """Like _fetch, with the offline models in their worker thread (CPU work, seconds per batch)."""

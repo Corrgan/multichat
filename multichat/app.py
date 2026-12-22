@@ -193,6 +193,7 @@ class FirstFrame(QObject):
     A window that isn't drawn (started minimised) gets it after WAIT_MS."""
 
     WAIT_MS = 5000
+    SETTLE_MS = 300  # right after the first frame the window still has work of its own to do
 
     def __init__(self, win, then) -> None:
         super().__init__(win)
@@ -203,7 +204,7 @@ class FirstFrame(QObject):
     def eventFilter(self, win, event) -> bool:
         if event.type() == QEvent.Type.Paint:
             win.removeEventFilter(self)
-            QTimer.singleShot(0, self._go)  # after this event: then the frame is on the screen
+            QTimer.singleShot(self.SETTLE_MS, self._go)
         return False
 
     def _go(self) -> None:
@@ -289,6 +290,6 @@ def main() -> None:
     if instance is not None:
         instance.raise_requested.connect(lambda: bring_to_front(win))
         app.aboutToQuit.connect(instance.release)
-    FirstFrame(win, lambda: (win.translations.preload(), log_versions()))
+    FirstFrame(win, lambda: win.translations.preload(then=log_versions))
     win.show()
     leave(app, app.exec())
