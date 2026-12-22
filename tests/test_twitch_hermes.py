@@ -265,6 +265,24 @@ def test_taking_over_from_eventsub_announces_nothing_again(monkeypatch):
     run(scenario, monkeypatch)
 
 
+def test_hype_train_levels_in_your_own_channel():
+    """EventSub covers the hype trains there, so it has to bring the levels too, like Hermes elsewhere."""
+    lines = []
+    client = es.EventSubClient(None, lambda: {"twitch:me": "me"}, lambda ev, key: lines.append(ev.event_text))
+
+    def step(kind, level, tid="t1"):
+        client._notify(f"channel.hype_train.{kind}", {"broadcaster_user_login": "me", "id": tid, "level": level})
+
+    for kind, level in (("begin", 1), ("progress", 1), ("progress", 2), ("progress", 2), ("progress", 3), ("end", 3)):
+        step(kind, level)
+    assert lines == ["Hype Train started (level 1)", "Hype Train level 2", "Hype Train level 3", "Hype Train ended (level 3)"]
+    lines.clear()
+    step("progress", 4, "t2")  # running already when MultiChat connected
+    step("progress", 5, "t2")
+    assert lines == ["Hype Train level 5"]
+    assert es.SUBSCRIPTIONS["channel.hype_train.progress"] == ("2", True)
+
+
 def test_both_feeds_share_what_was_shown(monkeypatch):
     clients = []
 

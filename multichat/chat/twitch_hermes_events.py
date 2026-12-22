@@ -161,6 +161,8 @@ class HermesEvents:
             _remember(self.predictions, eid, status)
         elif sub_type == "channel.hype_train.begin":
             return self._train_line(eid, _int(event.get("level")) or 1, started=True)
+        elif sub_type == "channel.hype_train.progress":  # sent again and again: only a new level is a line
+            return self._train_line(eid, _int(event.get("level")), started=False)
         elif sub_type == "channel.hype_train.end":
             return text if self._train_over(eid) is not None else ""
         return text
