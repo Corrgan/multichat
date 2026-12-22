@@ -242,6 +242,12 @@ class UserCard(QDockWidget):
         req = self._info_req
         self.mod.user_info(m, lambda info: self._show_info(req, info))
 
+    def reload_info(self) -> None:
+        """Asks the platform again; "…" until it has answered."""
+        for key in ("created", "following", "sub", "banned"):
+            self.info_labels[key].setText("…")
+        self._load_info(self.msg)
+
     def account_changed(self, platform: str) -> None:
         if self.msg and self.msg.platform == platform:
             self._info_req += 1
