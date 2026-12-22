@@ -163,3 +163,42 @@ def test_remembered_messages_are_bounded(monkeypatch):
         read(monkeypatch, vid)
     assert [(key[1], list(ids)) for key, ids in youtube._shown.items()] == [
         ("vid0000000B", ["c", "d", "e"]), ("vid0000000C", ["c", "d", "e"])]
+
+
+DISABLED = page({"messageRenderer": {"text": {"runs": [{"text": "Chat is disabled for this live stream."}]}}})
+
+
+@pytest.mark.parametrize(("html", "expected"), [
+    (DISABLED, "no live chat: Chat is disabled for this live stream – checking again in {} s"),
+    (page({}), "live, but without a chat – checking again in {} s"),
+], ids=["disabled", "no-reason"])
+def test_live_stream_without_a_chat_says_so_and_asks_less_often(monkeypatch, html, expected):
+    requests = fake_youtube(monkeypatch, [html])
+    ids, statuses, waits = read(monkeypatch, "@examplechannel", rounds=5)
+    assert waits == [15, 30, 60, 120, 120] and requests == ["page"] * 5 and not ids
+    assert [s for s in statuses if "chat" in s] == [expected.format(n) for n in waits]
+    assert not any("stream ended" in s for s in statuses)
+
+
+def test_fixed_video_without_a_chat_gives_the_reason(monkeypatch):
+    fake_youtube(monkeypatch, [DISABLED])
+    assert read(monkeypatch, VID)[1][-1] == "no live chat: Chat is disabled for this live stream – checking again in 15 s"
+
+
+def test_another_stream_or_a_connected_chat_starts_the_delays_over(monkeypatch):
+    streams = iter([(VID, "A"), (VID, "A"), ("vid0000000B", "B"), ("vid0000000B", "B"), ("vid0000000B", "B")])
+    more = {"continuationContents": {"liveChatContinuation": {"continuations": [
+        {"timedContinuationData": {"continuation": "B"}}]}}}
+    fake_youtube(monkeypatch, [DISABLED, DISABLED, DISABLED, chat_page("m1"), DISABLED], [more])
+    _ids, statuses, waits = read(monkeypatch, "@examplechannel", rounds=5, live=lambda: next(streams))
+    assert waits == [15, 30, 15, 15, 30]  # 3rd: another stream, 4th: its chat was switched on, connected and ended
+    assert "live: B" in statuses and "stream ended – waiting for the next one" in statuses
+
+
+def test_pytchat_that_never_answers_does_not_reset_the_delays(monkeypatch):
+    monkeypatch.setenv("MULTICHAT_YT_CHAT", "pytchat")
+    fake_pytchat(monkeypatch)
+    monkeypatch.setattr(sys.modules["pytchat"], "create", lambda **kw: types.SimpleNamespace(
+        is_alive=lambda: False, terminate=lambda: None))
+    _ids, statuses, waits = read(monkeypatch, VID, rounds=3)
+    assert waits == [15, 30, 60] and not any(s.startswith("connected") for s in statuses)

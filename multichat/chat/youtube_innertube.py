@@ -39,6 +39,10 @@ class ChatEnded(Exception):
     """No continuation any more: the stream (or its chat) has ended."""
 
 
+class NoChat(ChatEnded):
+    """The chat page has no chat: switched off, or the stream is over. The text: what YouTube says about it."""
+
+
 def _find_json(page: str, marker: str) -> dict:
     """The JSON object that follows `marker` in the page (e.g. 'ytInitialData')."""
     i = page.find(marker)
@@ -83,7 +87,7 @@ def parse_page(page: str) -> tuple[dict, str, list]:
         # e.g. "chat is disabled for this live stream" or the stream is over
         msg = (data.get("contents") or {}).get("messageRenderer", {})
         text = "".join(r.get("text", "") for r in (msg.get("text") or {}).get("runs", []))
-        raise ChatEnded(text or "no live chat on this page")
+        raise NoChat(text.strip())
     # prefer "Live chat" (all messages) over the default "Top chat"
     token = None
     try:
