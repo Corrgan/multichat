@@ -57,9 +57,11 @@ class Translations:
         # after a failure (then translations go on without it until the key changes), lock for the setup
         self.glossary: tuple[str, str] | None = None
         self.glossary_lock: asyncio.Lock | None = None
-        # messages from before the language identifier was loaded: (message, asked by the user)
+        # messages from before the language identifier or the offline engine was loaded: (message, asked
+        # by the user)
         self.held: deque = deque(maxlen=MAX_WAITING)
-        self.loading = False
+        self.loading: set[str] = set()  # "identifier", "engine": loaded or on the way
+        self.engine_loaded = False  # imported – or known to be missing in this build
         self.timer = QTimer(win)
         self.timer.setSingleShot(True)
         self.timer.setInterval(BATCH_MS)
@@ -98,14 +100,38 @@ class Translations:
         return all(offline.installed(p) for s in sources for p in offline.route(s, i18n.current()))
 
     # ---- Loading --------------------------------------------------------- #
-    def load(self) -> None:
-        """Loads the language identifier in the background: once the window is drawn, or earlier
-        for the first message that needs it."""
-        if not self.loading:
-            self.loading = True
-            self.win.run(asyncio.to_thread(tr.load_identifier), then=self._loaded, on_error=self._loaded, quiet=True)
+    def preload(self) -> None:
+        """Once the window is drawn: what the first messages will need."""
+        self._load("identifier")
+        if not self.key and any(offline.installed(p) for p in offline.needed_pairs(self.languages(), i18n.current())):
+            self._load("engine")
 
-    def _loaded(self, _ok: bool = False) -> None:
+    def _load(self, what: str) -> None:
+        """In the background: each takes a few tenths of a second."""
+        if what in self.loading:
+            return
+        self.loading.add(what)
+        job = tr.load_identifier if what == "identifier" else offline.engine_available
+
+        def loaded(_ok: bool = False) -> None:
+            self.engine_loaded = self.engine_loaded or what == "engine"
+            self._retry_held()
+
+        self.win.run(asyncio.to_thread(job), then=loaded, on_error=loaded, quiet=True)
+
+    def _wait(self, m: ChatMessage, source: str | None, asked: bool) -> bool:
+        """Whether this message has to wait for something that isn't loaded yet; it is kept then."""
+        if tr.undecided(source) and not (asked and self.key):  # DeepL recognises the language itself
+            what = "identifier"
+        elif (asked or source) and not self.engine_loaded and not self.key:
+            what = "engine"
+        else:
+            return False
+        self.held.append((m, asked))
+        self._load(what)
+        return True
+
+    def _retry_held(self) -> None:
         held, self.held = self.held, deque(maxlen=MAX_WAITING)
         changed = []
         for m, asked in held:
@@ -120,10 +146,6 @@ class Translations:
         if changed:
             self.win.update_lines(changed)
 
-    def _hold(self, m: ChatMessage, asked: bool) -> None:
-        self.held.append((m, asked))
-        self.load()
-
     # ---- Requests -------------------------------------------------------- #
     def prepare(self, m: ChatMessage) -> None:
         """For each new message before it is shown: a known translation is attached right away,
@@ -134,10 +156,7 @@ class Translations:
         if not text:
             return
         source = tr.wanted(text, self.languages(), i18n.current())
-        if tr.undecided(source):
-            self._hold(m, asked=False)
-            return
-        if source is None:
+        if self._wait(m, source, asked=False) or source is None:
             return
         if not self._can_translate(source):
             if not self.hinted:
@@ -157,8 +176,7 @@ class Translations:
         if not text:
             return
         source = tr.detect(text, i18n.current())
-        if not self.key and tr.undecided(source):  # DeepL recognises the language itself
-            self._hold(m, asked=True)
+        if self._wait(m, source, asked=True):
             return
         if not self._can_translate(source):
             if not self.key and offline.engine_available() and source is None:

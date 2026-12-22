@@ -174,3 +174,55 @@ def test_building_the_window_starts_neither_thread(app, monkeypatch, request, ca
         logsetup.log_versions()  # what main() does after the first frame: the lines are still written
         next(t for t in threading.enumerate() if t.name == "log-versions").join(60)
     assert "yt-dlp" in caplog.text and "JavaScript runtimes" in caplog.text
+
+
+def test_offline_engine_is_imported_beside_the_chat(window, app, monkeypatch):
+    """The first message to translate offline doesn't stop the window for the import – and isn't lost."""
+    from multichat.chat import offline
+    assert translate.load_identifier()
+    w, t = window, window.translations
+    t.set_key("")
+    t.cache.clear()
+    w.config["translate_languages"] = ["uk", "ko"]
+    ready, importing = threading.Event(), []
+
+    def slow_import():
+        if not ready.is_set():
+            assert threading.current_thread() is not threading.main_thread(), "the window waits for the import"
+            importing.append(1)
+            ready.wait(20)
+        return True
+
+    monkeypatch.setattr(offline, "engine_available", slow_import)
+    monkeypatch.setattr(offline, "installed", lambda _pair: True)
+    monkeypatch.setattr(t.offline, "translate", lambda texts, source, _lang: [f"from {source}" for _t in texts])
+    first, second, asked = (ChatMessage("twitch", "chan", n, x) for n, x in (
+        ("Olena", "Що це за гра?"), ("Kim", "안녕하세요 반갑습니다"), ("Luc", "Bonjour à tous, c'est quoi ce jeu")))
+    try:
+        w.add_message(first)
+        w.add_message(second)
+        w._flush_messages()
+        t.translate_now(asked)
+        assert "Що це за гра?" in w.view.toPlainText()
+        assert settle(app, lambda: importing)
+        assert not first.translation
+        ready.set()
+        assert settle(app, lambda: first.translation and second.translation and asked.translation)
+    finally:
+        ready.set()
+        w.config["translate_languages"] = None
+    assert (first.translation, second.translation, asked.translation) == ("from uk", "from ko", "from fr")
+    assert "from uk" in w.view.toPlainText() and len(importing) == 1
+
+
+@pytest.mark.parametrize(("key", "models", "wanted"), [("", True, True), ("", False, False), ("k:fx", True, False)])
+def test_offline_engine_is_only_preloaded_when_it_will_be_used(window, app, monkeypatch, key, models, wanted):
+    from multichat.chat import offline
+    imported, t = [], window.translations
+    monkeypatch.setattr(offline, "engine_available", lambda: bool(imported.append(1)) or True)
+    monkeypatch.setattr(offline, "installed", lambda _pair: models)
+    t.set_key(key)
+    t.preload()
+    settle(app, lambda: t.engine_loaded, rounds=20)
+    t.set_key("")
+    assert bool(imported) == wanted

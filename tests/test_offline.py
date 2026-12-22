@@ -4,9 +4,12 @@ path with a tiny generated model (no network, no downloaded models)."""
 import hashlib
 import io
 import os
+import subprocess
+import sys
 import threading
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -208,3 +211,24 @@ def test_bpe_model_through_the_real_engine(tmp_path):
     offline._tiny_model(tmp_path / "model", ["<unk>", "<s>", "</s>", "hello", ",", "x@@", "y", "!"], np, specs)
     out = offline._Model(tmp_path, "bpe").translate(["hello, xy", "hello"])
     assert len(out) == 2 and all(isinstance(t, str) for t in out)
+
+
+@engine
+@pytest.mark.skipif(sys.platform != "linux", reason="looks into /proc")
+def test_window_is_not_stopped_while_the_engine_is_loaded_in_a_thread():
+    """In a process of its own, where it isn't loaded yet: the native library must be there before the
+    import asks for it, because the import keeps Python's lock."""
+    code = """
+import sys
+from multichat.chat import offline
+maps = lambda: open("/proc/self/maps").read()
+assert "libctranslate2" not in maps() and "ctranslate2" not in sys.modules
+offline._load_library()
+print("loaded" if "libctranslate2" in maps() and "ctranslate2" not in sys.modules else "missing")
+assert offline.engine_available()
+offline.probe()
+print("works")
+"""
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert res.stdout.split() == ["loaded", "works"], res.stderr[-2000:]

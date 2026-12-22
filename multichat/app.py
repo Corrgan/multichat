@@ -289,6 +289,6 @@ def main() -> None:
     if instance is not None:
         instance.raise_requested.connect(lambda: bring_to_front(win))
         app.aboutToQuit.connect(instance.release)
-    FirstFrame(win, lambda: (win.translations.load(), log_versions()))
+    FirstFrame(win, lambda: (win.translations.preload(), log_versions()))
     win.show()
     leave(app, app.exec())
