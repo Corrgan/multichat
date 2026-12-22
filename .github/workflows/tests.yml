@@ -78,6 +78,22 @@ jobs:
       - name: Tests
         run: xvfb-run -a env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 python -m pytest -q tests
 
+      # Dependabot changes only the lock file. This job has no write access: download the
+      # regenerated file and commit it to the pull request yourself.
+      - name: Regenerate python-deps.json after a failure
+        id: flatpak-deps
+        if: failure()
+        run: |
+          python packaging/flatpak/generate-python-deps.py
+          git diff --quiet -- packaging/flatpak/python-deps.json || echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: failure() && steps.flatpak-deps.outputs.changed == 'true'
+        with:
+          name: flatpak-python-deps
+          path: packaging/flatpak/python-deps.json
+          retention-days: 14
+
   source-compatibility:
     name: Source compatibility on Python ${{ matrix.python }}
     runs-on: ubuntu-24.04

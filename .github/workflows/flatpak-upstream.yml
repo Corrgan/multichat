@@ -40,6 +40,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TITLE: "Flatpak: native library versions differ from upstream"
         run: |
+          # remembered in the issue: an unchanged report is not posted again every week
+          marker="<!-- report $(sha256sum < report.md | cut -c1-16) -->"
           count=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq length)
           if ! [[ "$count" =~ ^[0-9]+$ ]]; then
             echo "::error::Could not determine the number of existing reminder issues."
@@ -53,8 +55,17 @@ jobs:
               echo
               echo "Update the tags/commits (and sha256 for archives) in packaging/flatpak/io.github.Corrgan.MultiChat.yml,"
               echo "then run the Build workflow. Security fixes in FFmpeg reach the Flatpak only this way."
+              echo "$marker"
             } > body.md
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file body.md
           else
-            echo "An open reminder issue already exists."
+            # a changed report (e.g. a new FFmpeg release while the issue is open) becomes a comment
+            number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')
+            posted=$(gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json body,comments --jq '.body, .comments[].body')
+            if [[ "$posted" == *"$marker"* ]]; then
+              echo "The open reminder issue already has this report."
+            else
+              { echo "The differences changed:"; echo; cat report.md; echo "$marker"; } > comment.md
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+            fi
           fi

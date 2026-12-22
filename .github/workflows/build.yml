@@ -127,6 +127,11 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match __version__ $V in multichat/__init__.py"
             exit 1
           fi
+          # software centers show the newest <release> entry as the version
+          if ! grep -qF "<release version=\"$V\"" packaging/io.github.Corrgan.MultiChat.metainfo.xml; then
+            echo "::error::No <release version=\"$V\"> entry in packaging/io.github.Corrgan.MultiChat.metainfo.xml"
+            exit 1
+          fi
 
       # appimagetool, linuxdeploy and the AppImage runtime come from GitHub releases, which
       # sometimes fail for a while (HTTP 504). Cached here; the build script still checks each

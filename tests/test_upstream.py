@@ -426,7 +426,7 @@ def test_issue_lookup_errors_do_not_masquerade_as_existing_issue(tmp_path, respo
                           "TEST_GH_CALLS": calls.as_posix()}, check=False, capture_output=True, text=True,
     )
     assert (result.returncode == 0) is success, result.stdout + result.stderr
-    assert calls.exists() is creates
+    assert (calls.exists() and "issue create" in calls.read_text()) is creates
     if not success:
         assert "already exists" not in result.stdout
 
