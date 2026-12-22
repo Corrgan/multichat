@@ -79,7 +79,7 @@ class VideoTile(QFrame):
         self._stall_from: float | None = None  # mpv has been waiting for data since then
         self._smooth_from = 0.0  # … or has not been waiting since then (at first: since loading)
         self._got_data = False  # anything arrived since loading
-        self._ad_seen = 0.0  # time.monotonic() when a Twitch ad break was last running
+        self._ad_seen = float("-inf")  # time.monotonic() when a Twitch ad break was last running
         self._stuck_after = STUCK_AFTER
         self.setFrameShape(QFrame.Shape.StyledPanel)
 
