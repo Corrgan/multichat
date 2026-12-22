@@ -128,6 +128,23 @@ def live_now(channel_url: str) -> tuple[str, str] | None:
     return LIVE_CACHE.fetch(channel_url, load)
 
 
+def video_live_now(video_id: str) -> tuple[str, str] | None:
+    """(video ID, title) if this very video is a live stream right now, else None (ended,
+    scheduled or an ordinary video). Blocking, cached like live_now()."""
+    url = f"https://www.youtube.com/watch?v={video_id}"
+
+    def load():
+        r = _get(url)
+        if r.status_code != 200:
+            raise RuntimeError(f"YouTube page HTTP {r.status_code}")
+        if "consent." in str(r.url):
+            raise RuntimeError("YouTube cookie consent page blocks the lookup")
+        found = parse_live_page(r.text)
+        return found if found and found[0] == video_id else None
+
+    return LIVE_CACHE.fetch(url, load)
+
+
 async def find_live_video(channel_url: str) -> tuple[str, str] | None:
     return await asyncio.to_thread(live_now, channel_url)
 

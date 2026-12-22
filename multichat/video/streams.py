@@ -64,13 +64,20 @@ class Stream:
 
 
 class AdWatch(logging.Handler):
-    """Listens to Streamlink messages about ad breaks and remembers until when they last."""
+    """Listens to Streamlink messages about ad breaks and remembers until when they last.
 
-    def __init__(self) -> None:
+    All streams log to the same logger without naming their channel. The messages come from
+    the worker thread that reads the playlist, and that knows its stream – a handler runs in
+    the thread that logs, so only the messages about our own stream count."""
+
+    def __init__(self, stream) -> None:
         super().__init__(logging.INFO)
+        self.stream = stream
         self.until = 0.0
 
     def emit(self, record: logging.LogRecord) -> None:
+        if getattr(threading.current_thread(), "stream", None) is not self.stream:
+            return
         msg = record.getMessage().lower()
         if "advertisement" in msg or "pre-roll" in msg or "ad segment" in msg and "will skip" not in msg:
             m = re.search(r"(\d+(?:\.\d+)?)\s*second", msg)
@@ -202,19 +209,20 @@ def check_dns(host: str) -> None:
 
 
 def _youtube(value: str, max_h: int) -> Stream:
-    """Finds the live video via the channel page; mpv plays it with yt-dlp."""
-    from ..chat.youtube import live_now
+    """Finds the live video via the channel page; mpv plays it with yt-dlp. A fixed video is
+    played only while it is live – its recording would run from the start, as "live" and sped up."""
+    from ..chat.youtube import live_now, video_live_now
 
     kind, target = youtube_target(value)
     check_dns("manifest.googlevideo.com")
     if kind == "video":
-        return Stream(f"https://www.youtube.com/watch?v={target}", "", ytdl_format=ytdl_format(max_h))
-    page_url = target.rstrip("/") + "/live"
-    try:
-        live = live_now(target)  # one request for chat and video
-    except ValueError as e:
-        raise RuntimeError(_("YouTube channel not found")) from e
-    log.debug("YouTube %s: live=%s", page_url, live)
+        live = video_live_now(target)
+    else:
+        try:
+            live = live_now(target)  # one request for chat and video
+        except ValueError as e:
+            raise RuntimeError(_("YouTube channel not found")) from e
+    log.debug("YouTube %s: live=%s", target, live)
     if not live:
         raise Offline("offline")
     vid, title = live
@@ -276,7 +284,7 @@ def _twitch(channel: str, max_h: int, low_latency: bool = False) -> Stream:
     except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
         pass
 
-    ads = AdWatch()
+    ads = AdWatch(streams[name])
     sl_log = logging.getLogger("streamlink")
     if sl_log.getEffectiveLevel() > logging.INFO:  # Streamlink defaults to WARNING → ad messages would never arrive
         sl_log.setLevel(logging.INFO)
