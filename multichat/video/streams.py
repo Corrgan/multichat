@@ -202,19 +202,20 @@ def check_dns(host: str) -> None:
 
 
 def _youtube(value: str, max_h: int) -> Stream:
-    """Finds the live video via the channel page; mpv plays it with yt-dlp."""
-    from ..chat.youtube import live_now
+    """Finds the live video via the channel page; mpv plays it with yt-dlp. A fixed video is
+    played only while it is live – its recording would run from the start, as "live" and sped up."""
+    from ..chat.youtube import live_now, video_live_now
 
     kind, target = youtube_target(value)
     check_dns("manifest.googlevideo.com")
     if kind == "video":
-        return Stream(f"https://www.youtube.com/watch?v={target}", "", ytdl_format=ytdl_format(max_h))
-    page_url = target.rstrip("/") + "/live"
-    try:
-        live = live_now(target)  # one request for chat and video
-    except ValueError as e:
-        raise RuntimeError(_("YouTube channel not found")) from e
-    log.debug("YouTube %s: live=%s", page_url, live)
+        live = video_live_now(target)
+    else:
+        try:
+            live = live_now(target)  # one request for chat and video
+        except ValueError as e:
+            raise RuntimeError(_("YouTube channel not found")) from e
+    log.debug("YouTube %s: live=%s", target, live)
     if not live:
         raise Offline("offline")
     vid, title = live

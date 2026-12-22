@@ -58,6 +58,37 @@ def test_youtube_offline(monkeypatch):
         streams._youtube("@examplechannel", 480)
 
 
+def test_fixed_youtube_video_plays_only_while_it_is_live(monkeypatch):
+    """After the stream the address leads to its recording: that is "offline", not a live video."""
+    from multichat.chat import youtube
+
+    live = ('<link rel="canonical" href="https://www.youtube.com/watch?v=abcdefghij1">'
+            '<meta name="title" content="Example stream">"isLiveNow":true')
+    page = {"text": live, "status_code": 200}
+    seen = []
+
+    def fake_get(url, **kw):
+        seen.append(url)
+        return types.SimpleNamespace(url=url, **page)
+
+    monkeypatch.setattr(youtube, "_get", fake_get)
+    monkeypatch.setattr(streams, "check_dns", lambda host: None)
+    s = streams._youtube("https://www.youtube.com/watch?v=abcdefghij1", 480)
+    assert s.url == "https://www.youtube.com/watch?v=abcdefghij1" and s.title == "Example stream" and s.ytdl_format
+    assert seen == ["https://www.youtube.com/watch?v=abcdefghij1"]
+    for text in (live.replace("true", "false"),  # ended or only scheduled
+                 live.replace('"isLiveNow":true', ""),  # an ordinary video
+                 live.replace("abcdefghij1", "abcdefghij2")):  # the page of another video
+        youtube.LIVE_CACHE.clear()
+        page["text"] = text
+        with pytest.raises(streams.Offline):
+            streams._youtube("abcdefghij1", 480)
+    youtube.LIVE_CACHE.clear()
+    page["status_code"] = 429  # not known: an error, not "offline"
+    with pytest.raises(RuntimeError, match="HTTP 429"):
+        streams._youtube("abcdefghij1", 480)
+
+
 def test_chat_and_video_share_the_live_check(monkeypatch):
     """Chat and video tile ask at the same moment – one request, both get the answer."""
     import asyncio
