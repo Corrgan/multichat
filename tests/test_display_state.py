@@ -26,3 +26,34 @@ def test_pause_applies_to_new_and_reused_groups(window):
     w.add_message(_msg("chan", "Alice", "after the pause"))
     w._flush_messages()
     assert "after the pause" in reused.view.toPlainText()
+
+
+def test_quiet_mode_lines_stay_hidden_in_a_rebuild(window):
+    w = window
+    panel = w.panels[0]
+    panel.rows["twitch"].edit.setText("chan")
+    panel.quiet.enabled, panel.quiet.on_rate = True, 3
+    for i in range(30):
+        w.add_message(_msg("chan", f"user{i}", f"spam{i}"))
+    w.add_message(_msg("chan", "Mod", "keep me", badges=("moderator",)))
+    w._flush_messages()
+    assert panel.quiet.active
+    assert "spam" not in panel.view.toPlainText() and "keep me" in panel.view.toPlainText()
+    w.filters["kick"].setChecked(False)  # any full re-render
+    w._render_now()
+    assert "spam" not in panel.view.toPlainText() and "keep me" in panel.view.toPlainText()
+    panel.quiet.enabled = False  # switched off: everything is shown again, as before
+    w.render_all()
+    w._render_now()
+    assert "spam7" in panel.view.toPlainText()
+    w.filters["kick"].setChecked(True)  # saved settings are shared between tests
+
+
+def test_reused_group_takes_the_current_quiet_rate(window):
+    w = window
+    closed = w.add_group()
+    w.close_group(closed)
+    w.config["quiet_rate"] = 40
+    reused = w.add_group()
+    assert reused is closed and reused.quiet.on_rate == 40
+    w.config["quiet_rate"] = 15

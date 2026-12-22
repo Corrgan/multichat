@@ -132,7 +132,8 @@ class MessagesMixin:
                     group=panel.title(), n=q.hidden), 10000)
             if q.active:
                 keep = [m for m in shown if q.keeps(m) or panel.view.wants_attention(m)]
-                q.hidden += len(shown) - len(keep)
+                kept = {m.uid for m in keep}
+                q.hide(m for m in shown if m.uid not in kept)
                 shown = keep
             if not shown:
                 continue
@@ -197,8 +198,8 @@ class MessagesMixin:
         v = panel.view
         if v.follow:
             v.held = False
-            messages = [m for m in self.messages.values()
-                        if self.filters[m.platform].isChecked() and panel in self.panels_for(m)][-MAX_MESSAGES:]
+            messages = [m for m in self.messages.values() if self.filters[m.platform].isChecked()
+                        and panel in self.panels_for(m) and not panel.quiet.hides(m)][-MAX_MESSAGES:]
             v.retain_messages(messages, MAX_MESSAGES, replace=True)
         else:
             messages = [m for m in v.retained_messages.values()

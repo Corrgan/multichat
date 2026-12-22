@@ -179,6 +179,7 @@ class GroupsMixin:
         panel = self._spare.pop()
         panel.load(cfg)
         panel.set_index(len(self.panels))
+        panel.quiet.on_rate = self.config["quiet_rate"]  # may have changed while it was closed
         first = self.panels[0].view
         panel.view.set_font_px(first.font_px)  # may have changed meanwhile
         panel.view.alerts_cfg = first.alerts_cfg
