@@ -2,7 +2,6 @@
 """Logins that end, stay or fail halfway: token renewal, the browser login, logout. Only fake platforms."""
 import asyncio
 import json
-import time
 
 import aiohttp
 import pytest
@@ -34,7 +33,7 @@ class Platform:
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await site.start()
-        self.url = "http://127.0.0.1:%d" % self.runner.addresses[0][1]
+        self.url = f"http://127.0.0.1:{self.runner.addresses[0][1]}"
         self.session = aiohttp.ClientSession()
         return self
 
@@ -149,3 +148,44 @@ def test_a_kept_login_is_told_in_the_status_bar(window, app, monkeypatch):
     w.run(acc.request("GET", "http://127.0.0.1:9"), quiet=True)  # background work: nobody waits for it
     wait_for(app, lambda: "client ID or secret" in w.statusBar().currentMessage())
     assert acc.logged_in
+
+
+def test_a_login_ended_by_the_platform_in_the_background_is_visible(window, app, monkeypatch):
+    w = window
+    _log_in(w, "twitch")
+    _log_in(w, "kick", expires_at=9e12)
+    for p in ("twitch", "kick"):
+        w.panels[0].rows[p].edit.setText("chan")
+    w.target.setCurrentIndex(w.target.findData("twitch:chan"))
+    w.input.setText("for twitch only")
+    generation = w.mod._account_gen.get("twitch", 0)
+    acc = w.accounts["twitch"]
+    monkeypatch.setattr(acc, "request", TwitchAccount.request.__get__(acc))  # not the fixture's
+    _token_answer(monkeypatch, acc, 400, {"status": 400, "message": "Invalid refresh token"})
+    sent = []
+
+    async def send_to(platform, channel, text):
+        sent.append(platform)
+
+    monkeypatch.setattr(w, "send_to", send_to)
+    w.run(acc.live_info(["chan"]), quiet=True)  # background work: nobody waits for it
+    wait_for(app, lambda: "session expired" in w.statusBar().currentMessage())
+    assert w.statusBar().currentMessage().startswith("Twitch") and not acc.logged_in
+    assert [w.target.itemText(i) for i in range(w.target.count())] == ["Kick"]
+    assert w.accounts_menu.actions()[0].text() == "Log in to Twitch …"
+    assert w.mod._account_gen["twitch"] == generation + 1
+    # the group's own choice waits for Twitch – nothing goes to Kick instead, the text stays
+    assert w.target.currentIndex() == -1 and w.target.placeholderText() == "No target chosen"
+    w.send()
+    app.processEvents()
+    assert sent == [] and w.input.text() == "for twitch only"
+    _log_in(w, "twitch", expires_at=9e12)
+    assert w.target.currentData() == "twitch:chan"
+
+
+def test_a_late_notice_does_not_disturb_a_new_login(window, app):
+    w = window
+    _log_in(w, "kick", expires_at=9e12)  # logged in again before the notice reached the window
+    w.bridge.account_lost.emit("kick")
+    app.processEvents()
+    assert "expired" not in w.statusBar().currentMessage() and not w.mod._account_gen.get("kick")

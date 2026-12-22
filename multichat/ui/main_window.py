@@ -98,6 +98,7 @@ class Bridge(QObject):
     incoming = pyqtSignal(bool)  # coalesced mailbox wakeup; True makes moderation urgent
     status = pyqtSignal(str, str, int)  # source key ("twitch:channel"), text, connection generation
     result = pyqtSignal(object, object)
+    account_lost = pyqtSignal(str)  # the platform (key) ended a login: its refresh token was rejected
     account_trouble = pyqtSignal(str)  # a login could not be renewed (it stays): what to show
     login_url = pyqtSignal(str)  # login link to show when no browser could be opened
     update = pyqtSignal(str, str)  # newer version, release page
@@ -186,8 +187,10 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.start_eventsub()
         self.bridge.login_url.connect(self._show_login_url)
         self.bridge.update.connect(self._show_update)
+        self.bridge.account_lost.connect(self._login_lost)
         self.bridge.account_trouble.connect(lambda text: self.statusBar().showMessage(text, 30000))
-        for acc in self.accounts.values():
+        for p, acc in self.accounts.items():
+            acc.on_lost = lambda p=p: self.bridge.account_lost.emit(p)
             acc.on_trouble = self.bridge.account_trouble.emit
             acc.show_url = self.bridge.login_url.emit
         if self.config.get("_warnings"):
@@ -762,6 +765,17 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         else:
             self.statusBar().showMessage(_("Logged out of {platform}, but could not save the logout. "
                                           "The account may return after restarting.").format(platform=display_name(platform)), 15000)
+
+    def _login_lost(self, platform: str) -> None:
+        """Logged out by the platform, often during background work nobody waits for: say so, and
+        no longer offer it for sending and moderating."""
+        if self._closing or self.accounts[platform].logged_in:  # logged in again meanwhile
+            return
+        self.refresh_accounts()
+        self.mod.account_changed(platform)
+        self._fill_accounts_menu()  # in case it is open
+        self.statusBar().showMessage(
+            _("{platform} session expired – please log in again").format(platform=display_name(platform)), 30000)
 
     def edit_alerts(self) -> None:
         dlg = AlertsDialog(self, self.config["alerts"])

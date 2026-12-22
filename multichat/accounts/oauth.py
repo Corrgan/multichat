@@ -148,6 +148,8 @@ class Account:
         self._state_lock = threading.RLock()
         # called with the login URL if no browser could be opened (set by the UI)
         self.show_url: Callable[[str], None] | None = None
+        # called when the platform ended the login (refresh token rejected), not on logout() (set by the UI)
+        self.on_lost: Callable[[], None] | None = None
         # called with a text when the login could not be renewed but stays (set by the UI)
         self.on_trouble: Callable[[str], None] | None = None
         self._trouble = ""  # the text told last: background work fails every few seconds with the same one
@@ -319,13 +321,17 @@ class Account:
                     {"grant_type": "refresh_token", "refresh_token": rt, "client_id": cid, "client_secret": secret}
                 )
             except ApiError as e:
+                rejected = bool(e.reasons & TOKEN_REJECTED)
                 with self._state_lock:
                     if gen != self.session_gen or self.tokens.get("refresh_token") != rt:
                         raise expired from e  # a different session owns the store now
-                    if e.reasons & TOKEN_REJECTED:
+                    if rejected:
                         log.warning("%s: refresh token rejected – logging out", self.name)
                         self.logout()
-                        raise expired from e
+                if rejected:
+                    if self.on_lost:
+                        self.on_lost()
+                    raise expired from e
                 text = self._renewal_failed(e)
                 if e.status is not None and e.status < 500:
                     self._refused = (rt, cid, secret), time.monotonic() + REFUSED_PAUSE, text
