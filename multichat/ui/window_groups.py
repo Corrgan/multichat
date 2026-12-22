@@ -164,6 +164,8 @@ class GroupsMixin:
         self.side.insertWidget(index, panel)
         panel.setVisible(self.side_by_side)
         self._add_tab(panel, index)
+        if hasattr(self, "pause_action"):  # "Pause chat" holds for new and reused groups too
+            panel.view.set_paused(self.pause_action.isChecked())
         for j, pn in enumerate(self.panels):
             pn.set_index(j)
         self._rows_changed()
