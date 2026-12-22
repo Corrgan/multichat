@@ -37,6 +37,7 @@ from ..core.i18n import _
 from ..platforms import all_platforms, get_platform
 from . import icons, image_io
 from .image_io import ImageCache, ImageTransfers, raster_reader, read_scaled
+from .widgets import plain_text
 
 EMOTE_H = 22  # emote height at the default font size
 DEFAULT_FONT = 14
@@ -907,7 +908,7 @@ class ChatView(QTextBrowser):
             return
         self._shown_tip = tip
         if tip:
-            QToolTip.showText(global_pos, tip, self.viewport())
+            QToolTip.showText(global_pos, plain_text(tip), self.viewport())
         else:
             hide_tooltip_now()
 

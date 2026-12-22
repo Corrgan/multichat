@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 import re
@@ -87,6 +88,7 @@ log = logging.getLogger("multichat")
 
 
 CLOSE_WAIT = 5  # s the closing window waits for token renewals and then for the keyring
+OVERLAY_RETRY_S = 10  # the overlay's port was taken: seconds until the next attempt
 MAX_INPUT = 500  # longest message the platforms accept
 MAX_OPEN_GROUPS = 30  # open groups the incoming mailbox is sized for (more groups can exist, only these are tabs)
 
@@ -164,6 +166,9 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.web = WebLogins(web, lambda: self.session)
         self.translations = Translations(self, translate)  # DeepL key
         self.overlay = OverlayServer(self.loop)
+        self._overlay_retry = QTimer(self, singleShot=True, interval=OVERLAY_RETRY_S * 1000)
+        self._overlay_retry.timeout.connect(self._start_overlay)
+        self._overlay_trouble = False  # it could not start, and the user has been told
         qt_formats = {bytes(f).decode().lower() for f in QImageReader.supportedImageFormats()}
         # gif before png: 7TV only offers GIF (not PNG) for animated emotes when WebP is unavailable
         self.emotes = EmoteStore(lambda: self.session, [f for f in ("webp", "gif", "png") if f in qt_formats])
@@ -874,18 +879,46 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
 
     def toggle_overlay(self, on: bool) -> None:
         self.config["overlay"]["enabled"] = on
+        self._overlay_retry.stop()
+        self._overlay_trouble = False
         if on:
-            port = int(self.config["overlay"].get("port", OVERLAY_PORT))
-            self.run(
-                self.overlay.start(port),
-                then=lambda _result: self.statusBar().showMessage(
-                    _("Overlay running: {url} – add it in OBS as a browser source").format(url=self.overlay_url()),
-                    15000,
-                ),
-                on_error=lambda: self.overlay_action.setChecked(False),
-            )
+            self._start_overlay()
         else:
             self.run(self.overlay.stop())
+
+    def _start_overlay(self) -> None:
+        port = int(self.config["overlay"].get("port", OVERLAY_PORT))
+
+        async def start() -> OSError | None:
+            try:
+                await self.overlay.start(port)
+            except OSError as e:
+                return e
+            return None
+
+        self.run(start(), then=lambda error: self._overlay_started(port, error))
+
+    def _overlay_started(self, port: int, error: OSError | None) -> None:
+        """A port that is taken (often only for a moment) doesn't switch the overlay off for good:
+        the setting stays, and it starts as soon as the port is free."""
+        if not self.config["overlay"]["enabled"]:  # switched off meanwhile
+            return
+        if error is None:
+            self._overlay_trouble = False
+            self.statusBar().showMessage(
+                _("Overlay running: {url} – add it in OBS as a browser source").format(url=self.overlay_url()), 15000)
+            return
+        self._overlay_retry.start()
+        if self._overlay_trouble:
+            return
+        self._overlay_trouble = True
+        log.warning("Overlay: cannot use port %d (%s) – trying again every %d s", port, error, OVERLAY_RETRY_S)
+        if error.errno == errno.EADDRINUSE:
+            text = _("Overlay: port {port} is in use by another program – trying again every {seconds} s").format(
+                port=port, seconds=OVERLAY_RETRY_S)
+        else:
+            text = _("Error: {error}").format(error=error)
+        self.statusBar().showMessage(text, 15000)
 
     def overlay_link_dialog(self) -> None:
         dlg = OverlayLinkDialog(self, int(self.config["overlay"].get("port", OVERLAY_PORT)),
@@ -912,6 +945,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._flush_timer.stop()
         self._render_timer.stop()
         self._render_step_timer.stop()
+        self._overlay_retry.stop()
         self._render_pending.clear()
         if hasattr(self, "_save_timer"):
             self._save_timer.stop()

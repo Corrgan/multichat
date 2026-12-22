@@ -12,6 +12,7 @@ from ..chat import ChatMessage
 from ..chat.models import mention_name, user_key
 from ..core.i18n import _
 from ..platforms import KEYS, display_name, get_platform
+from .widgets import plain_text
 
 MAX_MENTION_NAMES = 500  # chatters offered after "@"
 MENTION_WORD = re.compile(r"@(\w(?:[\w.\-]*\w)?)")
@@ -119,7 +120,8 @@ class SendMixin:
         waiting = self._next_unsent()
         self.unsent_btn.setVisible(waiting is not None)
         if waiting:
-            self.unsent_btn.setToolTip(_("Puts the text back once the input line is empty: {text}").format(text=waiting.text))
+            self.unsent_btn.setToolTip(plain_text(
+                _("Puts the text back once the input line is empty: {text}").format(text=waiting.text)))
         logged = any(self.accounts[p].logged_in for p in KEYS)
         enabled = bool(options)
         for w in (self.target, self.input, self.send_btn):

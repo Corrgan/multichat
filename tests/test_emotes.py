@@ -54,7 +54,8 @@ async def _run():
 def test_non_https_urls_are_dropped():
     s = EmoteStore(lambda: None, ["png"])
     assert s._ffz_parse({"1": {"emoticons": [{"name": "A", "urls": {"2": "http://x.invalid/a"}},
-                                             {"name": "B", "urls": {"2": "//cdn.example/b"}}]}}) == {"B": "https://cdn.example/b"}
+                                             {"name": "B", "urls": {"2": "//cdn.frankerfacez.com/b"}}]}}) == {
+        "B": "https://cdn.frankerfacez.com/b"}
     assert s._7tv_url({"data": {"host": {"url": "file:///etc", "files": [{"name": "2x.png"}]}}}) is None
     assert s._bttv_parse([{"id": "../../x", "code": "C"}]) == {}
 

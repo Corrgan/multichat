@@ -113,6 +113,7 @@
   "Open user card": "ユーザーカードを開く",
   "Overlay": "オーバーレイ",
   "Overlay running: {url} – add it in OBS as a browser source": "オーバーレイ実行中：{url} – OBS でブラウザーソースとして追加してください",
+  "Overlay: port {port} is in use by another program – trying again every {seconds} s": "オーバーレイ：ポート {port} は別のプログラムが使用中です – {seconds} 秒ごとに再試行します",
   "Permanently ban {user} on {platform}?": "{platform} で {user} を永久に BAN しますか？",
   "Pinned message": "ピン留めされたメッセージ",
   "Poll: {title}": "アンケート: {title}",

@@ -137,6 +137,7 @@ class VideoTile(QFrame):
         self.message = QLabel()
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
+        self.message.setTextFormat(Qt.TextFormat.PlainText)  # may quote a server's answer
         self.message.setStyleSheet("background:#000; color:#777; font-size:13px")
         self.video = MpvWidget(platform, ytdl=get_platform(platform).video_ytdl)
         self._apply_volume()

@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 from ..accounts.web import BROWSERS, NotLoggedIn
 from ..core.i18n import _
 from ..platforms import KEYS, display_name, get_platform
+from .widgets import plain_text
 
 log = logging.getLogger("multichat")
 
@@ -53,6 +54,7 @@ class WebVoteDialog(QDialog):
         for row, p in enumerate(KEYS):
             grid.addWidget(QLabel(f"<b>{display_name(p)}</b>"), row, 0)
             self.status[p] = QLabel()
+            self.status[p].setTextFormat(Qt.TextFormat.PlainText)
             grid.addWidget(self.status[p], row, 1)
             combo = QComboBox()
             for b in BROWSERS:
@@ -106,7 +108,7 @@ class WebVoteDialog(QDialog):
     def _failed(self) -> None:
         self._show()
         if self._error:  # what to do (e.g. the Flatpak command) – selectable, the status bar can't be copied
-            box = QMessageBox(QMessageBox.Icon.Warning, _("Take over login"), self._error,
+            box = QMessageBox(QMessageBox.Icon.Warning, _("Take over login"), plain_text(self._error),
                               QMessageBox.StandardButton.Ok, self)
             box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             box.open()

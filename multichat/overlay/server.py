@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 
 from aiohttp import WSMsgType, web
 
@@ -30,6 +31,7 @@ log = logging.getLogger("multichat.overlay")
 
 MAX_CLIENTS = 16
 MAX_BACKLOG = 500  # messages queued for a slow client before it is disconnected
+WARN_EVERY = 60  # seconds between two warnings about rejected requests – any website can cause those
 WS_CLOSE_TIMEOUT = 0.5  # seconds a client gets to answer the close frame on stop()
 
 
@@ -70,15 +72,23 @@ class OverlayServer:
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
         self.clients: dict[web.WebSocketResponse, asyncio.Queue] = {}
+        self._obs: set[web.WebSocketResponse] = set()  # the clients that are OBS browser sources
         self._page: str | None = None
         self.runner: web.AppRunner | None = None
         self.port: int | None = None
+        self._switching = asyncio.Lock()  # start() and stop() one after the other, in the order they were asked for
+        self._warned_at = float("-inf")
+        self._unreported = 0  # rejected requests since the last warning
 
     @property
     def running(self) -> bool:
         return self.runner is not None
 
     async def start(self, port: int) -> None:
+        async with self._switching:
+            await self._start(port)
+
+    async def _start(self, port: int) -> None:
         if self.runner:
             return
         app = web.Application()
@@ -94,6 +104,10 @@ class OverlayServer:
         self.runner, self.port = runner, port
 
     async def stop(self) -> None:
+        async with self._switching:
+            await self._stop()
+
+    async def _stop(self) -> None:
         # a frozen browser source never answers the close frame: don't let it use up the
         # window's shutdown time (aiohttp would wait 10 s per client)
         await asyncio.gather(*(asyncio.wait_for(ws.close(), WS_CLOSE_TIMEOUT) for ws in list(self.clients)),
@@ -109,8 +123,29 @@ class OverlayServer:
         hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
         origin = request.headers.get("Origin")
         if request.host not in hosts or (origin is not None and origin not in {f"http://{h}" for h in hosts}):
-            log.warning("Overlay: rejected request (Host %r, Origin %r)", request.host, origin)
+            self._warn_rejected(request.host, origin)
             return False
+        return True
+
+    def _warn_rejected(self, host: str, origin: str | None) -> None:
+        now = time.monotonic()
+        if now - self._warned_at < WARN_EVERY:
+            self._unreported += 1
+            return
+        log.warning("Overlay: rejected request (Host %r, Origin %r), %d more since the last warning",
+                    host[:200], origin and origin[:200], self._unreported)
+        self._warned_at, self._unreported = now, 0
+
+    def _make_room(self, obs: bool) -> bool:
+        """False: no place for another client. OBS always gets one while something else – a browser
+        tab with the overlay page – holds one: that one is disconnected."""
+        if len(self.clients) < MAX_CLIENTS:
+            return True
+        other = next((ws for ws in self.clients if ws not in self._obs), None) if obs else None
+        if other is None:
+            return False
+        self.clients.pop(other)
+        asyncio.ensure_future(other.close())
         return True
 
     async def _index(self, request: web.Request) -> web.Response:
@@ -120,20 +155,25 @@ class OverlayServer:
             self._page = resource("overlay.html").read_text(encoding="utf-8").replace("__FAVICONS__", json.dumps(favicons()))
         return web.Response(text=self._page, content_type="text/html",
                             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                     # not inside another page: each embedded copy would take up a client's place
+                                     "X-Frame-Options": "DENY",
                                      # the page only talks to this server and shows https images
-                                     "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; "
+                                     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; script-src 'unsafe-inline'; "
                                      "style-src 'unsafe-inline'; img-src https: data:; "
                                      f"connect-src 'self' ws://127.0.0.1:{self.port} ws://localhost:{self.port}"})
 
     async def _ws(self, request: web.Request) -> web.WebSocketResponse:
         if not self._allowed(request):
             return web.Response(status=403, text="forbidden")
-        if len(self.clients) >= MAX_CLIENTS:
+        obs = " OBS/" in request.headers.get("User-Agent", "")  # the browser source names itself there
+        if not self._make_room(obs):
             return web.Response(status=503, text="too many overlay clients")
         ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4096)  # the page never sends anything big
         await ws.prepare(request)
         queue: asyncio.Queue = asyncio.Queue(MAX_BACKLOG)
         self.clients[ws] = queue
+        if obs:
+            self._obs.add(ws)
         writer = asyncio.ensure_future(self._writer(ws, queue))
         try:
             async for msg in ws:
@@ -141,6 +181,7 @@ class OverlayServer:
                     break
         finally:
             self.clients.pop(ws, None)
+            self._obs.discard(ws)
             writer.cancel()
         return ws
 
