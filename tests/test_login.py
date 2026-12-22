@@ -304,3 +304,41 @@ def test_without_a_browser_the_link_is_shown_and_the_login_goes_on(tmp_path, mon
             assert acc.user_name == "Other"
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("answer", ["good", "wrong secret", "whoami fails"])
+def test_the_browser_shows_how_the_login_ended(tmp_path, monkeypatch, answer):
+    pages = []
+    _browser(monkeypatch, pages)
+
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            shown_early = []
+
+            async def users(_request):
+                await asyncio.sleep(0.3)
+                shown_early.extend(pages)
+                if answer == "whoami fails":
+                    return web.json_response({"message": "<b>no</b>"}, status=500)
+                return web.json_response({"data": [{"id": "2", "display_name": "Other"}]})
+
+            p.api["/helix/users"] = users
+            acc.API = p.url + "/helix"
+            if answer == "wrong secret":
+                p.answer = 403, {"status": 403, "message": "invalid client secret"}
+            result = (await asyncio.gather(acc.login(), return_exceptions=True))[0]
+            for _ in range(200):
+                if pages:
+                    break
+                await asyncio.sleep(0.01)
+            assert shown_early == [] and len(pages) == 1
+            status, text = pages[0]
+            if answer == "good":
+                assert result["user_id"] == "2" and status == 200 and "Logged in ✓" in text
+            else:
+                assert isinstance(result, oauth.ApiError) and status == 400
+                assert "Login failed" in text and "Logged in" not in text and "<b>" not in text
+                assert ("invalid client secret" if answer == "wrong secret" else "&lt;b&gt;no") in text
+
+    asyncio.run(run())

@@ -241,6 +241,7 @@ class Account:
             gen = self.session_gen
         loop = asyncio.get_running_loop()
         code_fut: asyncio.Future = loop.create_future()
+        outcome: asyncio.Future = loop.create_future()  # why the login failed, "" = it is complete
 
         async def callback(request: web.Request) -> web.Response:
             q = request.query
@@ -253,6 +254,9 @@ class Account:
                 return web.Response(text=failure_html(reason), content_type="text/html", status=400)
             if not code_fut.done():
                 code_fut.set_result(q["code"])
+            reason = await asyncio.shield(outcome)  # the code still has to be exchanged for tokens
+            if reason:
+                return web.Response(text=failure_html(reason), content_type="text/html", status=400)
             return web.Response(text=success_html(), content_type="text/html")
 
         app = web.Application()
@@ -278,9 +282,18 @@ class Account:
                 code = await asyncio.wait_for(code_fut, LOGIN_TIMEOUT)
             except asyncio.TimeoutError as e:
                 raise ApiError(_("Login timed out")) from e
+            who = await self._complete_login(code, cid, secret, verifier, gen)
+            outcome.set_result("")
+            return who
+        except BaseException as e:
+            cancelled = isinstance(e, asyncio.CancelledError)
+            outcome.set_result(_("Login cancelled") if cancelled else str(e) or type(e).__name__)
+            raise
         finally:
-            await runner.cleanup()
+            await runner.cleanup()  # waits for the browser's page to go out
 
+    async def _complete_login(self, code: str, cid: str, secret: str, verifier: str | None, gen: int) -> dict:
+        """Code → tokens → whose they are → stored."""
         data = {
             "grant_type": "authorization_code",
             "code": code,
