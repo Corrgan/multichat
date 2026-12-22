@@ -66,6 +66,7 @@ class VideoTile(QFrame):
         self.catch_up = CatchUp()  # plays a little faster while more is buffered than needed
         self.gen = 0
         self.state = "idle"
+        self.user_stopped = False  # stopped with ■: only the user (or another channel) starts it again
         self.muted = True
         self._mute_sent = False  # mute state not yet passed to mpv
         self._started = 0.0  # time.monotonic() of the last start()
@@ -162,6 +163,7 @@ class VideoTile(QFrame):
         destroying mpv players blocks the window (~0.3 s each with GPU decoding)."""
         self.key = key
         self.value = ""
+        self.user_stopped = False
         self.video.video_aspect = 0.0  # the old channel's picture says nothing about the new one
         self._set_title(channel)
         self.quality = normalize_quality(quality)
@@ -181,11 +183,14 @@ class VideoTile(QFrame):
     def set_source(self, value: str) -> None:
         """Called on every change in the window (tab switch, connect, …). A waiting tile
         (offline, ended) checks again only if its last attempt is a while ago – otherwise its
-        retry timer does it (the log showed offline channels checked every few seconds)."""
+        retry timer does it (the log showed offline channels checked every few seconds).
+        A video the user stopped stays stopped; "idle" alone also means stopped by the app
+        (hidden for long, disconnected) – those start again."""
         value = value.strip()
         self.setVisible(bool(value))
         waiting = self.state in ("offline", "ended") and time.monotonic() - self._started > RECHECK_AFTER
-        if value != self.value or self.state == "idle" or waiting:
+        idle = self.state == "idle" and not self.user_stopped
+        if value != self.value or idle or waiting:
             if value != self.value:
                 self.auto.reset(self._tile_pixels())  # another channel starts over
                 self._show_auto_level()
@@ -224,6 +229,7 @@ class VideoTile(QFrame):
         self.gen += 1
         if not self.value:
             return
+        self.user_stopped = False
         self._started = time.monotonic()
         gen = self.gen
         self.state = "resolving"
@@ -257,6 +263,7 @@ class VideoTile(QFrame):
             self.start()
         else:
             self.stop()
+            self.user_stopped = True
 
     async def _resolve(self):
         try:
@@ -356,7 +363,7 @@ class VideoTile(QFrame):
             self.auto.reset(self._tile_pixels())
         self._show_auto_level()
         self.quality_changed.emit()
-        if self.value:
+        if self.value and not self.user_stopped:
             self.start()
 
     # ---- Quality "Automatic" (the rules are in auto_quality.py) ------------- #

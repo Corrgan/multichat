@@ -139,3 +139,45 @@ def test_next_channel_does_not_start_with_the_last_ones_aspect(make_panel):
     panel.forget({"kick:b"})
     panel.set_entries([("kick:b", "kick", "b")])
     assert panel.lookups[-1] == ("b", "360p")
+
+
+def test_video_stopped_by_the_user_stays_stopped(make_panel):
+    """Every tab switch, connect or disconnect passes through set_entries."""
+    panel = make_panel()
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    tile.stop_btn.click()
+    assert tile.state == "idle" and len(panel.lookups) == 1
+    panel.set_entries([KICK])  # another channel connected
+    panel.set_entries([KICK], shown=False)  # other tab …
+    panel.set_entries([KICK])  # … and back
+    panel.set_entries([])  # disconnected …
+    panel.stop_hidden(set())
+    panel.set_entries([KICK])  # … and connected again
+    tile.qbox.setCurrentIndex(tile.qbox.findData("720p"))
+    assert tile.state == "idle" and len(panel.lookups) == 1
+    tile.stop_btn.click()  # ▶
+    assert tile.state == "playing" and panel.lookups[1:] == [("a", "720p")]
+
+
+def test_video_stopped_by_the_app_starts_again(make_panel):
+    panel = make_panel()
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    tile.stop_btn.click()
+    tile.stop_btn.click()  # started again: the user's stop is over
+    panel.set_entries([], shown=False)
+    tile.idle_stop.timeout.emit()  # hidden for HIDDEN_STOP seconds
+    assert tile.state == "idle"
+    panel.set_entries([KICK])
+    assert tile.state == "playing" and len(panel.lookups) == 3
+
+
+def test_another_channel_starts_after_the_user_stopped_the_last_one(make_panel):
+    panel = make_panel()
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    tile.stop_btn.click()
+    panel.forget({"kick:b"})  # the channel row was edited; the tile is reused
+    panel.set_entries([("kick:b", "kick", "b")])
+    assert panel.tiles["kick:b"] is tile and tile.state == "playing" and panel.lookups[-1][0] == "b"
