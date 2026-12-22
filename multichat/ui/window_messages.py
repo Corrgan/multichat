@@ -6,9 +6,11 @@ Mixed into MainWindow."""
 from __future__ import annotations
 
 import logging
+import sys
 import time
 
 from ..chat import ChatMessage, Deletion
+from ..chat.message_log import MessageLog
 from ..chat.models import PollState
 from ..chat.session_stats import SessionStats
 from ..core.i18n import _
@@ -72,6 +74,12 @@ class MessagesMixin:
             self._flush_timer.start(FLUSH_MS)
 
     def _flush_messages(self) -> None:
+        try:
+            self._flush_batch()
+        finally:  # also if a line of the batch raised: what was deleted must not stay readable
+            self._show_deletions()
+
+    def _flush_batch(self) -> None:
         if self._closing:
             return
         events = self._incoming.take(MAX_MESSAGES)
@@ -86,9 +94,14 @@ class MessagesMixin:
             log.warning("Chat overloaded: dropped %d events (%d total)", dropped, self._incoming.dropped)
             self.statusBar().showMessage(_("Chat overloaded: {n} events dropped").format(n=dropped), 5000)
         batch = []
+        retained = None  # what only paused views still show, looked up once for a wave of bans
         for msg in events:
             if isinstance(msg, Deletion):
-                self._apply_deletion(msg)
+                if retained is None:
+                    retained = MessageLog(sys.maxsize)
+                    for m in self._retained_only():
+                        retained.add(m, (None,))
+                self._apply_deletion(msg, retained)
                 continue
             if isinstance(msg, PollState):
                 self.poll_box_state(msg)
@@ -109,10 +122,12 @@ class MessagesMixin:
                     pn.stats = SessionStats(msg.timestamp)
                 pn.stats.add(msg)
             self.message_log.add(msg, panels)  # also drops what no group counts among its newest
+            retained = None  # … which a paused view may still show
             if self.overlay.running:
                 groups = [i + 1 for i, pn in enumerate(self.panels) if pn in panels]
                 self.overlay.publish(message_payload(msg, self.view.alerts_cfg, groups))
             self.mod.observe(msg)
+        self._show_deletions()  # before anything below can ask for a (later) full re-render
         self._msg_count += len(batch)
         if self.chat_log.enabled:  # View → Save chat log (local, opt-in)
             for msg in batch:
@@ -262,33 +277,45 @@ class MessagesMixin:
                     seen.add(uid)
                     yield m
 
-    def _apply_deletion(self, ev: Deletion) -> None:
-        changed = []
-        for m in (*self.message_log.for_deletion(ev), *self._retained_only()):
+    def _apply_deletion(self, ev: Deletion, retained: MessageLog) -> None:
+        for m in (*self.message_log.for_deletion(ev), *retained.for_deletion(ev)):
             if m.platform != ev.platform or m.deleted:
                 continue
             if ev.source and m.source and m.source != ev.source:
                 continue  # a ban in one channel doesn't touch another channel of the platform
             if ev.clear_all or (ev.msg_id and m.msg_id == ev.msg_id) or (ev.user_id and m.user_id == ev.user_id):
                 m.deleted = True
-                changed.append(m)
+                self._deleted.append(m)
         self.overlay.publish(deletion_payload(ev))
         self.mod.apply_deletion(ev)
-        if changed:
-            self.update_lines(changed)
+
+    def _show_deletions(self) -> None:
+        """Strikes the lines of all deletions of a batch at once, in the same turn of the event loop."""
+        if self._deleted:
+            deleted, self._deleted = self._deleted, []
+            self.update_lines(deleted, gathered=True)
             self.mod.history_changed.emit()
 
     def _image_changed(self, key: str) -> None:
         """An image failed (its lines show the name instead) or arrived after all."""
         if any(key in urls for urls in favicons().values()):  # platform icon: every line shows it
             self.render_all()
-        else:
-            retained = [m for m in self._retained_only() if any(p[1] == key for p in m.parts)]
-            self.update_lines([*self.message_log.with_image(key), *retained])
+        elif not self._closing:
+            self._changed_images.add(key)
+            if not self._image_timer.isActive():
+                self._image_timer.start()
 
-    def update_lines(self, msgs) -> None:
+    def _show_changed_images(self) -> None:
+        """The lines of all images that failed or came back within a moment, each line once."""
+        keys, self._changed_images = self._changed_images, set()
+        lines = {m.uid: m for key in keys for m in self.message_log.with_image(key)}
+        lines.update((m.uid, m) for m in self._retained_only() if any(p[1] in keys for p in m.parts))
+        self.update_lines(lines.values(), gathered=True)
+
+    def update_lines(self, msgs, *, gathered: bool = False) -> None:
         """Re-renders just these messages' lines (busy chats delete and time out all the time –
-        rebuilding the whole view each time made the window stutter)."""
+        rebuilding the whole view each time made the window stutter). gathered: the changes of a
+        whole batch, shown right now however many lines they are."""
         if self._closing:
             return
         msgs = list(msgs)
@@ -297,11 +324,11 @@ class MessagesMixin:
                 continue  # a full re-render of this group is due anyway
             shown = [m for m in msgs if self.filters[m.platform].isChecked() and panel in self.panels_for(m)
                      and (panel.view.follow or m.uid in panel.view.retained_messages)]
-            if len(shown) > 200:  # e.g. "clear chat": one rebuild is cheaper
+            if len(shown) > 200 and not gathered:  # e.g. selecting a very active user
                 self.render_all(panel)
                 continue
             if shown:
-                panel.view.update_messages(panel.view.items(shown))
+                panel.view.update_messages(panel.view.items(shown), gathered=gathered)
                 if panel.view.needs_compaction:
                     panel.view.compact()
 

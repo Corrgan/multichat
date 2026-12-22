@@ -85,6 +85,9 @@ FIRST_LABEL_BG = "#2e8b57"
 def own_pattern(name: str):
     """Your name as a whole word, with or without @ ("@Me", "me" – not "meow", not "some")."""
     return re.compile(r"(?<!\w)@?" + re.escape(name) + r"(?!\w)", re.IGNORECASE)
+# Qt lays out everything from the first to the last line changed in one edit block (~0.045 ms per
+# line), an edit block of its own costs 2-4 ms: lines further apart than this get their own.
+EDIT_GAP = 60
 MAX_ANIMATED = 64  # animations that play at the same time (the most recently shown ones)
 FRAME_MS = 50  # repaint rate for animations (20 fps)
 RELAYOUT_SCAN = 400  # lines checked for a newly loaded image
@@ -509,12 +512,13 @@ class ChatView(QTextBrowser):
         restored = self.failed.pop(key, None) is not None
         self._attempts.pop(key, None)
         self._store(key, img)
-        self._loaded_keys.add(key)
-        self._relayout.start()
         if not self._anim.isActive():
             self._anim.start()
         if restored:
-            self.image_restored.emit(key)  # its lines show the name so far
+            self.image_restored.emit(key)  # its lines show the name so far: they are rendered again
+        else:
+            self._loaded_keys.add(key)
+            self._relayout.start()
 
     def _schedule_image_retry(self) -> None:
         if self._closed:
@@ -775,9 +779,11 @@ class ChatView(QTextBrowser):
     def needs_compaction(self) -> bool:
         return self.inserted > COMPACT_AFTER
 
-    def update_messages(self, items: list) -> int:
+    def update_messages(self, items: list, *, gathered: bool = False) -> int:
         """Re-renders only the lines of these messages (deleted, selection changed …) instead of
         the whole chat – a full rebuild of 1000 lines blocks the window for a noticeable moment.
+        gathered: unrelated lines of a whole batch, possibly far apart (see EDIT_GAP) and many;
+        while scrolled up the line being read stays where it is, whatever changes above it.
         Returns how many lines were updated."""
         wanted = {uid: (h, bg) for uid, h, bg in items}
         if not wanted:
@@ -785,13 +791,20 @@ class ChatView(QTextBrowser):
         doc = self.document()
         cur = QTextCursor(doc)
         done = 0
+        gap = 0  # lines since the last changed one
+        anchor = self._read_anchor() if gathered and not self.follow else None
         self._programmatic += 1
         cur.beginEditBlock()
         try:
             block = doc.lastBlock()  # changes usually concern recent lines
             while block.isValid() and done < len(wanted):
                 hit = wanted.get(block.userState())
+                gap += 1
                 if hit:
+                    if gathered and done and gap > EDIT_GAP:
+                        cur.endEditBlock()
+                        cur.beginEditBlock()
+                    gap = 0
                     cur.setPosition(block.position())
                     cur.setPosition(block.position() + block.length() - 1, QTextCursor.MoveMode.KeepAnchor)
                     cur.removeSelectedText()
@@ -803,6 +816,8 @@ class ChatView(QTextBrowser):
                 block = block.previous()
         finally:
             cur.endEditBlock()
+            if anchor and done:
+                self._restore_anchor(anchor)
             self._programmatic -= 1
         if self.follow:
             self.scroll_to_bottom()
