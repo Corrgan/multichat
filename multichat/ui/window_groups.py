@@ -46,6 +46,7 @@ class GroupsMixin:
     """Groups part of MainWindow (expects panels, tabs, side, readers, config … from it)."""
 
     _counted: dict[str, list[GroupPanel]] | None = None  # source key → its groups when the history was last counted
+    _sidebar_marks: list[tuple[str, str, bool]] | None = None  # the open groups' (ID, name, live) the sidebar was last told
 
     def views(self) -> list[ChatView]:
         return [panel.view for panel in self.panels]
@@ -372,8 +373,12 @@ class GroupsMixin:
         self._resume_renders()
 
     def _update_titles(self) -> None:
+        """The tabs' texts, dots and tooltips. This runs with every batch of messages while a group is
+        hidden: only what changed is set (each setter lays out the tab bar again), and the sidebar, which
+        shows no unread counters, is only told about other names or dots."""
+        tabs, marks = self.tabs, []
         for i, panel in enumerate(self.panels):
-            text = panel.title()
+            text = name = panel.title()
             live = [(r, self._uptime(r.key())) for r in panel.all_rows() if self._is_live(r.key())]
             # how long the streamer has been live: one channel's answer is enough (the rows
             # are in the order Twitch, Kick, YouTube)
@@ -387,18 +392,25 @@ class GroupsMixin:
                     panel.stats.see_viewers(sum(counts))
             if panel.unread:
                 text += f" ({'@' if panel.mentions else ''}{min(panel.unread, 999)})"
-            if i < self.tabs.count():
-                self.tabs.setTabText(i, text)
-                self.tabs.setTabTextColor(i, QColor("#ff9a3c") if panel.mentions else QColor())
+            marks.append((panel.gid, name, bool(live)))
+            if i < tabs.count():
+                color = QColor("#ff9a3c") if panel.mentions else QColor()
+                if tabs.tabText(i) != text:
+                    tabs.setTabText(i, text)
+                if tabs.tabTextColor(i) != color:
+                    tabs.setTabTextColor(i, color)
                 names = [f"{display_name(r.platform)} · {r.value()}"
                          + (" (" + _("{duration} h").format(duration=uptime_text(up)) + ")" if up is not None else "")
                          + (" · " + _("{n} watching").format(n=f"{n:,}".replace(",", "\u202f"))
                             if (n := self._viewers(r.key())) is not None else "")
                          for r, up in live]
-                self.tabs.setTabIcon(i, live_icon() if live else QIcon())
-                self.tabs.setTabToolTip(i, _("Live: {channels}").format(channels=", ".join(names)) if live else "")
+                if tabs.tabIcon(i).isNull() == bool(live):
+                    tabs.setTabIcon(i, live_icon() if live else QIcon())
+                tabs.setTabToolTip(i, _("Live: {channels}").format(channels=", ".join(names)) if live else "")
             panel.remove_btn.setVisible(len(self.panels) > 1)
-        self.sidebar_changed(rebuild=False)
+        if marks != self._sidebar_marks:
+            self._sidebar_marks = marks
+            self.sidebar_changed(rebuild=False)
 
     def _is_live(self, key: str) -> bool:
         watch = getattr(self, "live_watch", None)
@@ -418,7 +430,8 @@ class GroupsMixin:
         for panel in self.panels:
             for row in panel.all_rows():
                 row.set_live(self._is_live(row.key()), self._uptime(row.key()))
-        self._update_titles()  # also the sidebar's dots
+        self._sidebar_marks = None  # the sidebar is told in any case: also the dots of groups that are not open
+        self._update_titles()
 
     def _tab_moved(self, source: int, target: int) -> None:
         """A tab was dragged to another place: the groups follow – in the list (what is

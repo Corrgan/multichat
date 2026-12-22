@@ -223,3 +223,50 @@ def test_selection_and_last_message_are_the_same_as_from_the_whole_history(windo
         if m:
             same = [x for x in everything if context(x) == context(m) and x.msg_id and not x.deleted]
             assert w.mod.last_deletable(m) is max(same, key=lambda x: (x.timestamp, x.uid), default=None)
+
+
+# ---- titles ------------------------------------------------------------------ #
+def test_titles_only_touch_the_tab_bar_and_the_sidebar_when_something_changed(window, app, monkeypatch):
+    w = window
+    w._update_titles()
+    calls = []
+    for name in ("setTabText", "setTabTextColor", "setTabIcon"):
+        original = getattr(w.tabs, name)
+        monkeypatch.setattr(w.tabs, name, lambda *a, n=name, f=original: (calls.append((n, a[0])), f(*a))[1])
+    monkeypatch.setattr(w.sidebar, "update_groups", lambda *a, f=w.sidebar.update_groups: (calls.append("sidebar"), f(*a))[1])
+    w._update_titles()
+    assert calls == []
+    say(w, "twitch:two", "Ann", "Bob")
+    assert calls == [("setTabText", 1)] and w.tabs.tabText(1) == "two (2)"  # the sidebar shows no counters
+    calls.clear()
+    w.panels[1].mentions = 1
+    w._update_titles()
+    assert calls == [("setTabText", 1), ("setTabTextColor", 1)] and w.tabs.tabText(1) == "two (@2)"
+    calls.clear()
+    w.tabs.setCurrentIndex(1)
+    assert w.tabs.tabText(1) == "two" and not w.tabs.tabTextColor(1).isValid() and "sidebar" not in calls
+    calls.clear()
+    w.panels[2].name.setText("Third")
+    assert calls == [("setTabText", 2), "sidebar"]
+    calls.clear()
+    w.live_watch.live["twitch:one"] = True
+    w._live_changed()
+    assert calls == [("setTabIcon", 0), "sidebar"] and "one" in w.tabs.tabToolTip(0)
+    w.live_watch.live.clear()
+    w._live_changed()
+    assert w.tabs.tabIcon(0).isNull() and w.tabs.tabToolTip(0) == ""
+
+
+def test_the_dot_of_a_group_that_is_not_open_still_reaches_the_sidebar(window, app):
+    w = window
+    gid = w.panels[2].gid
+    w.close_group(w.panels[2])
+    row = lambda: w._row(w.group_cfg(gid))
+    item = w.sidebar._folder_child(gid)
+    assert item.icon(0).isNull() and not row().live
+    w.live_watch.live["twitch:three"] = True
+    w._live_changed()
+    assert not w.sidebar._folder_child(gid).icon(0).isNull()
+    w.live_watch.live["twitch:three"] = False
+    w._live_changed()
+    assert w.sidebar._folder_child(gid).icon(0).isNull()
