@@ -255,12 +255,12 @@ def sender(window, monkeypatch):
     return w
 
 
-def _send(w, text):
-    """What sending this text puts where."""
+def _send(w, text, places=1):
+    """What sending this text puts where; places: how many are waited for (they answer one after the other)."""
     w.sent.clear()
     w.input.setText(text)
     w.send()
-    _wait_for(QApplication.instance(), lambda: w.sent or w.input.text())
+    _wait_for(QApplication.instance(), lambda: len(w.sent) >= places or w.input.text())
     return sorted(p for p, _c, _t in w.sent)
 
 
@@ -298,7 +298,7 @@ def test_each_group_keeps_its_send_target(sender):
     _choose(w, None)  # back to all: also a choice
     w.tabs.setCurrentIndex(0)
     w.open_group(gid)
-    assert w.target.currentText() == "All in this group" and _send(w, "all") == ["kick", "twitch"]
+    assert w.target.currentText() == "All in this group" and _send(w, "all", 2) == ["kick", "twitch"]
 
 
 @pytest.mark.parametrize("way", ["logout", "background logout", "channel changed"])
