@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
 from ...chat.models import ChatMessage, Deletion
 from ...core.i18n import _
 from ...platforms import display_name
+from ..widgets import plain_text
 from .store import ModNotes, ModState, UserHistory
 from .util import profile_url
 
@@ -37,6 +38,7 @@ class ModActions(QObject):
         self.selected: ChatMessage | None = None  # latest message in the selected user's channel
         self.card = None  # UserCard, created on first use
         self._info: dict[tuple, tuple[float, dict]] = {}
+        self._info_changes: dict[tuple, int] = {}  # user in a channel → moderation actions since the start
         self._account_gen: dict[str, int] = {}
 
     # ---- incoming messages ---------------------------------------------- #
@@ -106,11 +108,15 @@ class ModActions(QObject):
         new = self.history.key(m) if m else None
         self.win.set_selected_user(new)  # highlighted in every group
         if new != old:  # move the highlight: only the lines of the old and the new user change
-            keys = {k for k in (old, new) if k}
-            self.win.update_lines([x for x in self.win.known_messages() if self.history.key(x) in keys])
+            self.win.update_lines([x for k in (old, new) if k for x in self._known_of(k)])
         self.selection_changed.emit()
         if m and self.card and self.card.isVisible():
             self.card.show_user(m)
+
+    def _known_of(self, key: tuple[str, str]) -> list[ChatMessage]:
+        """The user's messages in the live history (by its index – a click must not walk all
+        groups' lines) and those only a paused group still shows."""
+        return [*self.win.message_log.of_user(*key), *(m for m in self.win._retained_only() if self.history.key(m) == key)]
 
     def messages_of(self, m: ChatMessage) -> list[ChatMessage]:
         return self.history.of(m)
@@ -118,7 +124,7 @@ class ModActions(QObject):
     def last_deletable(self, m: ChatMessage) -> ChatMessage | None:
         context = self.history.context_key(m)
         candidates = {msg.uid: msg for msg in self.history.in_context(m)}
-        candidates.update((msg.uid, msg) for msg in self.win.known_messages()
+        candidates.update((msg.uid, msg) for msg in self._known_of(self.history.key(m))
                           if self.history.context_key(msg) == context)
         return max((msg for msg in candidates.values() if msg.msg_id and not msg.deleted),
                    key=lambda msg: (msg.timestamp, msg.uid), default=None)
@@ -149,7 +155,8 @@ class ModActions(QObject):
         """Calls then(info) with the platform's facts about the user (cached a few minutes)."""
         generation = self._generation(m.platform)
         # Follow/subscription/ban facts depend on the channel as well as the viewer account.
-        key = (*self.history.context_key(m), generation)
+        context = self.history.context_key(m)
+        key = (*context, generation, self._info_changes.get(context, 0))  # answers from before an action don't count
         hit = self._info.get(key)
         if hit and hit[0] > time.monotonic():
             then(hit[1])
@@ -178,6 +185,15 @@ class ModActions(QObject):
 
         self.win.run(fetch(), then=done)
 
+    def forget_info(self, m: ChatMessage) -> None:
+        """What the platform said about this user is out of date (ban, unban …): the open card asks again."""
+        context = self.history.context_key(m)
+        self._info_changes[context] = self._info_changes.get(context, 0) + 1
+        self._info = {k: v for k, v in self._info.items() if k[:len(context)] != context}
+        card = self.card
+        if card and card.msg and card.isVisible() and self.history.context_key(card.msg) == context:
+            card.reload_info()
+
     # ---- actions ---------------------------------------------------------- #
     def moderate(self, msg: ChatMessage, action: str, seconds: int = 0) -> None:
         acc = self.win.accounts[msg.platform]
@@ -200,9 +216,9 @@ class ModActions(QObject):
             answer = QMessageBox.question(
                 self.win,
                 _("Ban"),
-                _("Permanently ban {user} on {platform}?").format(
+                plain_text(_("Permanently ban {user} on {platform}?").format(
                     user=msg.user, platform=f"{display_name(msg.platform)} · {msg.channel}"
-                ),
+                )),
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
@@ -217,6 +233,8 @@ class ModActions(QObject):
             self.notes.add_action(msg, entry)
             if ev:
                 self.win.apply_deletion(ev)
+            if action != "delete":
+                self.forget_info(msg)
             self.history_changed.emit()
 
         self.win.run(coro, then=done, label=label)
@@ -230,7 +248,8 @@ class ModActions(QObject):
     def _shortcut_target(self) -> ChatMessage | None:
         m = self.selected
         status = self.win.statusBar()
-        if m is None:
+        # only somebody whose group is on screen: its action bar shows who is selected
+        if m is None or not any(pn in self.win._visible_panels() for pn in self.win.panels_for(m)):
             status.showMessage(_("Select a user first (click the name)"), 5000)
             return None
         if not self.can_moderate(m):

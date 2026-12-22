@@ -6,10 +6,11 @@ from __future__ import annotations
 
 from PyQt6.QtWidgets import QInputDialog, QMenu, QMessageBox
 
-from ..core.config import new_id
+from ..core.config import SIDEBAR_WIDTH, new_id
 from ..core.i18n import _
 from .groups import config_sources
 from .sidebar import GroupRow, GroupSidebar, merge_saved_order
+from .widgets import plain_text
 from .window_groups import live_icon
 
 
@@ -26,7 +27,26 @@ class SidebarMixin:
         bar.menu_requested.connect(self._sidebar_menu)
         bar.watch_toggled.connect(self.set_watch)
         bar.import_follows.connect(self.import_follows)
+        bar.set_collapsed(self.config.get("collapsed_folders", []))
+        bar.folding_changed.connect(self._schedule_save)
         return bar
+
+    def apply_sidebar_width(self) -> None:
+        """The width it was last dragged to (the rest of the window belongs to the chat)."""
+        width = self.config.get("sidebar_width", SIDEBAR_WIDTH)
+        self.main_split.setSizes([width, max(1, self.width() - width)])
+
+    def _sidebar_dragged(self, *_position) -> None:
+        width = self.main_split.sizes()[0]
+        if width:  # 0: hidden
+            self.config["sidebar_width"] = width
+            self._schedule_save()
+
+    def toggle_sidebar(self, on: bool) -> None:
+        self.sidebar.setVisible(on)
+        if on:
+            self.apply_sidebar_width()  # one hidden since the start has had none yet
+        self._schedule_save()
 
     # ---- what the sidebar shows --------------------------------------------- #
     def folder_title(self, folder: dict) -> str:
@@ -151,9 +171,21 @@ class SidebarMixin:
             menu.addAction(_("Delete folder…")).triggered.connect(lambda: self.delete_folder(ident))
         menu.exec(pos)
 
+    def folder_named(self, name: str, besides: dict | None = None) -> dict | None:
+        """The folder that is shown under this name (any case) – two of them couldn't be told apart."""
+        wanted = name.strip()[:40].casefold()
+        return next((f for f in self.folders if f is not besides and self.folder_title(f).casefold() == wanted), None)
+
+    def _name_taken(self, name: str, besides: dict | None = None) -> bool:
+        other = self.folder_named(name, besides)
+        if other is not None:
+            self.statusBar().showMessage(
+                _("A folder called “{name}” already exists").format(name=self.folder_title(other)), 8000)
+        return other is not None
+
     def new_folder(self) -> None:
         name, ok = QInputDialog.getText(self, _("New folder"), _("Name of the folder:"))
-        if ok and name.strip():
+        if ok and name.strip() and not self._name_taken(name):
             self.folders.append({"id": new_id(), "name": name.strip()[:40]})
             self.sidebar_changed()
             self._schedule_save()
@@ -163,7 +195,7 @@ class SidebarMixin:
         if folder is None:
             return
         name, ok = QInputDialog.getText(self, _("Rename folder"), _("Name of the folder:"), text=folder["name"])
-        if ok and name.strip():
+        if ok and name.strip() and not self._name_taken(name, folder):
             folder["name"] = name.strip()[:40]
             self.sidebar_changed()
             self._schedule_save()
@@ -180,8 +212,8 @@ class SidebarMixin:
         inside = [g for g in self.catalog if g["folder"] == fid]
         if inside and QMessageBox.question(
             self, _("Delete folder"),
-            _("Delete the folder “{name}”? Its {n} groups move to “{target}”.").format(
-                name=self.folder_title(folder), n=len(inside), target=self.folder_title(target)),
+            plain_text(_("Delete the folder “{name}”? Its {n} groups move to “{target}”.").format(
+                name=self.folder_title(folder), n=len(inside), target=self.folder_title(target))),
         ) != QMessageBox.StandardButton.Yes:
             return
         for g in inside:
@@ -240,8 +272,8 @@ class SidebarMixin:
             self.remove_group(panel)  # asks itself; the last open group stays
             return
         title = self.group_title(cfg)
-        if QMessageBox.question(self, _("Remove group"), _("Remove the group “{name}” and its channel list?").format(name=title)
-                                ) != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, _("Remove group"), plain_text(
+                _("Remove the group “{name}” and its channel list?").format(name=title))) != QMessageBox.StandardButton.Yes:
             return
         self.catalog.remove(cfg)
         self.sidebar_changed()

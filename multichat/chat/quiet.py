@@ -5,7 +5,7 @@ only lines from the channel's team and supporters (broadcaster, mods, VIPs, subs
 alerts and lines that name you are shown. Switches itself off when it calms down."""
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict, deque
 
 from .models import ChatMessage
 
@@ -13,6 +13,7 @@ ON_RATE = 15.0  # messages per second over ON_WINDOW that switch it on
 ON_WINDOW = 5.0
 OFF_RATE = 5.0  # it ends when the last OFF_WINDOW seconds stayed below this …
 OFF_WINDOW = 30.0
+MAX_HIDDEN = 10_000  # hidden lines remembered – far more than a group's history holds
 KEEP_ROLES = {"broadcaster", "moderator", "vip", "subscriber"}
 
 
@@ -24,6 +25,7 @@ class QuietMode:
         self.on_rate = on_rate
         self.active = False
         self.hidden = 0  # lines not shown since it switched on
+        self._hidden_uids: OrderedDict[int, None] = OrderedDict()  # … and which, for re-renders
         self._arrivals: deque[tuple[float, int]] = deque()
         self._since = 0.0
 
@@ -42,13 +44,25 @@ class QuietMode:
             return None
         if not self.active and self._rate(now, ON_WINDOW) >= self.on_rate:
             self.active, self._since, self.hidden = True, now, 0
+            self._hidden_uids.clear()
             return True
         if self.active and now - self._since >= OFF_WINDOW and self._rate(now, OFF_WINDOW) < min(OFF_RATE, self.on_rate / 3):
             self.active = False
             return False
         return None
 
+    def hide(self, messages) -> None:
+        for m in messages:
+            self.hidden += 1
+            self._hidden_uids[m.uid] = None
+        while len(self._hidden_uids) > MAX_HIDDEN:
+            self._hidden_uids.popitem(last=False)
+
+    def hides(self, m: ChatMessage) -> bool:
+        """Left out while the mode is on – a re-render must not bring it back."""
+        return self.enabled and self.active and m.uid in self._hidden_uids
+
     @staticmethod
     def keeps(m: ChatMessage) -> bool:
         """Shown even in quiet mode: alerts/notices and the team's and supporters' lines."""
-        return bool(m.event) or bool(KEEP_ROLES & set(m.badges))
+        return bool(m.event and (not m.reply_to or m.first_chat)) or bool(KEEP_ROLES & set(m.badges))

@@ -3,8 +3,8 @@
 """Chat view: renders messages as HTML and loads emote images asynchronously.
 
 Images are scaled to the line height once when they arrive (instead of on every paint),
-kept in a bounded cache, and animated GIF/WebP emotes play via QMovie. Repaints and
-re-layouts are coalesced with timers, so busy chats stay smooth.
+kept in a bounded cache, and animated GIF/WebP emotes play via QMovie. Layout, painting,
+scrolling and selecting are in chat_surface.py.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from PyQt6.QtCore import (
     QEvent,
     QObject,
     QPoint,
-    QPointF,
     QSize,
     Qt,
     QTimer,
@@ -27,8 +26,8 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QColor, QImage, QMovie, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument
-from PyQt6.QtWidgets import QApplication, QTextBrowser, QToolButton, QToolTip
+from PyQt6.QtGui import QImage, QMovie, QTextDocument
+from PyQt6.QtWidgets import QApplication, QToolButton, QToolTip
 
 from ..chat import alerts
 from ..chat.models import ChatMessage, user_key
@@ -36,7 +35,10 @@ from ..core.constants import BROWSER_UA
 from ..core.i18n import _
 from ..platforms import all_platforms, get_platform
 from . import icons, image_io
-from .image_io import ImageCache, ImageTransfers, raster_reader, read_scaled
+from .chat_surface import ChatSurface, Row
+from .colors import readable
+from .image_io import QUEUE_FULL, ImageCache, ImageTransfers, raster_reader, read_scaled
+from .widgets import plain_text
 
 EMOTE_H = 22  # emote height at the default font size
 DEFAULT_FONT = 14
@@ -48,6 +50,7 @@ MAX_CACHED = 1500  # distinct images kept in memory
 MAX_CACHE_BYTES = 32 * 1024 * 1024
 MAX_IMAGE_ACTIVE = 8
 MAX_IMAGE_WAITING = 96
+MAX_IMAGE_DEFERRED = 1500  # further image addresses noted until the queue has room (as many as are cached)
 MAX_EMOTE_CODES = 4000  # remembered emote names for tooltips (a few hundred bytes each)
 MAX_MOVIES = 128
 MAX_MOVIE_BYTES = 16 * 1024 * 1024  # encoded animation buffers across the view
@@ -70,11 +73,9 @@ IMAGE_RETRY_MAX_SECONDS = 600
 RETRYING = float("inf")  # "deadline" of a failed image whose next attempt is under way
 RETRY_BATCH = 32  # spread recovery after a network outage over multiple GUI turns
 FAILURE_NOTIFY_BATCH = 8
-# Qt's HTML import creates a new image object + text format for every <img> (platform icon,
-# role icons, emotes) and only a clear() releases them – ~2-3 KB per chat line that stayed
-# in memory even after the line scrolled out. After this many inserted lines the view is
-# rebuilt once (needs_compaction), which empties that list.
-COMPACT_AFTER = 8000
+CHAT_BG = "#18181b"
+TEXT_COLOR = "#efeff1"
+SELECTED_BG = "#3a3a55"  # behind the selected user's name
 MENTION_BG = "#4d1b26"  # lines that name you (the account you are logged in with)
 KEYWORD_BG = "#173a47"  # lines with one of your highlight words (View → Highlight words)
 FIRST_BG = "#1d3a24"  # a chatter's first message (greenish), see ChatMessage.first_chat
@@ -83,10 +84,12 @@ FIRST_LABEL_BG = "#2e8b57"
 
 def own_pattern(name: str):
     """Your name as a whole word, with or without @ ("@Me", "me" – not "meow", not "some")."""
-    return re.compile(r"(?<!\w)@?" + re.escape(name) + r"(?!\w)", re.IGNORECASE)
+    name = re.escape(name)  # behind "@" the whole account name: "@me-too" is someone else
+    return re.compile(rf"(?<!\w)@{name}(?!\w|[.\-]\w)|(?<![\w@]){name}(?!\w)", re.IGNORECASE)
+
+
 MAX_ANIMATED = 64  # animations that play at the same time (the most recently shown ones)
 FRAME_MS = 50  # repaint rate for animations (20 fps)
-RELAYOUT_SCAN = 400  # lines checked for a newly loaded image
 
 
 def _allowed_url(url: QUrl) -> bool:
@@ -117,20 +120,20 @@ def hide_tooltip_now() -> None:
             w.hide()
 
 
-class ChatView(QTextBrowser):
+BADGES = {url: p.tag for p in all_platforms() for url in p.favicons}  # platform icon → its tag in copied text
+
+
+class ChatView(ChatSurface):
     """Chat view that loads emote images asynchronously."""
 
-    rerender_needed = pyqtSignal()
     image_failed = pyqtSignal(str)  # an emote that couldn't be loaded – its lines show the name instead
     image_restored = pyqtSignal(str)  # a later attempt got it – its lines can show the image again
     name_context = pyqtSignal(QUrl)  # right-click on a user name ("msg:<uid>")
     name_clicked = pyqtSignal(QUrl)  # left click on a user name ("msg:<uid>")
-    follow_changed = pyqtSignal(bool)  # True: sticks to the newest message
 
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(CHAT_BG, TEXT_COLOR)
         self._closed = False
-        self.setOpenLinks(False)
         self.font_px = DEFAULT_FONT
         self.emote_h = EMOTE_H
         self.selected: tuple[str, str] | None = None  # (platform, user key) of the selected user
@@ -140,12 +143,15 @@ class ChatView(QTextBrowser):
         self.keywords: re.Pattern | None = None  # highlight words, see set_keywords()
         self.max_animated = MAX_ANIMATED  # 0 with View → Low resources (emotes stay on their first frame)
         self._icons: dict = {}
-        self._apply_style()
+        self.setStyleSheet(f"QListView {{ background:{CHAT_BG}; color:{TEXT_COLOR}; border:none; }}")
+        self._apply_font()
         self._images = ImageTransfers(self, max_active=MAX_IMAGE_ACTIVE, max_waiting=MAX_IMAGE_WAITING,
                                       max_bytes=MAX_IMAGE_BYTES, user_agent=BROWSER_UA)
         self.nam = self._images.nam
         self._image_connections = [self._images.loaded.connect(self._image_data),
-                                   self._images.failed.connect(self._failed_image)]
+                                   self._images.failed.connect(self._failed_image),
+                                   self._images.loaded.connect(self._request_deferred),
+                                   self._images.failed.connect(self._request_deferred)]
         self.cache = ImageCache()  # LRU with both a count and a byte ceiling
         self.movies: dict[str, tuple[QMovie, QBuffer]] = {}
         self._movie_bytes = 0
@@ -156,12 +162,14 @@ class ChatView(QTextBrowser):
         self._movie_resume: dict[str, QTimer] = {}
         self._movie_connections: dict[str, list] = {}
         self._playing: set[str] = set()
+        self._stopped: set[str] = set()  # animations that gave way to others: loaded again when shown again
         self.pending: set[str] = set()
+        self._deferred: OrderedDict[str, None] = OrderedDict()  # wanted while the queue was full
         self.failed: OrderedDict[str, float] = OrderedDict()  # URL → time of the next attempt
         # image URL → what you type for this emote (tooltip); bounded like the image cache
         self.emote_codes: OrderedDict[str, str] = OrderedDict()
+        self._pressed: tuple[QUrl | None, QPoint] = (None, QPoint())  # name under the last left press, where
         self._shown_tip: str | None = None  # emote tooltip on screen now (shown on mouse move, without Qt's delay)
-        self.viewport().setMouseTracking(True)  # mouse moves without a pressed button reach viewportEvent
         self._attempts: dict[str, int] = {}  # failed attempts in a row, for the URLs in `failed`
         self._failure_notifications: OrderedDict[str, None] = OrderedDict()
         self._failure_timer = QTimer(self, singleShot=True, interval=0)
@@ -173,28 +181,17 @@ class ChatView(QTextBrowser):
         self._relayout = QTimer(self, singleShot=True, interval=120)  # new images change line widths
         self._timer_connections.append(self._relayout.timeout.connect(self._do_relayout))
         self._repaint = QTimer(self, singleShot=True, interval=FRAME_MS)
-        self._timer_connections.append(self._repaint.timeout.connect(self.viewport().update))
+        self._timer_connections.append(self._repaint.timeout.connect(self._show_frames))
+        self._new_frames: set[str] = set()  # animations that went on since the last repaint
         self._loaded_keys: set[str] = set()  # images loaded since the last relayout
         self._anim = QTimer(self, singleShot=True, interval=200)  # which animations are on screen
         self._timer_connections.append(self._anim.timeout.connect(self.update_animations))
 
-        # Auto-scroll: follow the newest message until the user scrolls up; scrolling back to
-        # the bottom (or the jump button) follows again. Kept as state instead of checking the
-        # position before each append – images loading later make the text taller, and a
-        # position check would then wrongly count that as "scrolled up".
-        self.follow = True
-        self.paused = False  # Moderation → Pause chat: new lines arrive but the view stays put
         self.held = False
         self.unseen = 0
         # References to the actual displayed messages, bounded by the owning group's
         # line limit. While paused they survive trimming of the shared live history.
         self.retained_messages: OrderedDict[int, ChatMessage] = OrderedDict()
-        self._rebuild_anchor: tuple | None = None
-        self.inserted = 0  # lines inserted since the last clear() (see COMPACT_AFTER)
-        self._programmatic = 0
-        bar = self.verticalScrollBar()
-        bar.valueChanged.connect(self._on_scroll)
-        bar.rangeChanged.connect(self._on_range)
         self.jump = QToolButton(self.viewport())
         self.jump.setCursor(Qt.CursorShape.PointingHandCursor)
         self.jump.setStyleSheet(
@@ -217,46 +214,33 @@ class ChatView(QTextBrowser):
         self._timer_connections.clear()
         for timer in (self._failure_timer, self._image_retry, self._relayout, self._repaint, self._anim):
             timer.stop()
+        self.stop()
         self._images.shutdown()
         for key in list(self.movies):
             self._drop_movie(key)
         self.pending.clear()
+        self._deferred.clear()
         self.failed.clear()
         self._attempts.clear()
         self._failure_notifications.clear()
         self._loaded_keys.clear()
+        self._new_frames.clear()
 
     def closeEvent(self, event) -> None:
         self.shutdown()
         super().closeEvent(event)
 
     # ---- Auto-scroll ------------------------------------------------------ #
-    def _at_bottom(self) -> bool:
-        bar = self.verticalScrollBar()
-        return bar.value() >= bar.maximum() - 4
-
     def _set_follow(self, on: bool) -> None:
-        if self.paused:
-            on = False
-        if on:
+        if on and not self.paused:
             self.unseen = 0
-        if on != self.follow:
-            self.follow = on
-            self.follow_changed.emit(on)
+        super()._set_follow(on)
         self._update_jump()
 
-    def _on_scroll(self, _value: int) -> None:
-        if self._closed:
-            return
-        self._anim.start()
-        if not self._programmatic:  # moved by the user (wheel, scrollbar, keys)
-            self._set_follow(self._at_bottom())
-
-    def _on_range(self, _min: int, _max: int) -> None:
-        if self._closed:
-            return
-        if self.follow:
-            self.scroll_to_bottom()
+    def place(self) -> None:
+        super().place()
+        if self.movies and not self._closed and not self._anim.isActive():
+            self._anim.start()  # other lines may be on screen now
 
     def set_paused(self, on: bool) -> None:
         """Pause: keep the view where it is while new lines arrive; resume jumps to the newest."""
@@ -265,32 +249,10 @@ class ChatView(QTextBrowser):
             self._set_follow(False)
         else:
             self.scroll_to_bottom()
-            self._set_follow(True)
 
-    def scroll_to_bottom(self) -> None:
-        self._programmatic += 1
-        try:
-            bar = self.verticalScrollBar()
-            bar.setValue(bar.maximum())
-        finally:
-            self._programmatic -= 1
-        self._set_follow(True)
-
-    def rebuild(self, htmls: list) -> None:
-        """Replaces all messages; keeps following, or keeps the position while scrolled up."""
-        anchor = self._rebuild_anchor or self._read_anchor()
-        self._rebuild_anchor = None
-        self._programmatic += 1
-        try:
-            self.clear()
-            self.inserted = 0
-            self.append_many(htmls)
-            if not self.follow:
-                self._restore_anchor(anchor)
-        finally:
-            self._programmatic -= 1
-        if self.follow:
-            self.scroll_to_bottom()
+    def rebuild(self, items) -> None:
+        self._deferred.clear()  # only the new lines' images are still wanted; they ask again
+        super().rebuild(items)
 
     def retain_messages(self, messages, limit: int, *, replace: bool = False) -> None:
         if replace:
@@ -301,65 +263,14 @@ class ChatView(QTextBrowser):
             self.retained_messages.popitem(last=False)
 
     def reset_history(self) -> None:
-        """Drop the paused model as well as its document when a group is cleared/reused."""
+        """Drop the paused model as well as the lines when a group is cleared/reused."""
         self.retained_messages.clear()
-        self._rebuild_anchor = None
         self.held = False
+        self._reading = self._lost = None
         self.rebuild([])
         self.scroll_to_bottom()
         self.unseen = 0
         self._update_jump()
-
-    def _read_anchor(self) -> tuple:
-        """The character currently at the top, including its offset inside a wrapped line."""
-        cur = self.cursorForPosition(QPoint(0, 0))
-        block = cur.block()
-        return (block.userState(), cur.position() - block.position(), self.cursorRect(cur).top(),
-                self.verticalScrollBar().value())
-
-    def _restore_anchor(self, anchor: tuple) -> None:
-        uid, offset, top, fallback = anchor
-        block = self.document().firstBlock()
-        while uid >= 0 and block.isValid():
-            if block.userState() == uid:
-                cur = QTextCursor(block)
-                cur.setPosition(block.position() + min(offset, block.length() - 1))
-                bar = self.verticalScrollBar()
-                bar.setValue(bar.value() + self.cursorRect(cur).top() - top)
-                return
-            block = block.next()
-        self.verticalScrollBar().setValue(fallback)
-
-    def compact(self) -> None:
-        """Release obsolete Qt formats while preserving exactly the displayed messages.
-
-        A paused view can contain older lines no longer in the shared history. Rebuilding
-        from that history would replace the passage being read, so reimport this document.
-        """
-        doc = self.document()
-        content = doc.toHtml()
-        ids = []
-        block = doc.firstBlock()
-        while block.isValid():
-            ids.append(block.userState())
-            block = block.next()
-        anchor = self._read_anchor()
-        self._programmatic += 1
-        try:
-            self.setHtml(content)
-            block = doc.firstBlock()
-            for uid in ids:
-                if not block.isValid():
-                    break
-                block.setUserState(uid)
-                block = block.next()
-            self.inserted = doc.blockCount() if not doc.isEmpty() else 0
-            if not self.follow:
-                self._restore_anchor(anchor)
-        finally:
-            self._programmatic -= 1
-        if self.follow:
-            self.scroll_to_bottom()
 
     def note_unseen(self, n: int) -> None:
         """Messages that arrived while scrolled up (shown once you return to the bottom)."""
@@ -380,14 +291,16 @@ class ChatView(QTextBrowser):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if self.follow:
-            self.scroll_to_bottom()
         self._update_jump()
 
     def loadResource(self, rtype, url: QUrl):
-        if self._closed and int(getattr(rtype, "value", rtype)) == IMAGE_RES:
+        """The images of the lines, asked for with every layout and repaint: drawn icons and checked web
+        addresses, for everything else (local files …) the empty image."""
+        if int(getattr(rtype, "value", rtype)) != IMAGE_RES:
+            return None  # style sheets and other documents
+        if self._closed:
             return self.placeholder
-        if int(getattr(rtype, "value", rtype)) == IMAGE_RES and url.scheme() == "mcicon":
+        if url.scheme() == "mcicon":
             # drawn role/alert icons (emoji fonts can't be relied on)
             name = url.path()
             px = max(1, round(self.font_px * 1.1 * self.devicePixelRatioF()))
@@ -397,19 +310,50 @@ class ChatView(QTextBrowser):
                 img.setDevicePixelRatio(self.devicePixelRatioF())
                 self._icons[key] = img
             return self._icons[key]
-        if int(getattr(rtype, "value", rtype)) == IMAGE_RES and url.scheme() in ("http", "https"):
+        if url.scheme() in ("http", "https"):
             key = url.toString()
             img = self.cache.get(key)
             if img is not None:
+                self.cache.move_to_end(key)  # what is on screen leaves the cache last
+                if key in self._stopped:
+                    self._stopped.discard(key)
+                    self._want_image(key)
                 return img
-            if _allowed_url(url) and key not in self.pending and key not in self.failed:
-                self.pending.add(key)
-                if not self._images.request(key):
-                    self._failed_image(key)
-            return self.placeholder
-        return super().loadResource(rtype, url)
+            if _allowed_url(url) and not (key in self.pending or key in self.failed or key in self._deferred):
+                self._want_image(key)
+        return self.placeholder
 
     # ---- Images ---------------------------------------------------------- #
+    def _request_image(self, key: str) -> bool | None:
+        self.pending.add(key)
+        accepted = self._images.request(key)
+        if not accepted:
+            self.pending.discard(key)
+        return accepted
+
+    def _want_image(self, key: str) -> None:
+        """A full queue is no failure: the image is noted until there is room, its lines keep the
+        empty image meanwhile. (Counted as failed, all of its lines were rendered with the name
+        and, 30 s later, again with the image.) Any other refusal is one."""
+        accepted = self._request_image(key)
+        if accepted is QUEUE_FULL:
+            self._deferred[key] = None
+            if len(self._deferred) > MAX_IMAGE_DEFERRED:
+                self._failed_image(self._deferred.popitem(last=False)[0])
+        elif not accepted:
+            self._failed_image(key)
+
+    def _request_deferred(self, *_signal) -> None:
+        """A download has ended: the images noted first take the free places."""
+        while self._deferred and not self._closed:
+            key = next(iter(self._deferred))
+            accepted = self._request_image(key)
+            if accepted is QUEUE_FULL:
+                return
+            del self._deferred[key]
+            if not accepted:
+                self._failed_image(key)
+
     def _target_size(self, size: QSize) -> QSize:
         """Size in device pixels for the line height (keeps the aspect ratio)."""
         h = min(256, max(1, round(self.emote_h * self.devicePixelRatioF())))
@@ -426,6 +370,8 @@ class ChatView(QTextBrowser):
         if self._closed:
             return
         self.pending.discard(key)
+        if key in self.cache:
+            return  # only its animation was wanted again (see _stopped), the lines have a picture
         known = self.failed.pop(key, None) is not None
         attempts = self._attempts[key] = self._attempts.get(key, 0) + 1
         self.failed[key] = time.monotonic() + min(IMAGE_RETRY_MAX_SECONDS, IMAGE_RETRY_SECONDS * 2 ** (attempts - 1))
@@ -463,12 +409,13 @@ class ChatView(QTextBrowser):
         restored = self.failed.pop(key, None) is not None
         self._attempts.pop(key, None)
         self._store(key, img)
-        self._loaded_keys.add(key)
-        self._relayout.start()
         if not self._anim.isActive():
             self._anim.start()
         if restored:
-            self.image_restored.emit(key)  # its lines show the name so far
+            self.image_restored.emit(key)  # its lines show the name so far: they are rendered again
+        else:
+            self._loaded_keys.add(key)
+            self._relayout.start()
 
     def _schedule_image_retry(self) -> None:
         if self._closed:
@@ -522,9 +469,7 @@ class ChatView(QTextBrowser):
         animated = (1 < count <= MAX_ANIMATION_FRAMES
                     and first_size.width() * first_size.height() * count <= MAX_ANIMATION_PIXELS
                     and target.width() * target.height() * count * 4 <= MAX_ANIMATION_FRAME_BYTES
-                    and len(self.movies) < MAX_MOVIES
-                    and self._movie_bytes + data.size() <= MAX_MOVIE_BYTES
-                    and self._movie_working_bytes + working <= MAX_MOVIE_WORKING_BYTES)
+                    and self._movie_fits(data.size(), working))
         if animated:
             buf.seek(0)
             movie = QMovie(buf, QByteArray(), self)
@@ -556,6 +501,20 @@ class ChatView(QTextBrowser):
             return None
         image = read_scaled(reader, target)
         return self._scaled(image) if image is not None else None
+
+    def _movie_fits(self, encoded: int, working: int) -> bool:
+        """Is there room for another animation? Those not on screen give way, the one shown longest ago first."""
+        if encoded > MAX_MOVIE_BYTES or working > MAX_MOVIE_WORKING_BYTES:
+            return False
+        visible = self.visible_pictures()
+        while not (len(self.movies) < MAX_MOVIES and self._movie_bytes + encoded <= MAX_MOVIE_BYTES
+                   and self._movie_working_bytes + working <= MAX_MOVIE_WORKING_BYTES):
+            old = next((k for k in self.cache if k in self.movies and k not in visible), None)
+            if old is None:
+                return False
+            self._drop_movie(old)
+            self._stopped.add(old)
+        return True
 
     def _drop_movie(self, key: str) -> None:
         entry = self.movies.pop(key, None)
@@ -596,8 +555,13 @@ class ChatView(QTextBrowser):
             if movie.state() == QMovie.MovieState.Running and delay < FRAME_MS:
                 movie.setPaused(True)
                 self._movie_resume[key].start(max(1, FRAME_MS - max(0, delay)))
+        self._new_frames.add(key)
         if not self._repaint.isActive():
             self._repaint.start()  # same size → a repaint is enough, no re-layout
+
+    def _show_frames(self) -> None:
+        frames, self._new_frames = self._new_frames, set()
+        self.frames_changed(frames)
 
     def _resume_movie(self, key: str) -> None:
         if self._closed:
@@ -609,13 +573,10 @@ class ChatView(QTextBrowser):
         if self._closed:
             return
         self.cache[key] = img
-        self.document().addResource(IMAGE_RES, QUrl(key), img)
         while len(self.cache) > MAX_CACHED or self.cache.byte_size > MAX_CACHE_BYTES:
             old, _img = self.cache.popitem(last=False)
-            # the document keeps its own reference – drop it as well, or the limit only applies
-            # to this dict (an invalid value makes the document ask loadResource() again)
-            self.document().addResource(IMAGE_RES, QUrl(old), None)
             self._drop_movie(old)
+            self._stopped.discard(old)
 
     def touch(self, key: str) -> None:
         """Marks an image as just shown (least recently shown ones leave the cache first)."""
@@ -625,27 +586,6 @@ class ChatView(QTextBrowser):
                 self._anim.start()
 
     # ---- What is on screen ------------------------------------------------ #
-    @staticmethod
-    def _block_images(block) -> set[str]:
-        names = set()
-        it = block.begin()
-        while not it.atEnd():
-            fmt = it.fragment().charFormat()
-            if fmt.isImageFormat():
-                names.add(fmt.toImageFormat().name())
-            it += 1
-        return names
-
-    def _visible_images(self) -> set[str]:
-        vp = self.viewport()
-        block = self.cursorForPosition(vp.rect().topLeft()).block()
-        bottom = self.cursorForPosition(vp.rect().bottomRight()).block().blockNumber()
-        names: set[str] = set()
-        while block.isValid() and block.blockNumber() <= bottom:
-            names |= self._block_images(block)
-            block = block.next()
-        return names
-
     def update_animations(self) -> None:
         """Only emotes on screen are animated – off-screen ones, or all of them while the window
         is minimised or hidden, are paused (each running animation repaints the chat)."""
@@ -653,7 +593,7 @@ class ChatView(QTextBrowser):
             return
         win = self.window()
         active = self.isVisible() and not win.isMinimized()
-        visible = self._visible_images() if active else set()
+        visible = self.visible_pictures() if active else set()
         self._playing = set([key for key in reversed(self.cache) if key in visible and key in self.movies][:self.max_animated])
         # Release old slots before starting newly visible movies, even within this GUI turn.
         for key, (movie, _buf) in self.movies.items():
@@ -680,87 +620,11 @@ class ChatView(QTextBrowser):
         self.update_animations()
 
     def _do_relayout(self) -> None:
-        """Newly loaded images change line heights – lay out just the lines that show them
-        (relaying out the whole chat took ~40 ms each time a batch of emotes arrived)."""
+        """Newly loaded images change line widths and heights."""
         if self._closed:
             return
         keys, self._loaded_keys = self._loaded_keys, set()
-        doc = self.document()
-        block = doc.lastBlock()
-        for _n in range(RELAYOUT_SCAN):  # images are requested by recent lines
-            if not block.isValid():
-                break
-            if self._block_images(block) & keys:
-                doc.markContentsDirty(block.position(), block.length())
-            block = block.previous()
-
-    @staticmethod
-    def _block_format(bg: str | None) -> QTextBlockFormat:
-        fmt = QTextBlockFormat()
-        if bg:  # highlighted alert line
-            fmt.setBackground(QColor(bg))
-            fmt.setTopMargin(3)
-            fmt.setBottomMargin(3)
-            fmt.setLeftMargin(4)
-        return fmt
-
-    def append_many(self, items: list) -> None:
-        """Appends several messages in one edit block – one layout pass instead of one per message
-        (about twice as fast as append() in a full chat). Items come from items(): (uid, html,
-        background or None); a plain HTML string also works. The uid is kept on the text block,
-        so update_messages() can later change single lines without rebuilding everything."""
-        if not items:
-            return
-        doc = self.document()
-        cur = QTextCursor(doc)
-        cur.movePosition(QTextCursor.MoveOperation.End)
-        cur.beginEditBlock()
-        self.inserted += len(items)
-        for item in items:
-            uid, h, bg = item if isinstance(item, tuple) else (-1, item, None)
-            if not doc.isEmpty():
-                cur.insertBlock(QTextBlockFormat(), QTextCharFormat())  # no formatting carried over
-            cur.insertHtml(h)
-            cur.setBlockFormat(self._block_format(bg))
-            cur.block().setUserState(uid)
-        cur.endEditBlock()
-
-    @property
-    def needs_compaction(self) -> bool:
-        return self.inserted > COMPACT_AFTER
-
-    def update_messages(self, items: list) -> int:
-        """Re-renders only the lines of these messages (deleted, selection changed …) instead of
-        the whole chat – a full rebuild of 1000 lines blocks the window for a noticeable moment.
-        Returns how many lines were updated."""
-        wanted = {uid: (h, bg) for uid, h, bg in items}
-        if not wanted:
-            return 0
-        doc = self.document()
-        cur = QTextCursor(doc)
-        done = 0
-        self._programmatic += 1
-        cur.beginEditBlock()
-        try:
-            block = doc.lastBlock()  # changes usually concern recent lines
-            while block.isValid() and done < len(wanted):
-                hit = wanted.get(block.userState())
-                if hit:
-                    cur.setPosition(block.position())
-                    cur.setPosition(block.position() + block.length() - 1, QTextCursor.MoveMode.KeepAnchor)
-                    cur.removeSelectedText()
-                    cur.setCharFormat(QTextCharFormat())
-                    cur.insertHtml(hit[0])
-                    cur.setBlockFormat(self._block_format(hit[1]))
-                    done += 1
-                    self.inserted += 1
-                block = block.previous()
-        finally:
-            cur.endEditBlock()
-            self._programmatic -= 1
-        if self.follow:
-            self.scroll_to_bottom()
-        return done
+        self.images_arrived(keys)
 
     def _written_by_me(self, m: ChatMessage) -> bool:
         own = self.own.get(m.platform)
@@ -788,11 +652,17 @@ class ChatView(QTextBrowser):
         return bool(self.keywords and m.text and not self._written_by_me(m) and self.keywords.search(m.text))
 
     def wants_attention(self, m: ChatMessage) -> bool:
-        """Counted on a hidden group's tab: mentions and highlight words."""
-        return self.mentions_me(m) or self.keyword_hit(m)
+        """Counted on a hidden group's tab: mentions, answers to you and highlight words."""
+        return self.mentions_me(m) or self.keyword_hit(m) or self._answers_me(m)
+
+    def _answers_me(self, m: ChatMessage) -> bool:
+        """The answered message was yours – the text itself needn't name you."""
+        own = self.own.get(m.platform)
+        return bool(own and m.reply_to and m.reply_to.lower() == own[2] and not self._written_by_me(m))
 
     def items(self, msgs) -> list:
-        """Messages → (uid, html, background) for append_many/rebuild/update_messages."""
+        """Messages → (uid, html, background). append_many/rebuild/update_messages take the messages
+        themselves and have each rendered when it is needed."""
         out = []
         for m in msgs:
             bg = alerts.COLORS[m.event][0] if m.event and alerts.is_alert(m, self.alerts_cfg) else None
@@ -802,22 +672,27 @@ class ChatView(QTextBrowser):
                 bg = FIRST_BG
             elif bg is None and self.keyword_hit(m):
                 bg = KEYWORD_BG
-            out.append((m.uid, self.message_html(m), bg))
+            out.append((m.uid, self.message_html(m, bg), bg))
         return out
 
+    def render_row(self, row: Row) -> tuple[str, str | None]:
+        return self.items([row.message])[0][1:]
+
+    def picture_name(self, address: str) -> str:
+        return self.emote_codes.get(address) or BADGES.get(address, "")
+
     # ---- Font size and selection ----------------------------------------- #
-    def _apply_style(self) -> None:
-        self.setStyleSheet(
-            f"QTextBrowser {{ background:#18181b; color:#efeff1; font-size:{self.font_px}px; border:none; }}"
-        )
+    def _apply_font(self) -> None:
+        font = self.font()  # not with the style sheet: Qt takes 3 ms to apply one
+        font.setPixelSize(self.font_px)
+        self.setFont(font)
+        self.restyle()
 
     def set_font_px(self, px: int) -> None:
         """Chat text size; emotes scale with it. Cached images are rescaled by loading them again."""
         px = max(FONT_RANGE[0], min(FONT_RANGE[1], int(px)))
         if px == self.font_px:
             return
-        if not self.follow and self._rebuild_anchor is None:
-            self._rebuild_anchor = self._read_anchor()
         self.font_px = px
         self.emote_h = round(EMOTE_H * px / DEFAULT_FONT)
         self.placeholder = QImage(self.emote_h, self.emote_h, QImage.Format.Format_ARGB32)
@@ -825,49 +700,54 @@ class ChatView(QTextBrowser):
         for key in list(self.movies):
             self._drop_movie(key)
         self.cache.clear()
-        self._programmatic += 1
-        try:
-            self.document().clear()  # also drops the document's image resources
-        finally:
-            self._programmatic -= 1
-        self._apply_style()
-        self.rerender_needed.emit()
+        self._stopped.clear()
+        self._deferred.clear()  # whatever is still wanted is asked for again
+        self._apply_font()
 
-    # The name links are all just "msg:" – the line itself knows its message (block user
-    # state). A unique link per message ("msg:<uid>") made Qt keep one text format per
-    # message in the document: memory grew with every message until a full re-render.
+    # The name links are all just "msg:" – the line itself knows its message.
     def message_at(self, pos) -> QUrl | None:
         """"msg:<uid>" of the name/headline link at this viewport position, else None."""
-        if self.anchorAt(pos) != "msg:":
-            return None
-        uid = self.cursorForPosition(pos).block().userState()
-        return QUrl(f"msg:{uid}") if uid > 0 else None
+        row, link = self.link_at(pos) or (None, None)
+        return QUrl(f"msg:{row.uid}") if link == "msg:" and row.uid > 0 else None
+
+    def _note_press(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position().toPoint()
+            self._pressed = (self.message_at(pos), pos)
+
+    def mousePressEvent(self, event) -> None:
+        self._note_press(event)
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        self._note_press(event)  # Qt's name for a second press soon after the first: maybe on another name by now
+        super().mouseDoubleClickEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
-        target = self.message_at(event.position().toPoint()) if event.button() == Qt.MouseButton.LeftButton else None
+        """A click on a name counts for the message it was pressed on: the chat may have moved on
+        since, and the name now under the mouse may be somebody else's (→ timeout, ban)."""
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+        pos = event.position().toPoint()
+        (target, start), self._pressed = self._pressed, (None, pos)
+        released, moved_on = self.message_at(pos), self.message_at(start) != target
         super().mouseReleaseEvent(event)  # ends a selection drag; its anchorClicked isn't used
-        if target is not None:
+        if target is None:
+            return
+        still = (pos - start).manhattanLength() < QApplication.startDragDistance()
+        # the chat moving under a mouse held still also selects text – only a drag is a selection
+        if (still and (moved_on or released == target)) or (released == target and not self.has_selection()):
             self.name_clicked.emit(target)
 
     def emote_tip_at(self, pos) -> str | None:
         """Tooltip for the emote at this viewport position: what you type (and where it comes from)."""
-        doc_pos = QPointF(pos.x() + self.horizontalScrollBar().value(), pos.y() + self.verticalScrollBar().value())
-        i = self.document().documentLayout().hitTest(doc_pos, Qt.HitTestAccuracy.ExactHit)
-        if i < 0:
+        url = self.picture_at(pos)
+        code = self.emote_codes.get(url) if url else None
+        if not code:
             return None
-        cur = QTextCursor(self.document())
-        for p in (i + 1, i):  # the character right of the hit, then left of it
-            if not 0 < p < self.document().characterCount():
-                continue
-            cur.setPosition(p)
-            fmt = cur.charFormat()
-            if fmt.isImageFormat():
-                url = fmt.toImageFormat().name()
-                code = self.emote_codes.get(url)
-                if code:
-                    src = emote_source(url)
-                    return f"{code}\n{src}" if src else code
-        return None
+        src = emote_source(url)
+        return f"{code}\n{src}" if src else code
 
     def _show_emote_tip(self, pos, global_pos) -> None:
         """Show the emote tooltip right away when the mouse is over an emote, hide it as soon as it leaves."""
@@ -876,7 +756,7 @@ class ChatView(QTextBrowser):
             return
         self._shown_tip = tip
         if tip:
-            QToolTip.showText(global_pos, tip, self.viewport())
+            QToolTip.showText(global_pos, plain_text(tip), self.viewport())
         else:
             hide_tooltip_now()
 
@@ -915,10 +795,9 @@ class ChatView(QTextBrowser):
         h = round(self.font_px * 1.1)
         return f"<img src='mcicon:{name}' width='{h}' height='{h}' align='middle'>"
 
-    def message_html(self, m: ChatMessage) -> str:
+    def message_html(self, m: ChatMessage, line_bg: str | None = None) -> str:
         platform = get_platform(m.platform)
         color, tag = platform.color, platform.tag
-        name_color = html.escape(m.color or "#b9a3e3", quote=True)
         ts = time.strftime("%H:%M", time.localtime(m.timestamp))
         body = "".join(self._part_html(p) for p in m.parts)
         if m.translation and not m.deleted:
@@ -935,9 +814,10 @@ class ChatView(QTextBrowser):
         roles = "".join(self.icon_html(r) for r in ROLE_ORDER if r in m.badges)
         roles = f"{roles}&nbsp;" if roles else ""
         selected = self.selected == (m.platform, user_key(m))
-        name_style = f"color:{name_color};font-weight:bold;text-decoration:none"
+        behind = SELECTED_BG if selected else line_bg or CHAT_BG
+        name_style = f"color:{readable(m.color or '#b9a3e3', behind)};font-weight:bold;text-decoration:none"
         if selected:
-            name_style += ";background:#3a3a55"
+            name_style += f";background:{SELECTED_BG}"
         name = f"<a href='msg:' style='{name_style}'>{html.escape(m.user)}</a>"  # see message_at()
         if m.first_chat:
             label = html.escape(_("NEW"))

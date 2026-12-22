@@ -60,3 +60,57 @@ def test_setting_off_or_not_connected_asks_nothing():
         w, out = watch(acc, **kw)
         asyncio.run(w.poll())
         assert acc.calls == 0 and not out
+
+
+class ListAccount:
+    """Answers with the newest `limit` of the subscribers it has, like the API."""
+    logged_in = True
+
+    def __init__(self, user_id, *names):
+        self.user_id, self.names, self.limits = user_id, list(names), []
+
+    async def recent_subscribers(self, limit=10):
+        self.limits.append(limit)
+        return [(f"UC-{n}", n) for n in self.names[:limit]]
+
+
+def test_an_older_subscriber_moving_up_is_not_new():
+    acc = ListAccount("me", *(f"old{i}" for i in range(20)))  # newest first
+    w, out = watch(acc)
+    asyncio.run(w.poll())
+    del acc.names[:3]  # three of the newest unsubscribe (or hide their subscriptions)
+    asyncio.run(w.poll())
+    acc.names.insert(0, "Carol")
+    asyncio.run(w.poll())
+    assert [ev.user for _key, ev in out] == ["Carol"]
+    assert acc.limits == [50, 10, 10]
+
+
+def test_another_account_starts_over_without_alerts():
+    acc = ListAccount("me", "Alice")
+    w, out = watch(acc)
+    asyncio.run(w.poll())
+    acc.user_id, acc.names = "other", ["Bob", "Carol"]  # logged in with another account
+    asyncio.run(w.poll())
+    assert not out and acc.limits == [50, 50]
+    acc.names.insert(0, "Dave")
+    asyncio.run(w.poll())
+    assert [ev.user for _key, ev in out] == ["Dave"]
+
+
+def test_answer_of_the_old_account_after_a_switch_is_dropped():
+    acc = ListAccount("me", "Alice")
+    w, out = watch(acc)
+    asyncio.run(w.poll())
+    answer = acc.recent_subscribers
+
+    async def slow(limit=10):
+        acc.names = ["Late"]
+        found = await answer(limit)
+        acc.user_id, acc.names, acc.recent_subscribers = "other", ["Bob"], answer
+        return found
+
+    acc.recent_subscribers = slow
+    for _ in range(2):
+        asyncio.run(w.poll())
+    assert not out and w.seen == {"UC-Bob"}

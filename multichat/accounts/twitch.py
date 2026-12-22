@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 from ..chat.models import ChatMessage, viewer_count
@@ -25,6 +26,7 @@ class TwitchAccount(Account):
     name = "Twitch"
     auth_url = "https://id.twitch.tv/oauth2/authorize"
     token_url = "https://id.twitch.tv/oauth2/token"
+    revoke_url = "https://id.twitch.tv/oauth2/revoke"  # https://dev.twitch.tv/docs/authentication/revoke-tokens/
     # moderator:read:followers → followage on the user card,
     # user:read:moderated_channels → where you are a moderator,
     # user:read:emotes → emote suggestions with all emotes you can use,
@@ -44,9 +46,29 @@ class TwitchAccount(Account):
     def extra_headers(self) -> dict:
         return {"Client-Id": self.creds("twitch")[0]}
 
+    def _revocations(self, tokens: dict) -> list[dict]:
+        return [{"data": {"client_id": self.creds("twitch")[0], "token": tokens["access_token"]}}]
+
     async def whoami(self) -> dict:
         u = (await self.request("GET", f"{self.API}/users"))["data"][0]
-        return {"user_id": u["id"], "user_name": u["display_name"]}
+        return {"user_id": u["id"], "user_name": u["display_name"], **({"login": u["login"]} if u.get("login") else {})}
+
+    @property
+    def user_login(self) -> str:
+        """The account's channel name. The display name is only for showing: it can be a localised one
+        (加藤 for kato_jp). Logins from before the login name was stored: a name in plain letters
+        differs from it in capitals only, else "" until own_login() has asked."""
+        name = str(self.tokens.get("login") or self.user_name or "").lower()
+        return name if re.fullmatch(r"[a-z0-9_]{1,25}", name) else ""
+
+    async def own_login(self) -> str:
+        if not self.user_login and self.logged_in:
+            gen = self.session_gen
+            who = await self.whoami()
+            with self._state_lock:
+                if gen == self.session_gen and self.logged_in:
+                    self.store.update(self.platform, **who)
+        return self.user_login
 
     async def broadcaster_id(self, channel: str) -> str:
         login = twitch_channel(channel)
@@ -123,7 +145,7 @@ class TwitchAccount(Account):
 
     async def is_moderator(self, channel: str) -> bool | None:
         login = twitch_channel(channel)
-        if login == self.user_name.lower():
+        if login == await self.own_login():
             return True
         key = ("moderated", self.user_id)
         denied = self._cache.get(("moderated-denied", self.user_id))
@@ -232,7 +254,7 @@ class TwitchAccount(Account):
 
     # ---- polls and predictions in your own channel (Helix; only the broadcaster's token) ---- #
     def owns(self, channel: str) -> bool:
-        return bool(self.user_name) and twitch_channel(channel) == self.user_name.lower()
+        return bool(self.user_login) and twitch_channel(channel) == self.user_login
 
     native_poll_max = 5
     native_poll_every = 5
@@ -280,6 +302,13 @@ class TwitchAccount(Account):
         body = {"broadcaster_id": self.user_id, "id": prediction_id, "status": status,
                 **({"winning_outcome_id": winner} if winner else {})}
         await self.request("PATCH", f"{self.API}/predictions", json=body)
+
+    async def prediction_status(self, prediction_id: str) -> str:
+        """ACTIVE, LOCKED, RESOLVED or CANCELED; "" if this account has no such prediction (any more)."""
+        res = await self.request("GET", f"{self.API}/predictions",
+                                 params={"broadcaster_id": self.user_id, "id": prediction_id})
+        data = (res or {}).get("data") or [{}]
+        return str(data[0].get("status") or "").upper()
 
 
 POLL_TITLE, PREDICTION_TITLE, CHOICE_TITLE = 60, 45, 25  # Twitch's limits

@@ -21,6 +21,7 @@ SUBSCRIPTIONS: dict[str, tuple[str, bool]] = {
     "channel.prediction.lock": ("1", True),
     "channel.prediction.end": ("1", True),
     "channel.hype_train.begin": ("2", True),
+    "channel.hype_train.progress": ("2", True),  # a line per level, see HermesEvents.eventsub_line
     "channel.hype_train.end": ("2", True),
     "channel.ad_break.begin": ("1", True),
 }

@@ -2,7 +2,8 @@
 #
 # Builds the AppImage, the Flatpak and the Windows ZIP on GitHub.
 #
-# - Manual (Actions → Build → "Run workflow"): both as downloadable artifacts.
+# - Manual (Actions → Build → "Run workflow"): downloadable artifacts only, never a release
+#   (not even when started on a tag).
 # - Pushing a tag (e.g. `git tag v0.20 && git push origin v0.20`): additionally a GitHub release
 #   with both files and checksums – but only for tags of the form vX.Y where Y is a single digit
 #   or ends in 0 (v0.10, v0.20, v1.6, v2.0), plus the exceptions in EXTRA_RELEASES (v0.25).
@@ -27,9 +28,11 @@ on:
 permissions:
   contents: read  # write access only for the build job (release)
 
+# Manual and pull request runs replace their older run. A release run (pushed tag) is never
+# cancelled, and has its own group so that a manual run on the same tag cannot displace it.
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   gate:
@@ -122,6 +125,11 @@ jobs:
           V=$(python3.12 -c 'import re; print(re.search(r"__version__ = \"(.+?)\"", open("multichat/__init__.py").read()).group(1))')
           if [ "v$V" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match __version__ $V in multichat/__init__.py"
+            exit 1
+          fi
+          # software centers show the newest <release> entry as the version
+          if ! grep -qF "<release version=\"$V\"" packaging/io.github.Corrgan.MultiChat.metainfo.xml; then
+            echo "::error::No <release version=\"$V\"> entry in packaging/io.github.Corrgan.MultiChat.metainfo.xml"
             exit 1
           fi
 
@@ -454,7 +462,7 @@ jobs:
   release:
     name: Release
     needs: [appimage, appimage-distros, flatpak, inventory-policy, windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write  # the only job with write access

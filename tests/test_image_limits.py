@@ -381,7 +381,7 @@ def test_positive_image_cache_also_evicts_document_resources_by_bytes(app, monke
     # Invalidated document resource asks the network boundary again instead of retaining the image.
     factory = ReplyFactory(view.nam)
     monkeypatch.setattr(view.nam, "get", factory.get)
-    resource = view.document().resource(chat_view.IMAGE_RES, QUrl("https://cdn.invalid/0"))
+    resource = view.loadResource(chat_view.IMAGE_RES, QUrl("https://cdn.invalid/0"))
     assert resource.size() == view.placeholder.size() and len(factory.requests) == 1
     factory.replies[0].abort()
     view.close()

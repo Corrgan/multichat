@@ -56,6 +56,25 @@ def test_channel_rules():
             ch["kick"](bad)
 
 
+@pytest.mark.parametrize("address", [
+    "chan_1", "#Chan_1", "@chan_1", "twitch.tv/chan_1", "twitch.tv/@chan_1", "https://www.twitch.tv/Chan_1/",
+    "https://www.twitch.tv/chan_1?referrer=raid&x=1", "https://www.twitch.tv/chan_1/?sr=a#top",
+    "https://www.twitch.tv/chan_1/videos?filter=archives&sort=time", "twitch.tv/chan_1/about", "twitch.tv/chan_1/schedule",
+    "https://www.twitch.tv/popout/chan_1/chat?popout=", "https://www.twitch.tv/popout/moderator/chan_1/chat",
+    "https://www.twitch.tv/moderator/chan_1", "https://www.twitch.tv/embed/chan_1/chat?parent=example.org"])
+def test_twitch_addresses(address):
+    assert platforms.get_platform("twitch").channel(address) == "chan_1"
+
+
+@pytest.mark.parametrize("address", [
+    "https://www.twitch.tv/videos/2345678901", "https://www.twitch.tv/directory/category/just-chatting",
+    "https://www.twitch.tv/", "https://www.twitch.tv/?no=1", "chan_1?x=1", "chan_1/videos", "https://evil.example/chan_1",
+    "https://twitch.tv.example/chan_1", "https://www.twitch.tv/chan_1/unknown/page", "popout/chan_1/chat"])
+def test_no_twitch_channel(address):
+    with pytest.raises(ValueError):
+        platforms.get_platform("twitch").channel(address)
+
+
 def test_unknown_platform():
     assert platforms.find_platform("tiktok") is None
     with pytest.raises(KeyError):  # channel rows only exist for KEYS – an unknown key is a bug, not input
@@ -110,8 +129,9 @@ def test_twitch_refuses_bets_in_your_own_channel():
     from types import SimpleNamespace as NS
 
     refusal = platforms.get_platform("twitch").runtime().vote_refusal
-    web, account = NS(name=lambda _p: "Corrgan"), NS(user_name="")
+    web, account = NS(name=lambda _p: "Corrgan"), NS(owns=lambda channel: channel == "mine")
     assert refusal(NS(kind="prediction", channel="corrgan"), web, account)
+    assert refusal(NS(kind="prediction", channel="mine"), web, account)  # the app login's channel
     assert refusal(NS(kind="prediction", channel="other"), web, account) == ""
     assert refusal(NS(kind="poll", channel="corrgan"), web, account) == ""
     assert not hasattr(platforms.get_platform("kick").runtime(), "vote_refusal")
@@ -129,3 +149,20 @@ def test_web_vote_requests_per_platform():
     rt["youtube"].web_vote(web, NS(kind="poll", id="y1", channel="v"), "x", 2, 0)
     assert rt["youtube"].web_vote(web, NS(kind="prediction", id="y2", channel="v"), "x", 0, 9) is None
     assert calls == [("tp", "p1", "o1"), ("tb", "e1", "o2", 50), ("yp", "v", "y1", 2)]
+
+
+def test_the_docs_name_all_scopes_and_cookies():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    guide = (root / "docs" / "LOGIN.md").read_text(encoding="utf-8")
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    for key in platforms.KEYS:
+        platform = platforms.get_platform(key)
+        for scope in platform.runtime().Account.scopes.split():
+            assert f"`{scope}`" in guide, scope
+        domain, names = platform.web_cookies
+        for name in names or ():
+            assert f"`{name}`" in readme, name
+        if names is None:  # all of the site's cookies are kept – the README must say so
+            assert domain.lstrip(".") in readme.split("**all** cookies of", 1)[1].splitlines()[0]

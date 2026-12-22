@@ -226,6 +226,87 @@ def test_session_reconnect_keeps_subscriptions_and_closes_old_last(monkeypatch):
     run(scenario, monkeypatch)
 
 
+def test_session_reconnect_reads_the_old_connection_empty(monkeypatch):
+    """What Twitch still sent on the old connection until the new one's welcome is shown, once and in order."""
+    async def scenario(h):
+        old = h.prepare(es.EVENTSUB_URL)
+        old.welcome("S1")
+        await h.until(lambda: len(h.account.posts) == len(SUBSCRIPTIONS) + 1, "subscriptions")
+        new = h.prepare("wss://new.example/ws")
+
+        def follow(ws, name):
+            ws.push("notification", {"event": {"user_name": name, "broadcaster_user_login": "me"}}, mid=f"id-{name}",
+                    subscription_type="channel.follow")
+
+        old.push("session_reconnect", {"session": {"id": "S1", "reconnect_url": "wss://new.example/ws"}})
+        await h.until(lambda: len(h.sockets) == 2, "connecting to the new server")
+        follow(old, "Alice")
+        follow(old, "Bob")
+        new.welcome("S2")
+        follow(new, "Bob")  # delivered on both: shown once
+        follow(new, "Carol")
+        await h.until(lambda: len(h.events) >= 3, "all follows")
+        await h.until(lambda: old.closed, "old closed")
+        assert [text for _key, text in h.events] == ["Alice followed", "Bob followed", "Carol followed"]
+        assert not new.closed
+
+    run(scenario, monkeypatch)
+
+
+def test_time_spent_moving_is_no_silence(monkeypatch):
+    async def scenario(h):
+        old = h.prepare(es.EVENTSUB_URL)
+        old.welcome("S1")
+        new = h.prepare("wss://new.example/ws")
+        new.welcome("S2", keepalive=0.3)  # shorter than reading the old connection empty takes
+        old.push("session_reconnect", {"session": {"id": "S1", "reconnect_url": "wss://new.example/ws"}})
+        await h.until(lambda: old.closed, "old closed")
+        await asyncio.sleep(0.1)
+        assert len(h.sockets) == 2 and not new.closed
+
+    run(scenario, monkeypatch)
+
+
+def test_failed_move_keeps_the_old_connection(monkeypatch):
+    async def scenario(h):
+        old = h.prepare(es.EVENTSUB_URL)
+        old.welcome("S1")
+        await h.until(lambda: len(h.account.posts) == len(SUBSCRIPTIONS) + 1, "subscriptions")
+        new = h.prepare("wss://new.example/ws")
+        new.push("session_keepalive")  # no welcome
+        old.push("session_reconnect", {"session": {"id": "S1", "reconnect_url": "wss://new.example/ws"}})
+        old.push("notification", {"event": {"user_name": "Alice", "broadcaster_user_login": "me"}}, mid="n1",
+                 subscription_type="channel.follow")
+        await h.until(lambda: h.events, "event on the old connection")
+        assert new.closed and not old.closed and len(h.sockets) == 2
+
+    run(scenario, monkeypatch)
+
+
+def test_revocation_is_shown_and_leaves_the_kind_to_the_other_feed(monkeypatch):
+    async def scenario(h):
+        ws = h.prepare(es.EVENTSUB_URL)
+        ws.welcome("S1")
+        await h.until(lambda: h.client.covers("me", "channel.poll.end"), "subscriptions")
+        posts = len(h.account.posts)
+        for kind in ("channel.poll.progress", "channel.ad_break.begin"):
+            ws.push("revocation", {"subscription": {"type": kind, "status": "version_removed",
+                                                    "condition": {"broadcaster_user_id": "10"}}}, mid=kind)
+        ws.push("notification", {"event": {"title": "Q", "choices": [], "broadcaster_user_login": "me"}}, mid="p1",
+                subscription_type="channel.poll.begin")  # still subscribed, but the other feed shows the polls now
+        ws.push("notification", {"event": {"user_name": "Alice", "broadcaster_user_login": "me"}}, mid="f1",
+                subscription_type="channel.follow")
+        await h.until(lambda: "Alice followed" in dict(map(reversed, h.events)), "follow")
+        await asyncio.sleep(0.1)  # some rounds: not subscribed again
+        assert h.events == [("twitch:me", "Twitch no longer sends some events of this channel (version removed)"),
+                            ("twitch:me", "Alice followed")]
+        assert not any(h.client.covers("me", f"channel.poll.{step}") for step in ("begin", "progress", "end"))
+        assert h.client.covers("me", "channel.prediction.begin") and h.client.covers("me", "channel.follow")
+        assert len(h.account.posts) == posts and len(h.sockets) == 1
+
+    run(scenario, monkeypatch)
+
+
 def test_revocation_is_not_fatal_and_logout_ends_session(monkeypatch):
     async def scenario(h):
         ws = h.prepare(es.EVENTSUB_URL)

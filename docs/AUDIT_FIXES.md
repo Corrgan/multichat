@@ -16,8 +16,10 @@ These source changes do not modify the already published v0.80 artifacts.
   It preserves each source's message/deletion order, counts discarded events,
   and separately counts moderation-event loss under deletion-only overload.
   Targeted deletions never turn into a source clear; moderation wakes Qt promptly.
-- F05: line updates compact when needed, preserving the displayed document and
-  its message/character reading anchor even during a scroll pause.
+- F05: every chat line is a document of its own (`ui/chat_surface.py`), so a line
+  update replaces only that line and nothing has to be compacted. The displayed
+  lines and the message/character reading anchor survive it, also during a scroll
+  pause.
 - F06 and N01: account generations invalidate native emote requests, moderator
   responses and user-card information. Old success/error replies cannot overwrite
   the next account's caches or permissions display.
@@ -134,7 +136,8 @@ expired or evicted metadata on incoming chat, without requiring a reconnect.
 Full redraws handle one visible group per Qt turn and defer hidden groups until
 activation. Dirty groups rebuild from the current routed live model or their
 paused retained model. Deletions and routing changes remain effective while a
-redraw waits. This yields between groups; one bounded document rebuild still
+redraw waits. This yields between groups; within a group the lines on screen are
+laid out first and the others a few milliseconds per event-loop turn. All of it
 runs on the Qt thread and is not a hard real-time latency guarantee.
 
 Closing a window cancels and awaits tasks belonging to its event loop before

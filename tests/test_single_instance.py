@@ -309,3 +309,30 @@ os._exit(0 if instance.acquire() else 2)
         assert replacement.server is not None and replacement.server.isListening()
     finally:
         replacement.release()
+
+
+def test_second_start_prepares_nothing_before_it_shows_the_running_window(monkeypatch, caplog):
+    from multichat import app as main_app
+
+    class Application:
+        setDesktopFileName = staticmethod(lambda _name: None)
+
+        def __init__(self, _argv):
+            pass
+
+    def unneeded(*_a, **_k):
+        raise AssertionError("prepared before asking for the running window")
+
+    monkeypatch.delenv("MULTICHAT_ALLOW_MULTIPLE", raising=False)
+    monkeypatch.setattr(sys, "argv", ["multichat"])
+    monkeypatch.setattr(main_app, "QApplication", Application)
+    monkeypatch.setattr(main_app, "setup_logging", lambda _debug: None)
+    monkeypatch.setattr(main_app, "install_qt_handler", lambda: None)
+    monkeypatch.setattr(main_app, "load_config", lambda: {"debug_log": False, "language": "de", "_warnings": ["kept as bad"]})
+    monkeypatch.setattr(main_app.i18n, "set_language", unneeded)
+    monkeypatch.setattr(main_app, "log_system_info", unneeded)
+    monkeypatch.setattr(SingleInstance, "acquire", lambda _self: False)
+    with caplog.at_level("INFO"), pytest.raises(SystemExit) as end:
+        main_app.main()
+    assert end.value.code == 0
+    assert "already running" in caplog.text and "kept as bad" in caplog.text  # a damaged file is still reported

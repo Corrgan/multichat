@@ -37,20 +37,21 @@ its RECORD-owned lex.py and yacc.py, with exact version, full-file hash, line ra
 and header hash bindings. COPYRIGHT files are collected alongside LICENSE and
 NOTICE files, including the libxml2/libxslt texts retained inside the lxml wheel.
 
-## FFmpeg n9.0.2 with seven reviewed upstream backports
+## FFmpeg n9.0.3 with three reviewed upstream backports
 
-The stable source remains commit 946fcce07b6dcd0331c8cc609192aeff5e1924f8; there was
-no newer 9.x stable release when checked on 2026-11-09. The Flatpak now applies all
-seven patches in packaging/patches/ffmpeg, with upstream origins and exact patch
-hashes recorded in backports.json:
+The stable source is commit 76c070aa057b590b75343e848f8b98b03c496572 (n9.0.3, checked on
+2026-12-22). It already contains four of the seven corrections that were backported to
+n9.0.2: each of those patches applies in reverse to the n9.0.3 sources. The other three are
+not in n9.0.3 and are still applied from packaging/patches/ffmpeg, in the Flatpak and in the
+Windows build. Upstream origins and exact patch hashes are recorded in backports.json:
 
-| Advisory | Applied correction |
-|---|---|
-| [CVE-2026-107675](https://osv.dev/vulnerability/CVE-2026-107675) | [2b822b7f](https://github.com/FFmpeg/FFmpeg/commit/2b822b7fb6ed195546bc9fd9bdb794e98222bdce): verify the SSH host key before authentication. libssh is also explicitly disabled in this build. |
-| [CVE-2026-107676](https://osv.dev/vulnerability/CVE-2026-107676) | [2c2f6e96](https://github.com/FFmpeg/FFmpeg/commit/2c2f6e96e31795ae95a8f8323a493ffbc493111f): serialize color-saturation fields independently of tone mapping, eliminating the unwritten payload bytes. |
-| [CVE-2026-107677](https://osv.dev/vulnerability/CVE-2026-107677) | [ed27bfcb](https://github.com/FFmpeg/FFmpeg/commit/ed27bfcbbbc0872c0195eaf4dd2c0c93b9f1778e): terminate empty-search av_strireplace calls. FFmpeg's optional libxml2/DASH feature is also explicitly disabled. |
-| [CVE-2026-107678](https://osv.dev/vulnerability/CVE-2026-107678) | [969c7eb0](https://github.com/FFmpeg/FFmpeg/commit/969c7eb091989a664cb7bf66a1f02051cc46cb52), [d1434518](https://github.com/FFmpeg/FFmpeg/commit/d1434518fbd03789e3e5dc0657a7a9f1123ce074), [71403a21](https://github.com/FFmpeg/FFmpeg/commit/71403a21b02a92b925e26e609e9bd3e48df451cf): iterative freeing plus linear serialized append and the MOV consumer. Both stack exhaustion and repeated quadratic pssh parsing are addressed. |
-| [CVE-2026-107696](https://osv.dev/vulnerability/CVE-2026-107696) | [f5d4fd18](https://github.com/FFmpeg/FFmpeg/commit/f5d4fd186c68913240c4f6e9cda98443e1518b34): bound RTSP redirects. |
+| Advisory | Correction | Source |
+|---|---|---|
+| [CVE-2026-107675](https://osv.dev/vulnerability/CVE-2026-107675) | [2b822b7f](https://github.com/FFmpeg/FFmpeg/commit/2b822b7fb6ed195546bc9fd9bdb794e98222bdce): verify the SSH host key before authentication. libssh is also explicitly disabled in this build. | backport |
+| [CVE-2026-107676](https://osv.dev/vulnerability/CVE-2026-107676) | [2c2f6e96](https://github.com/FFmpeg/FFmpeg/commit/2c2f6e96e31795ae95a8f8323a493ffbc493111f): serialize color-saturation fields independently of tone mapping, eliminating the unwritten payload bytes. | n9.0.3 |
+| [CVE-2026-107677](https://osv.dev/vulnerability/CVE-2026-107677) | [ed27bfcb](https://github.com/FFmpeg/FFmpeg/commit/ed27bfcbbbc0872c0195eaf4dd2c0c93b9f1778e): terminate empty-search av_strireplace calls. FFmpeg's optional libxml2/DASH feature is also explicitly disabled. | n9.0.3 |
+| [CVE-2026-107678](https://osv.dev/vulnerability/CVE-2026-107678) | [969c7eb0](https://github.com/FFmpeg/FFmpeg/commit/969c7eb091989a664cb7bf66a1f02051cc46cb52), [d1434518](https://github.com/FFmpeg/FFmpeg/commit/d1434518fbd03789e3e5dc0657a7a9f1123ce074), [71403a21](https://github.com/FFmpeg/FFmpeg/commit/71403a21b02a92b925e26e609e9bd3e48df451cf): iterative freeing plus linear serialized append and the MOV consumer. Both stack exhaustion and repeated quadratic pssh parsing are addressed. | 969c7eb0: n9.0.3; d1434518, 71403a21: backport |
+| [CVE-2026-107696](https://osv.dev/vulnerability/CVE-2026-107696) | [f5d4fd18](https://github.com/FFmpeg/FFmpeg/commit/f5d4fd186c68913240c4f6e9cda98443e1518b34): bound RTSP redirects. | n9.0.3 |
 
 The additive encryption helper and its libavformat consumer are built together;
 upstream API-history/library-version-only edits were omitted from that backport.

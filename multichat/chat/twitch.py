@@ -180,6 +180,7 @@ async def run_twitch(channel: str, emit: Emit, status: Status, emotes=None) -> N
                                              event_text=moderation_notice(tags, params[-1] if len(params) >= 2 else "")))
                         elif cmd == "RECONNECT":
                             raise ConnectionError("Twitch requested a reconnect")
+                raise ConnectionError("Twitch closed the connection")  # an orderly close just ends the loop
         except asyncio.CancelledError:
             raise
         except Exception as e:

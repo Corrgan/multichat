@@ -53,6 +53,9 @@ _SCRIPTS.update({
     "latin": re.compile("[A-Za-zÀ-ɏḀ-ỿ]"),
 })
 _LETTER = re.compile(r"[^\W\d_]")
+# two kana or han characters in a row: Japanese and Chinese text has that, the single ones in
+# kaomoji don't (the middle dots and the arm "彡" don't count)
+_CJK_RUN = re.compile(f"(?:(?![・･彡])[{_KANA}{_HAN}]){{2}}")
 _WORD = re.compile(r"[^\W\d_]{2,}")
 _ARABIC_SCRIPT = ("ar", "fa", "ur")
 _ID_CODE = {"nb": "no"}  # our code -> the identifier's code where they differ
@@ -101,9 +104,11 @@ def _ready_identifier():
     return _identifier
 
 
-def preload() -> None:
-    """Start loading the identifier now, so the first chat lines are already classified."""
-    _ready_identifier()
+def undecided(source: str | None) -> bool:
+    """Whether detect() may answer otherwise than source once the identifier is loaded (not for
+    the languages decided by their letters)."""
+    by_letters = source in SCRIPT_LANGUAGES and source not in _ARABIC_SCRIPT
+    return _identifier is None and not _load_failed and not by_letters
 
 
 def _identify(text: str, candidates) -> str | None:
@@ -149,8 +154,9 @@ def clean_languages(value) -> list[str] | None:
     return [c for c in LANGUAGES if c in value]
 
 
-def detect(text: str, app_lang: str | None = None) -> str | None:
-    """Language of text if it is clear, else None.
+def detect(text: str, app_lang: str | None = None, among=None) -> str | None:
+    """Language of text if it is clear, else None. With `among` only these languages matter:
+    the identifier (~0.4 ms per line) is not asked for a script none of them is written in.
 
     A script must hold at least a third of the letters (and two of them), so an English
     line with one Chinese name stays English. Latin-script and Arabic-script text is
@@ -167,17 +173,22 @@ def detect(text: str, app_lang: str | None = None) -> str | None:
 
     if enough("hangul"):
         return "ko"
-    if _SCRIPTS["kana"].search(text) and enough("japanese"):
+    cjk_text = _CJK_RUN.search(text)
+    if cjk_text and _SCRIPTS["kana"].search(text) and enough("japanese"):
         return "ja"  # Japanese mixes kana and kanji; kanji alone read as Chinese
     for script, lang in (("han", "zh"), ("cyrillic", "uk"), ("hebrew", "he"), ("devanagari", "hi"),
                          ("bengali", "bn"), ("thai", "th"), ("greek", "el")):
-        if enough(script):
+        if enough(script) and (lang != "zh" or cjk_text):
             return lang
     if enough("arabic"):
+        if among is not None and not among.intersection(_ARABIC_SCRIPT):
+            return None
         # without the identifier (not loaded yet) Persian or Urdu must not be sent as Arabic;
         # only a build without it at all falls back to Arabic
         return "ar" if _load_failed else _identify(text, _ARABIC_SCRIPT)
     if enough("latin"):
+        if among is not None and not among.intersection(LATIN_LANGUAGES):
+            return None
         lang = _identify(text, LATIN_LANGUAGES) if len(_WORD.findall(text)) >= MIN_WORDS else None
         return lang or _insult_language(text)
     return None
@@ -204,10 +215,9 @@ def wanted(text: str, enabled, app_lang: str) -> str | None:
     """Source language if this message should be translated automatically: only a configured
     language (user 2026-12-09: English lines with a swear word were translated although English
     was off). Insults only help detect() name the language of short lines."""
-    lang = detect(text, app_lang)
-    if not lang or lang == base(app_lang):
-        return None
-    return lang if lang in enabled else None
+    targets = set(enabled) - {base(app_lang)}
+    lang = detect(text, app_lang, targets) if targets else None
+    return lang if lang in targets else None
 
 
 class TranslateError(Exception):

@@ -254,10 +254,8 @@ class GroupPanel(QWidget):
 
     def reset(self, index: int) -> None:
         """Empties the group so it can be reused as a new one (see GroupsMixin.remove_group)."""
-        self.name.setText("")
+        self._fill({})  # the caller updates titles and routing once
         for row in self.all_rows():
-            row.edit.setText("")
-            row.video.setChecked(True)
             row.status.set_full("–")
         self.view.reset_history()
         self.unread = self.mentions = 0
@@ -277,9 +275,13 @@ class GroupPanel(QWidget):
         self.watch = bool(config.get("watch"))
         self.side = bool(config.get("side", True))
         self.quiet.enabled = bool(config.get("quiet"))
+        self._fill(config)
+
+    def _fill(self, config: dict) -> None:
+        """Name and channels into the fields, without signals: one update afterwards, not one per field."""
         widgets = [self.name, *(w for r in self.all_rows() for w in (r.edit, r.video))]
         for w in widgets:
-            w.blockSignals(True)  # one update afterwards, not one per field
+            w.blockSignals(True)
         self.name.setText(config.get("name", ""))
         for row in self.all_rows():
             c = next((c for c in config.get("channels", []) if c.get("platform") == row.platform), {})

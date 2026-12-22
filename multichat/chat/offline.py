@@ -12,12 +12,15 @@ Cyrillic text falls under the "Ukrainian" option; the source model is chosen per
 letters and common words, because viewers switch between languages."""
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import html
+import importlib.util
 import logging
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -96,7 +99,24 @@ def models_dir() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "multichat" / "translate"
 
 
+def _load_library() -> None:
+    """Loads CTranslate2's native library (0.15 s) without Python's lock. The import holds the lock
+    meanwhile, so the window would stand still even with the import in another thread; now the import
+    finds the library loaded. Where this doesn't work, the import does it all."""
+    if os.name != "posix" or "ctranslate2" in sys.modules:
+        return
+    try:
+        spec = importlib.util.find_spec("ctranslate2")
+        dlopen = ctypes.CDLL(None).dlopen  # as a foreign function: ctypes.CDLL(path) keeps the lock
+        dlopen.argtypes, dlopen.restype = [ctypes.c_char_p, ctypes.c_int], ctypes.c_void_p
+        for lib in Path(spec.origin).parent.glob("_ext*.so") if spec and spec.origin else ():
+            dlopen(os.fsencode(lib), os.RTLD_NOW)
+    except (AttributeError, OSError, ValueError) as e:
+        log.debug("CTranslate2's library is loaded by its import: %s", e)
+
+
 def engine_available() -> bool:
+    _load_library()
     try:
         import ctranslate2  # noqa: F401
         import sentencepiece  # noqa: F401
@@ -246,6 +266,13 @@ def _download(pair, base: Path, progress, opener, cancel: threading.Event | None
         unpacked.rename(final)
 
 
+_CJK = "\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef"
+_NAME = rf"[^\W{_CJK}]"  # a name stops where Japanese or Chinese text follows without a space
+# links and "@names": the models would take them apart, so they never see them
+_KEEP_AS_IS = re.compile(rf"((?:https?://|www\.)[^\s{_CJK}]+|\b[\w-]+(?:\.[\w-]+)+/[^\s{_CJK}]*"
+                         rf"|(?<!\w)@(?:{_NAME}(?:(?:{_NAME}|[.\-])*{_NAME})?|\w+))")
+
+
 class BPE:
     """subword-nmt codes (version 0.2, "</w>" marks a word end); "@@ " joins pieces again."""
 
@@ -330,12 +357,19 @@ class Translator:
 
     def translate(self, texts: list[str], source: str, app_lang: str) -> list[str]:
         """Translate texts of one source language into the app language. Raises if a model is missing."""
-        out = [t[:MAX_CHARS] for t in texts]
+        # text between links and names; odd entries of each split are those, kept as they are
+        split = [_KEEP_AS_IS.split(t[:MAX_CHARS]) for t in texts]
+        todo = [(parts, i) for parts in split for i in range(0, len(parts), 2) if re.search(r"[^\W\d_]", parts[i])]
+        out = [parts[i].strip() for parts, i in todo]
         for pair in route(source, app_lang):
             if not installed(pair):
                 raise DownloadError(f"model {pair[0]}→{pair[1]} not installed")
-            out = self._model(pair).translate(out)
-        return out
+            if out:
+                out = self._model(pair).translate(out)
+        for (parts, i), text in zip(todo, out):
+            old = parts[i]  # keep the spaces around the links and names
+            parts[i] = old[:len(old) - len(old.lstrip())] + text + old[len(old.rstrip()):]
+        return ["".join(parts) for parts in split]
 
 
 def probe() -> str:

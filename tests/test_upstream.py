@@ -27,7 +27,8 @@ def refs(*tags):
     return [{"ref": f"refs/tags/{tag}"} for tag in tags]
 
 
-RELEASES = refs("n9.0", "n9.0.1", "n9.0.2")
+OUR_FFMPEG = re.search(r"/FFmpeg\.git .*\n        tag: (n9\.0\.\d+)\n", LOCAL)[1]
+RELEASES = refs("n9.0", "n9.0.1", OUR_FFMPEG)
 
 
 def http(monkeypatch, module, manifest=REMOTE, *, error=None, submodule=None, included=None,
@@ -248,7 +249,7 @@ WITHOUT_FFMPEG = REMOTE.replace(block("ffmpeg"), "")
 
 
 @pytest.mark.parametrize("manifest", [
-    WITHOUT_FFMPEG, REMOTE, REMOTE.replace("tag: n9.0.2", "tag: n8.0.1"),
+    WITHOUT_FFMPEG, REMOTE, REMOTE.replace(f"tag: {OUR_FFMPEG}", "tag: n8.0.1"),
     REMOTE.replace("https://github.com/FFmpeg/FFmpeg.git", "https://example.invalid/other.git"),
 ], ids=["gone", "back", "back-older", "back-in-another-shape"])
 def test_ffmpeg_is_compared_with_ffmpeg_not_flathub(manifest, monkeypatch, capsys):
@@ -280,10 +281,10 @@ def test_our_own_manifest_must_still_have_ffmpeg(tmp_path, monkeypatch, capsys):
 def test_highest_point_release_of_our_branch_counts(monkeypatch, capsys):
     module = checker()
     http(monkeypatch, module, WITHOUT_FFMPEG, ffmpeg=refs(
-        "n9.0", "n9.0.10", "n9.0.9", "n9.0.2", "n9.0.11-rc1", "n9.0-dev", "n9.0.12-dev", "n9.1.5", "n9.01"))
+        "n9.0", "n9.0.100", "n9.0.99", OUR_FFMPEG, "n9.0.101-rc1", "n9.0-dev", "n9.0.102-dev", "n9.1.5", "n9.01"))
     assert module.main() == 1
     out = capsys.readouterr().out
-    assert "**ffmpeg**: we use 'n9.0.2', the latest n9.0 release of FFmpeg itself is 'n9.0.10'" in out
+    assert f"**ffmpeg**: we use '{OUR_FFMPEG}', the latest n9.0 release of FFmpeg itself is 'n9.0.100'" in out
     assert "not Flathub" in out
 
 
@@ -426,7 +427,7 @@ def test_issue_lookup_errors_do_not_masquerade_as_existing_issue(tmp_path, respo
                           "TEST_GH_CALLS": calls.as_posix()}, check=False, capture_output=True, text=True,
     )
     assert (result.returncode == 0) is success, result.stdout + result.stderr
-    assert calls.exists() is creates
+    assert (calls.exists() and "issue create" in calls.read_text()) is creates
     if not success:
         assert "already exists" not in result.stdout
 

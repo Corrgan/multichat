@@ -9,7 +9,7 @@ Under [Releases](https://github.com/Corrgan/multichat/releases) there is a **Fla
 | | Flatpak | AppImage |
 |---|---|---|
 | Brings along | everything: Qt, mpv, FFmpeg, Deno for YouTube | Python, Qt and the app – everything else comes from the system |
-| You need | Flatpak with Flathub (fetches the KDE runtime once) | a desktop distribution with glibc ≥ 2.35 and OpenSSL 3, plus **libmpv** and **Node.js or Deno** for video (see below) |
+| You need | Flatpak with Flathub (fetches the KDE runtime once) | a desktop distribution with glibc ≥ 2.35 and OpenSSL 3, plus **libmpv** and, for YouTube video, **Node.js ≥ 22 or Deno ≥ 2.3** (see below) |
 | Good for | SteamOS, Bazzite, Fedora Atomic and other immutable systems; anyone who wants no setup | regular distributions (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch) – uses the system's graphics drivers, fonts, codecs and CA certificates |
 | Settings | `~/.var/app/io.github.Corrgan.MultiChat/` | `~/.config/multichat/` |
 
@@ -48,11 +48,12 @@ The AppImage deliberately leaves system libraries (C++ runtime, GLib, fonts, X11
 
 ## Requirements (AppImage only)
 
-The video tiles need **libmpv**, YouTube video additionally needs a **JavaScript runtime** (Node.js or Deno). Chat, moderation and the overlay work without them.
+The video tiles need **libmpv**, YouTube video additionally needs a **JavaScript runtime**: **Deno ≥ 2.3** or **Node.js ≥ 22** (yt-dlp refuses older ones). Chat, moderation and the overlay work without them.
 
 ```bash
-# Ubuntu/Debian
-sudo apt install libmpv2 nodejs
+# Ubuntu/Debian – their nodejs package can be too old (Debian 13: Node.js 20):
+# install Deno or a current Node.js from deno.com / nodejs.org
+sudo apt install libmpv2
 # Fedora (see below: RPM Fusion for Twitch/Kick)
 sudo dnf install mpv-libs nodejs
 # Arch
@@ -134,7 +135,7 @@ docs/                 additional documentation
 
 - **Twitch:** channel name, e.g. `channelname`
 - **Kick:** channel name (slug), e.g. `channelname`
-- **YouTube:** channel, e.g. `@channelname`, `https://www.youtube.com/@channelname` or a `UC…` channel ID. The app checks every minute whether the channel is live, connects to the running stream automatically and waits for the next one after the stream ends. A video URL/ID still works if you want a specific stream.
+- **YouTube:** channel, e.g. `@channelname`, `https://www.youtube.com/@channelname` or a `UC…` channel ID. The app checks every minute whether the channel is live, connects to the running stream automatically and waits for the next one after the stream ends. A video URL/ID still works if you want a specific stream; once it has ended, its tile shows "offline" instead of playing the recording.
 - **Connect / Disconnect** starts or stops all chats and video tiles; the ▶/■ button next to each channel connects or disconnects just that one (chat and video).
 - **Show:** checkboxes hide or show platforms in the chat view.
 - Each message starts with the platform's icon (the website's favicon, as in a browser tab). If it can't be loaded, a coloured abbreviation (TW/KI/YT) is shown instead.
@@ -147,7 +148,7 @@ docs/                 additional documentation
 - **Videos** belong to their group: the camera box of a channel decides whether it gets a tile. Only one tile in the whole window plays sound – click a tile to give it the sound. Quality and volume are remembered per channel. With the quality **Automatic** a tile adapts by itself: it starts at 720p (lower for a small tile), steps down when the video keeps stalling and tries the next level up again after a few smooth minutes – only as far as the tile can show it. Each change reloads the stream (a short interruption), and a step up that fails is retried less and less often. The list shows the current level, e.g. “Automatic (480p)”.
 - **Low video delay** (View menu, on by default): the chat arrives at once, a video seconds later. With this on, the tiles start closer to the live moment (Twitch in its low latency mode, Kick and YouTube one segment nearer) and play a little faster – a few percent, with the pitch corrected – whenever more is buffered than needed, e.g. after the video had to wait for data. Less buffer means less reserve: turn it off if the videos stall often.
 - **View → Low resources** is for streaming and chatting on the same computer: emotes stay still (first frame only) and all video tiles play in 360p whatever quality is chosen; running streams are reopened. Saved with the video settings.
-- **Sending** goes to the active group: pick one of its channels or “All in this group”.
+- **Sending** goes to the active group: pick one of its channels or “All in this group”. Each group keeps its choice until MultiChat is closed. If the chosen channel is gone (logged out, channel changed), nothing is sent until it is back or you pick another target. If a platform refuses a message, the text comes back into the input line with only that platform as the target; if you are already typing the next one, it waits behind **↩ Not sent**.
 - **Name suggestions:** type `@` and a letter – the people who wrote in the chat you are sending to are listed, whoever wrote last first; ↑/↓ choose, Tab/Enter/click insert `@name`. On Twitch, names shown in another script are inserted as the account name, which is what Twitch recognises.
 - **Emote suggestions:** type `:` and two letters (`:kap`) – a list with the matching emotes appears; ↑/↓ choose, Tab/Enter/click insert, Esc closes. A complete `:kappa:` becomes `Kappa` right away. It offers your Twitch emotes for that channel (global, subscriptions, follower emotes) and the channel's 7TV/BTTV/FFZ emotes. Logins from before 0.80 only get global and channel emotes – log in to Twitch again for all of yours.
 - **Emote tooltip:** hovering an emote shows what you type to use it (e.g. `KEKW`) and where it comes from (7TV, BTTV, FFZ, Twitch, Kick, YouTube).
@@ -156,18 +157,19 @@ docs/                 additional documentation
 - **View → Highlight words …** takes a comma-separated list of your own words (game name, clip, bug …). Lines that contain one – as a whole word, any case, not your own messages – get their own background and count like mentions on a hidden group's tab.
 - **Click on a name** to select the user. The **action bar** above that group's chat then works on that user: user card, mention, delete their last message, timeout (1 min / 10 min / 1 h), ban, unban.
 - **Right-click a name** for the menu: user card, mention, copy text and the same moderation actions.
-- **Moderation** menu: Ctrl+Shift+D deletes the selected user's last message, Ctrl+Shift+T times them out for 10 minutes, Ctrl+Shift+P pauses the chat (no scrolling) until pressed again. Without a selected user or moderator rights the status bar says why.
+- **Switching groups:** Ctrl+Tab / Ctrl+Shift+Tab go to the next or previous group, Ctrl+1 … Ctrl+9 to the group of that tab (**View → Switch group**).
+- **Moderation** menu: Ctrl+Shift+D deletes the selected user's last message, Ctrl+Shift+T times them out for 10 minutes, Ctrl+Shift+P pauses the chat (no scrolling) until pressed again. Without a selected user in a group on screen or without moderator rights the status bar says why.
 - **User card** (👤): roles, account age, followage (Twitch, Kick), subscription months (Kick), ban status (Kick), the user's recent messages, your moderation actions and your own notes. It opens as a window; the 📌 button docks it next to the chat (remembered). Notes and the action log are stored only on this computer in `~/.config/multichat/modnotes.json`.
 - **Moderation context:** the selected user and card retain their channel even when that user writes in another channel. The card, action bar and ban confirmation show the target channel; opening a different channel's message changes it explicitly. Cross-channel history labels each message's channel.
 - **Moderator check:** MultiChat asks Twitch which channels you moderate; on Kick and YouTube it knows your own channel. In addition, the badge on your own chat messages counts. Where you are known **not** to be a moderator, the moderation actions are hidden.
-- **Alerts:** subs, resubs, gifted subs, raids/hosts, bits/Kicks, Super Chats and memberships are shown with a headline and highlighted in the chat and in the OBS overlay. **View → Alerts …** turns each kind on or off and sets minimum values (e.g. bits from 100). The alert settings of the streamer (StreamElements, Streamlabs …) can't be read by other apps, so set values that match them. Events below the minimum are still shown, without highlight. Follows aren't part of the chat and are not shown.
+- **Alerts:** subs, resubs, gifted subs, raids/hosts, bits/Kicks, Super Chats and memberships are shown with a headline and highlighted in the chat and in the OBS overlay. **View → Alerts …** turns each kind on or off and sets minimum values (e.g. bits from 100). The alert settings of the streamer (StreamElements, Streamlabs …) can't be read by other apps, so set values that match them. Events below the minimum are still shown, without highlight. Twitch follows are shown too (logged in to Twitch, in your own channel and in channels you moderate), and new YouTube subscribers of your account if you turn on **Ask YouTube for new subscribers** there (off by default, only subscribers with a public subscription list); Kick follows are not shown.
 - **View → Quiet mode during raids/spam …** (off by default): choose the groups it applies to and the pace that switches it on (default 15 lines per second over 5 s, settable from 3 to 500). While it is on, only the broadcaster, moderators, VIPs, subscribers/members, alerts and other notices, and lines with mentions or highlight words are shown; it ends once the chat has stayed below 5 lines per second (a third of the set pace, if that is lower) for 30 s and says in the status bar how many lines were not shown. Each group measures its own pace; the OBS overlay, the user card's recent messages and the chat log keep everything.
-- **View → Save chat log on this computer** (off by default): one JSON-lines file per channel and day in `~/.local/state/multichat/chatlog/` (Flatpak: below `~/.var/app/io.github.Corrgan.MultiChat/`), readable only by you and deleted after 30 days – e.g. to find a clip moment or keep a moderation record. Nothing is uploaded. **View → Open chat log folder** opens it.
+- **View → Save chat log on this computer** (off by default): one JSON-lines file per channel and day in `~/.local/state/multichat/chatlog/` (Flatpak: below `~/.var/app/io.github.Corrgan.MultiChat/`), readable only by you and deleted after 30 days – e.g. to find a clip moment or keep a moderation record: deleted messages, timeouts, bans and cleared chats get a line of their own (`"event": "deletion"` with the message or user ID). If the log can't be written, the status bar says so and MultiChat keeps trying. Nothing is uploaded. **View → Open chat log folder** opens it.
 - **Stream summary:** disconnecting a group (or **View → Disconnect everything**) shows what happened since its first message, as copyable text – duration, messages (per platform if there are several), different chatters, the most viewers at once, new subs/members, gifted subs, bits, Kicks, raids and Super Chats. An empty session shows nothing.
 - **View → Chat font size** (Ctrl + / Ctrl − / Ctrl 0) makes the chat text and emotes larger, e.g. to read it from further away. Only the chat changes, not the rest of the window.
 - **Input line at the bottom:** send to one platform or to all you're logged in to.
 - Settings: `~/.config/multichat/config.json` (readable only by you).
-- Logins and the client secrets of your developer apps are stored in the system keyring (KWallet, GNOME Keyring, KeePassXC … via the Secret Service API). Without one, they go to `tokens.json` / `apps.json` next to the settings, readable only by you. `MULTICHAT_SECRETS=file` forces the files; the log and `--selftest` show which storage is used. Data from older versions is moved into the keyring automatically.
+- Logins and the client secrets of your developer apps are stored in the system keyring (KWallet, GNOME Keyring, KeePassXC … via the Secret Service API). Without one, they go to `tokens.json` / `apps.json` next to the settings, readable only by you. `MULTICHAT_SECRETS=file` forces the files; the log and `--selftest` show which storage is used. Data from older versions is moved into the keyring automatically. If the keyring is locked or missing for a while, changes go to the files and are merged into it at the next start with it.
 - `MULTICHAT_SECRETS=keyring` prevents plaintext fallback. If the wallet cannot save a logout, the app removes the in-memory session and warns that the account may return after restarting; it does not report a durable logout as successful.
 - Chat ingestion is bounded before GUI delivery and processed fairly across sources. When overloaded, dropped events are counted and reported; debug statistics separately count lost moderation events, which can leave the local display incomplete. Temporary image failures retry after a delay instead of hiding the emote until restart.
 - Scrolling up pauses incoming lines without replacing the passage you are reading, including during bulk moderation updates. Visible messages still receive deletions and updates. Return to the bottom with the jump button to catch up with current chat.
@@ -190,7 +192,7 @@ Chat on the left, one video tile per configured channel on the right. They start
 - **Quality** per tile: 360p, 480p (default), 720p or Source. Three streams at 480p need about 5–8 Mbit/s in total.
 - **Offline:** the tile shows "offline" and checks again every minute. After a stream ends it keeps looking; for YouTube this also finds the channel's next live stream.
 - **Sound:** the speaker button (or a click on the video) picks the tile you hear; the slider next to it sets that tile's volume (saved).
-- **Reload** (arrow icon) if a stream hangs; **stop/start** (■/▶) pauses just that tile.
+- **Reload** (arrow icon) if a stream hangs – without new data for about 45 seconds a tile does it by itself; **stop/start** (■/▶) pauses just that tile until you start it again.
 - **View → Video tiles** hides the column and stops the streams (saves bandwidth). The splitter between chat and videos can be dragged.
 - Videos run a few seconds behind the live signal, just like the browser player.
 - **Twitch** plays through [Streamlink](https://streamlink.github.io/) with ad filtering: ad breaks are skipped (the tile then shows *skipping ad break* and the picture pauses briefly) instead of corrupting the picture mid-stream.
@@ -257,13 +259,16 @@ MultiChat can announce the poll and its result in the chats.
 With your own channel in the group, the poll can also run as a **Twitch poll** (affiliates and partners,
 up to 5 options) and a **YouTube poll** (your live stream, up to 4 options) at the same time: viewers
 click there, MultiChat adds those votes (Twitch every 5 s, YouTube every 20 s – 5 quota units each),
-and the chat's `!1` … don't count on that platform, so nobody votes twice. **View → Twitch prediction …**
+and the chat's `!1` … don't count on that platform, so nobody votes twice.
+If the platform refuses its poll, the bar says why and `!1` … count there; the announcement in each chat
+says how to vote there. If the platform's poll ends first (Twitch: after 30 minutes at the latest), its votes
+stay and `!1` … count in that chat from then on; who voted in both is counted twice. **View → Twitch prediction …**
 starts a prediction in your channel; lock the bets, pick the winner or cancel it in the bar above the input.
 For both, log in to Twitch again once (two new permissions, see [docs/LOGIN.md](docs/LOGIN.md)).
 
 With several channel groups, the overlay shows all of them; add one browser source per group with `group=` to keep them apart. The number is the group's position in the tabs, so it changes when a group in front of it is removed or the tabs are put in another order.
 
-The overlay only answers requests from this computer (`127.0.0.1` / `localhost`); other websites open in your browser cannot read the chat through it. Use the URL as copied – addresses such as the machine's LAN IP are rejected.
+The overlay only answers requests from this computer (`127.0.0.1` / `localhost`); other websites open in your browser cannot read the chat through it. Use the URL as copied – addresses such as the machine's LAN IP are rejected, and the page cannot be embedded in another page. If its port is in use when MultiChat starts, the overlay stays switched on and starts as soon as the port is free.
 
 ## Voting in other channels (unofficial)
 
@@ -274,7 +279,10 @@ the channel points.
 The platforms have no interface for viewers to vote, so MultiChat does what their websites do, with your
 **website login**: **Take over login** reads it from a browser on this computer where you are logged in
 (Firefox, Chrome, Chromium, Brave, Edge, Vivaldi, Opera – the same way as yt-dlp's `--cookies-from-browser`) and
-keeps only the cookies a vote needs in the system keyring. It is **off by default**:
+keeps its cookies with your other logins in the system keyring (without one: `web.json` next to the settings, readable
+only by you). For Twitch these are four cookies (`auth-token`, `login`, `persistent`, `unique_id`), for Kick and YouTube
+**all** cookies of kick.com and youtube.com – treat them like a password. **Forget** deletes them. It is
+**off by default**:
 
 - the platforms don't allow it in their terms – in the worst case they can restrict your account,
 - it stops working when a website changes,

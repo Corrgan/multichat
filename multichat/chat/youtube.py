@@ -18,7 +18,7 @@ from collections import OrderedDict
 from ..core.constants import BROWSER_UA
 from .models import Backoff, ChatMessage, Emit, Part, Status, TTLCache, roles
 from .models import with_extra_emotes as _extra
-from .youtube_innertube import ChatEnded, InnertubeChat, InnertubeError
+from .youtube_innertube import ChatEnded, InnertubeChat, InnertubeError, NoChat, first_time
 
 log = logging.getLogger("multichat.chat")
 
@@ -128,6 +128,23 @@ def live_now(channel_url: str) -> tuple[str, str] | None:
     return LIVE_CACHE.fetch(channel_url, load)
 
 
+def video_live_now(video_id: str) -> tuple[str, str] | None:
+    """(video ID, title) if this very video is a live stream right now, else None (ended,
+    scheduled or an ordinary video). Blocking, cached like live_now()."""
+    url = f"https://www.youtube.com/watch?v={video_id}"
+
+    def load():
+        r = _get(url)
+        if r.status_code != 200:
+            raise RuntimeError(f"YouTube page HTTP {r.status_code}")
+        if "consent." in str(r.url):
+            raise RuntimeError("YouTube cookie consent page blocks the lookup")
+        found = parse_live_page(r.text)
+        return found if found and found[0] == video_id else None
+
+    return LIVE_CACHE.fetch(url, load)
+
+
 async def find_live_video(channel_url: str) -> tuple[str, str] | None:
     return await asyncio.to_thread(live_now, channel_url)
 
@@ -161,7 +178,21 @@ def chat_reader_mode() -> str:
     return mode if mode in ("innertube", "pytchat") else "auto"
 
 
-async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
+MAX_CHATS = 40  # chats whose shown messages are remembered
+# (channel field, video ID) → IDs of the messages shown. It outlives run_youtube(): YouTube sends the latest messages
+# again on every connect. Per field: two groups can show the same stream through different ones.
+_shown: OrderedDict[tuple[str, str], OrderedDict[str, None]] = OrderedDict()
+
+
+def _shown_ids(value: str, vid: str) -> OrderedDict[str, None]:
+    ids = _shown.setdefault((value, vid), OrderedDict())
+    _shown.move_to_end((value, vid))
+    while len(_shown) > MAX_CHATS:
+        _shown.popitem(last=False)
+    return ids
+
+
+async def _read_pytchat(vid: str, emit: Emit, emotes, seen: OrderedDict, connected) -> None:
     """Reads the chat with pytchat until the stream ends."""
     import pytchat  # type: ignore
 
@@ -173,7 +204,13 @@ async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
     try:
         while chat.is_alive():
             items = await asyncio.to_thread(lambda: list(chat.get().sync_items()))
+            if connected:  # only now: a chat that never answers must not reset the delays
+                connected()
+                connected = None
             for c in items:
+                msg_id = getattr(c, "id", None)
+                if msg_id and not first_time(seen, msg_id):
+                    continue
                 emit(
                     ChatMessage(
                         platform="youtube",
@@ -182,7 +219,7 @@ async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
                         text=c.message,
                         parts=_extra(emotes, "youtube", vid, _yt_parts(c)),
                         **_yt_event(c),
-                        msg_id=getattr(c, "id", None),
+                        msg_id=msg_id,
                         user_id=getattr(c.author, "channelId", None),
                         badges=roles(
                             n for n, on in (("owner", getattr(c.author, "isChatOwner", False)),
@@ -201,8 +238,10 @@ async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
 
 
 async def _read_chat(vid: str, emit: Emit, emotes, connected, seen: OrderedDict | None = None) -> None:
-    """Own InnerTube reader; if YouTube's format no longer matches it, pytchat takes over."""
+    """Own InnerTube reader; if YouTube's format no longer matches it, pytchat takes over.
+    Returns when the chat ends; NoChat if there is none."""
     mode = chat_reader_mode()
+    seen = OrderedDict() if seen is None else seen
     if mode != "pytchat":
         def with_emotes(ev):
             if isinstance(ev, ChatMessage):
@@ -212,26 +251,27 @@ async def _read_chat(vid: str, emit: Emit, emotes, connected, seen: OrderedDict 
         try:
             await InnertubeChat(vid, YT_HEADERS, YT_COOKIES, seen).run(emit, connected, with_emotes)
             return
+        except NoChat:
+            raise
         except ChatEnded:
             return
         except InnertubeError as e:
             if mode == "innertube":
                 raise
             log.warning("YouTube: own chat reader failed (%s) – falling back to pytchat", e)
-    connected()
-    await _read_pytchat(vid, emit, emotes)
+    await _read_pytchat(vid, emit, emotes, seen, connected)
 
 
 def _ended_delay(rounds: int) -> int:
-    """15 s, 30 s, 60 s, then every 2 min while a fixed video stays ended/unreachable."""
+    """15 s, 30 s, 60 s, then every 2 min while a video stays ended, unreachable or without a chat."""
     return min(120, 15 * 2 ** min(rounds, 3))
 
 
 async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> None:
     kind, target = youtube_target(value)
     backoff = Backoff(first=15)
-    ended = [0]  # ended/unreachable rounds in a row for a fixed video; reset once the chat connects
-    seen: OrderedDict[str, None] = OrderedDict()  # shown message IDs, kept across reconnects
+    ended = [0]  # rounds in a row in which the chat of `video` didn't connect
+    video = ""
     while True:
         try:
             if kind == "video":
@@ -245,6 +285,8 @@ async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> No
                     await asyncio.sleep(YT_POLL)
                     continue
                 vid, title = found
+            if vid != video:
+                video, ended[0] = vid, 0
             status("youtube", "connecting …")
 
             def connected(title=title, vid=vid) -> None:
@@ -255,12 +297,21 @@ async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> No
                 backoff.connected()
                 ended[0] = 0
 
-            await _read_chat(vid, emit, emotes, connected, seen)
-            delay = 15
-            if kind == "video":
-                # A finished stream left connected overnight used to load the live_chat page every 15 s; grow to 2 min.
-                delay = _ended_delay(ended[0])
-                ended[0] += 1
+            no_chat = None
+            try:
+                await _read_chat(vid, emit, emotes, connected, _shown_ids(value, vid))
+            except NoChat as e:
+                no_chat = str(e)
+            # A finished stream left connected overnight, or a live one whose chat is switched off, used to load the
+            # live_chat page every 15 s; grow to 2 min.
+            delay = _ended_delay(ended[0])
+            ended[0] += 1
+            if no_chat:  # YouTube's own words, e.g. "Chat is disabled for this live stream."
+                status("youtube", "no live chat: {reason} – checking again in {seconds} s",
+                       reason=no_chat.rstrip(".")[:120], seconds=delay)
+            elif no_chat is not None and kind == "channel":
+                status("youtube", "live, but without a chat – checking again in {seconds} s", seconds=delay)
+            elif kind == "video":
                 status("youtube", "stream ended or chat unreachable – retrying in {seconds} s", seconds=delay)
             else:
                 status("youtube", "stream ended – waiting for the next one")

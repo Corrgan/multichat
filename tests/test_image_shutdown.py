@@ -70,8 +70,8 @@ def test_real_chat_close_aborts_reply_discards_queue_and_stops_animation(_sessio
     transfers = view._images
     transfers.max_active = 1
     first, second = base + "/active.png", base + "/queued.png"
-    view.document().resource(IMAGE_RES, QUrl(first))
-    view.document().resource(IMAGE_RES, QUrl(second))
+    view.loadResource(IMAGE_RES, QUrl(first))
+    view.loadResource(IMAGE_RES, QUrl(second))
     wait_until(app, lambda: first in transfers.active and transfers.active[first].data.size() == 16)  # noqa: F821 – ruff reads the later `del transfers` as "gone"; the lambda runs at once
     state = transfers.active[first]
     assert transfers._queued == {second} and requested == ["/active.png"]

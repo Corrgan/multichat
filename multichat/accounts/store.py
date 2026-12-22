@@ -14,7 +14,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import threading
+from concurrent.futures import Future, TimeoutError
 from pathlib import Path
 
 from ..core.config import write_private
@@ -130,44 +132,125 @@ def choose_backend(directory: Path):
     return backend, files
 
 
-class SecretStore:
-    """A dict of per-platform dicts, stored as one item (e.g. "tokens" or "apps")."""
+def _older(entry: dict, than) -> bool:
+    """Whether a login is certainly older than another one of the platform: access tokens last some
+    hours, so their ends lie days apart only if one was renewed long after the other."""
+    try:
+        return float(than["expires_at"]) - float(entry["expires_at"]) > 2 * 86400
+    except (KeyError, TypeError, ValueError):  # no login, or nothing to compare
+        return False
 
-    def __init__(self, key: str, backend, files: FileBackend | None = None) -> None:
+
+def _merge(keyring: dict, file: dict) -> dict:
+    """The keyring's entries with the changes a file holds that was written while the keyring was away.
+    None in the file: deleted there. What the file doesn't name was out of its sight – it stays."""
+    out = dict(keyring)
+    for platform, entry in file.items():
+        if entry is None:
+            out[platform] = None
+        elif isinstance(entry, dict) and any(entry.values()) and not _older(entry, out.get(platform)):
+            out[platform] = entry
+    return out
+
+
+class KeyringThread:
+    """The one thread that talks to the keyring while the app runs. A locked keyring answers only
+    when its unlock dialog is closed – neither the window nor the chats may wait for that."""
+
+    def __init__(self) -> None:
+        self._jobs: queue.SimpleQueue = queue.SimpleQueue()
+        threading.Thread(target=self._work, name="keyring", daemon=True).start()
+
+    def submit(self, job) -> Future:
+        future: Future = Future()
+        self._jobs.put((job, future))
+        return future
+
+    def stop(self) -> None:
+        """After the jobs so far."""
+        self._jobs.put(None)
+
+    def _work(self) -> None:
+        while (item := self._jobs.get()) is not None:
+            job, future = item
+            try:
+                future.set_result(job())
+            except Exception as e:  # noqa: BLE001 – belongs to whoever waits for the result
+                future.set_exception(e)
+
+
+class SecretStore:
+    """A dict of per-platform dicts, stored as one item (e.g. "tokens" or "apps"). In memory and in a
+    file a deleted entry is None: the keyring may still have it and must not bring it back.
+
+    With a KeyringThread, changes return at once and it writes them to the keyring in their order,
+    always the newest state (saved() tells how it went). Files are written directly."""
+
+    def __init__(self, key: str, backend, files: FileBackend | None = None, thread: KeyringThread | None = None) -> None:
         self.key = key
         self.backend = backend
         self.files = files if files is not None else (backend if isinstance(backend, FileBackend) else None)
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()  # never held while the KeyringThread talks to the keyring
+        self.thread = thread
+        self._version = 0  # counts the changes
+        self._saving: Future | None = None  # changes the KeyringThread hasn't written yet
+        self._saved = True  # whether the last change was saved
+        self.unread = False  # the backend couldn't be read: it may hold entries that self.data doesn't show
+        self.file_left = False  # a file whose entries are in self.data, but not in the keyring yet
         try:
             data = backend.load(key)
             self.data = data if isinstance(data, dict) else {}  # damaged store: valid JSON, but no dict
         except Exception as e:  # noqa: BLE001
             log.warning("Secrets: reading %s from %s failed: %s", key, backend.name, e)
             self.data = {}
+            self.unread = True
         self._migrate_files()
 
     def _migrate_files(self) -> None:
-        """A JSON file next to a keyring: from an older version, or written because the
-        keyring failed while the app ran (_save). Either way it is the newer state – it
-        replaces what the keyring holds (else a logout made while the keyring failed would
-        be undone by the old keyring entry), goes into the keyring and the file is deleted."""
+        """A JSON file next to a keyring: from an older version, or written while the keyring was
+        away – at the start or because it failed while the app ran (_save). Its changes go into
+        the keyring (_merge) and the file is deleted. While the keyring can't be used, the file
+        takes the changes and the keyring stays as it is."""
         if not self.files or self.files is self.backend:
             return
         old = self.files.load(self.key)
-        if old is None:
-            return
-        self.data = old if isinstance(old, dict) else {}
+        if old is not None:
+            self.data = _merge(self.data, old if isinstance(old, dict) else {})
+            self.file_left = True
+        if self.file_left and not self.unread:
+            try:
+                self._save_backend(self.data)
+                if self.backend.load(self.key) != self._entries(self.data):
+                    raise RuntimeError("read-back mismatch")
+            except Exception as e:  # noqa: BLE001
+                log.warning("Secrets: moving %s into the keyring failed, keeping the file: %s", self.key, e)
+            else:
+                self._delete_file()
+                log.info("Secrets: %s moved from %s into the %s", self.key, self.files.path(self.key).name, self.backend.name)
+                return
+        if (self.file_left or self.unread) and not getattr(self.backend, "strict", False):
+            self.backend = self.files  # keep using the file – it stays the newest state
+
+    def _delete_file(self) -> None:
+        """Its entries are in the keyring now."""
         try:
-            self.backend.save(self.key, self.data)
-            if self.backend.load(self.key) != self.data:
-                raise RuntimeError("read-back mismatch")
-        except Exception as e:  # noqa: BLE001
-            log.warning("Secrets: moving %s into the keyring failed, keeping the file: %s", self.key, e)
-            if not getattr(self.backend, "strict", False):
-                self.backend = self.files  # keep using the file – it stays the newest state
+            self.files.delete(self.key)
+            self.file_left = False
+        except OSError as e:
+            log.warning("Secrets: %s could not be deleted: %s", self.files.path(self.key), e)
+
+    @staticmethod
+    def _entries(data: dict) -> dict:
+        return {k: v for k, v in data.items() if v is not None}
+
+    def _save_backend(self, data: dict) -> None:
+        if self.backend is self.files:
+            self.backend.save(self.key, data)  # with the deletions, for _merge
             return
-        self.files.delete(self.key)
-        log.info("Secrets: %s moved from %s into the %s", self.key, self.files.path(self.key).name, self.backend.name)
+        if self.unread:  # keyring-only mode: never overwrite entries that were not seen
+            hidden = self.backend.load(self.key)
+            data = _merge(hidden if isinstance(hidden, dict) else {}, data)
+        self.backend.save(self.key, self._entries(data))
 
     @property
     def backend_name(self) -> str:
@@ -175,7 +258,7 @@ class SecretStore:
 
     def all(self) -> dict:
         with self.lock:
-            return json.loads(json.dumps(self.data))
+            return json.loads(json.dumps(self._entries(self.data)))
 
     def get(self, platform: str) -> dict:
         with self.lock:
@@ -183,7 +266,7 @@ class SecretStore:
 
     def update(self, platform: str, **values) -> bool:
         with self.lock:
-            self.data.setdefault(platform, {}).update(values)
+            self.data[platform] = {**(self.data.get(platform) or {}), **values}
             return self._save()
 
     def replace(self, platform: str, values: dict) -> bool:
@@ -193,35 +276,119 @@ class SecretStore:
 
     def replace_all(self, data: dict) -> bool:
         with self.lock:
-            self.data = json.loads(json.dumps(data))
+            # empty entries (a form left empty) are none – and a deletion only where there was something
+            new = {k: v for k, v in json.loads(json.dumps(data)).items() if v and any(v.values())}
+            self.data = {**dict.fromkeys(self.data), **new}
             return self._save()
 
     def delete(self, platform: str) -> bool:
         with self.lock:
-            self.data.pop(platform, None)
+            self.data[platform] = None
             return self._save()
 
-    def _save(self) -> bool:
-        """Whether the new state was saved; memory changes survive a failed save."""
+    def saved(self) -> Future:
+        """Done when the changes so far are written: whether they were saved."""
+        with self.lock:
+            if self._saving is not None:
+                return self._saving
+            future: Future = Future()
+            future.set_result(self._saved)
+            return future
+
+    def close(self, timeout: float) -> None:
+        """App closing: waits for the keyring, but not for ever – what it hasn't taken by then goes
+        into the file, which the next start merges (_migrate_files)."""
         try:
-            self.backend.save(self.key, self.data)
-        except Exception as e:
-            if getattr(self.backend, "strict", False):
-                # MULTICHAT_SECRETS=keyring: never a file – the change lives in memory until the app closes
-                log.error("Secrets: saving %s in the %s failed (%s) – not saved (keyring-only mode)",
-                          self.key, self.backend.name, e)
-                return False
-            if not self.files or self.files is self.backend:
-                raise
-            # e.g. the wallet was closed: keep the data instead of losing the login
-            log.error("Secrets: saving %s in the %s failed (%s) – using the file", self.key, self.backend.name, e)
-            try:  # the old entry must not come back at the next start (a logout would be undone)
-                self.backend.delete(self.key)
-            except Exception:  # noqa: BLE001, S110 – the file wins at the next start anyway (_migrate_files)
-                pass
-            self.backend = self.files
-            self.files.save(self.key, self.data)
+            self.saved().result(timeout)
+            return
+        except TimeoutError:
+            pass
+        with self.lock:
+            if self._saving is None:  # just in time
+                return
+            if getattr(self.backend, "strict", False) or not self.files:
+                log.error("Secrets: the %s didn't answer – the last change of %s is not saved", self.backend.name, self.key)
+                return
+            log.error("Secrets: the %s didn't answer – keeping %s in the file", self.backend.name, self.key)
+            try:
+                self.files.save(self.key, self.data)
+                self.file_left = True  # deleted again if the keyring does answer
+            except OSError as e:
+                log.error("Secrets: saving %s in the file failed: %s", self.key, e)
+
+    def _save(self) -> bool:
+        """Whether the new state was saved (with a KeyringThread: is on its way, see saved()); memory
+        changes survive a failed save. Called with the lock."""
+        self._version += 1
+        if self.thread is not None and self.backend is not self.files:
+            if self._saving is None:
+                self._saving = Future()
+                self.thread.submit(self._write)
+            return True
+        keyring = self.backend
+        try:
+            self._save_backend(self.data)
+            self._saved = True
+            if self.file_left and self.backend is not self.files:
+                self._delete_file()
+        except Exception as e:  # noqa: BLE001
+            self._saved = False
+            self._saved = self._save_failed(e)
+            if self.backend is not keyring:
+                self._drop(keyring)
+        return self._saved
+
+    def _write(self) -> None:
+        """In the KeyringThread: writes until no change is left."""
+        keyring, saved, finished = self.backend, False, False
+        while not finished:
+            with self.lock:
+                data, version = dict(self.data), self._version
+            error = None
+            try:
+                self._save_backend(data)
+            except Exception as e:  # noqa: BLE001
+                error = e
+            with self.lock:
+                if error is None:
+                    saved = True
+                elif version == self._version or not getattr(keyring, "strict", False):
+                    try:
+                        saved = self._save_failed(error)  # the file gets the newest state
+                    except Exception as e:  # noqa: BLE001 – full disk …
+                        log.error("Secrets: saving %s in the file failed, too: %s", self.key, e)
+                        saved = False
+                finished = version == self._version or self.backend is not keyring
+                if finished:
+                    if error is None and self.file_left:
+                        self._delete_file()
+                    self._saved = saved
+                    done, self._saving = self._saving, None
+        if self.backend is not keyring and saved:
+            self._drop(keyring)
+        done.set_result(saved)
+
+    def _save_failed(self, e: Exception) -> bool:
+        """The backend refused: from now on the file is used, if there is one (called with the lock)."""
+        if getattr(self.backend, "strict", False):
+            # MULTICHAT_SECRETS=keyring: never a file – the change lives in memory until the app closes
+            log.error("Secrets: saving %s in the %s failed (%s) – not saved (keyring-only mode)",
+                      self.key, self.backend.name, e)
+            return False
+        if not self.files or self.files is self.backend:
+            raise e
+        # e.g. the wallet was closed: keep the data instead of losing the login
+        log.error("Secrets: saving %s in the %s failed (%s) – using the file", self.key, self.backend.name, e)
+        self.backend = self.files
+        self.files.save(self.key, self.data)
         return True
+
+    def _drop(self, keyring) -> None:
+        """The file has everything and wins at the next start (_migrate_files) – old tokens needn't stay."""
+        try:
+            keyring.delete(self.key)
+        except Exception:  # noqa: BLE001, S110
+            pass
 
 
 TokenStore = SecretStore  # name used by the accounts

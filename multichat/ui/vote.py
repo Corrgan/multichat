@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 
+from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -25,6 +26,7 @@ from PyQt6.QtWidgets import (
 from ..accounts.web import BROWSERS, NotLoggedIn
 from ..core.i18n import _
 from ..platforms import KEYS, display_name, get_platform
+from .widgets import plain_text
 
 log = logging.getLogger("multichat")
 
@@ -53,6 +55,7 @@ class WebVoteDialog(QDialog):
         for row, p in enumerate(KEYS):
             grid.addWidget(QLabel(f"<b>{display_name(p)}</b>"), row, 0)
             self.status[p] = QLabel()
+            self.status[p].setTextFormat(Qt.TextFormat.PlainText)
             grid.addWidget(self.status[p], row, 1)
             combo = QComboBox()
             for b in BROWSERS:
@@ -94,11 +97,18 @@ class WebVoteDialog(QDialog):
 
         async def read() -> str:
             import asyncio
+            from concurrent.futures import ThreadPoolExecutor
+
+            # a thread of its own: the app must not end in the middle of this (app.leave) – a copy of
+            # the browser's cookies would stay in the temporary folder
+            pool = ThreadPoolExecutor(1, thread_name_prefix="web-login")
             try:
-                return await asyncio.to_thread(self.web.take_over, platform, browser)
+                return await asyncio.get_running_loop().run_in_executor(pool, self.web.take_over, platform, browser)
             except NotLoggedIn as e:
                 self._error = str(e)
                 raise
+            finally:
+                pool.shutdown(wait=False)
 
         self.win.run(read(), then=lambda _name: self._show(), on_error=self._failed,
                      label=_("{platform} login taken over").format(platform=display_name(platform)))
@@ -106,7 +116,7 @@ class WebVoteDialog(QDialog):
     def _failed(self) -> None:
         self._show()
         if self._error:  # what to do (e.g. the Flatpak command) – selectable, the status bar can't be copied
-            box = QMessageBox(QMessageBox.Icon.Warning, _("Take over login"), self._error,
+            box = QMessageBox(QMessageBox.Icon.Warning, _("Take over login"), plain_text(self._error),
                               QMessageBox.StandardButton.Ok, self)
             box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             box.open()
@@ -177,6 +187,8 @@ class VoteMixin:
         log.info("Vote: %s %s %s option %d", p, s.kind, s.channel, index)
 
         def done(_result) -> None:
+            if sip.isdeleted(card):  # closed, over or its channel gone before the answer came
+                return
             card.chosen = index
             why = self.vote_block(card.state)
             card.update_state(card.state, not why, why)

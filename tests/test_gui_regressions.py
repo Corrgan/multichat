@@ -2,21 +2,20 @@
 """Regression paths through the real selection, paused rendering and send controls."""
 import asyncio
 
-from PyQt6.QtCore import QPoint, Qt, QUrl
+from chat_lines import reading
+from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QIcon, QImage, QInputMethodEvent
 from PyQt6.QtTest import QTest
 from test_gui import app, window  # reusable offline application fixtures  # noqa: F401
 
 from multichat.chat.models import ChatMessage
 from multichat.platforms import favicons
-from multichat.ui import chat_view
 from multichat.ui.emote_complete import EmoteCompleter
 
 
-def test_selection_compacts_during_pause_without_replacing_the_reading_passage(window, app, monkeypatch):
+def test_many_selections_during_pause_do_not_replace_the_reading_passage(window, app, monkeypatch):
     w = window
     w.accounts["twitch"].store.replace_all({})
-    monkeypatch.setattr(chat_view, "COMPACT_AFTER", 300)
     w.panels[0].rows["twitch"].edit.setText("chan")
     image = QImage(16, 16, QImage.Format.Format_ARGB32)
     image.fill(Qt.GlobalColor.red)
@@ -38,23 +37,14 @@ def test_selection_compacts_during_pause_without_replacing_the_reading_passage(w
     bar = v.verticalScrollBar()
     bar.setValue(bar.maximum() // 2 + 11)
     assert not v.follow
-    anchor = v._read_anchor()
+    anchor = reading(v)
     text = v.toPlainText()
     # Model a passage retained in the paused document but already trimmed from shared history.
-    top_uid = v.cursorForPosition(QPoint(0, 0)).block().userState()
+    top_uid = anchor[0]
     w.messages.pop(top_uid)
-    compacted = []
-    original = v.compact
-
-    def compact():
-        compacted.append(True)
-        original()
-
-    monkeypatch.setattr(v, "compact", compact)
     for i in range(160):
         w.on_anchor(QUrl(f"msg:{messages[i % 2].uid}"))
-    assert compacted and not v.needs_compaction
-    assert v.toPlainText() == text and v._read_anchor()[:3] == anchor[:3]
+    assert v.toPlainText() == text and reading(v) == anchor
     assert not v.follow and top_uid not in w.messages
 
 
