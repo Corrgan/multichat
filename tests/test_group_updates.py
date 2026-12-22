@@ -5,6 +5,8 @@ from PyQt6.QtTest import QTest
 from test_gui import app  # noqa: F401 – shared fixtures
 from test_gui import window as base_window  # noqa: F401 – shared fixtures
 
+from multichat.chat.message_log import MessageLog
+from multichat.chat.models import ChatMessage
 from multichat.ui import main_window
 from multichat.ui.chat_view import ChatView
 
@@ -21,6 +23,16 @@ def window(base_window, monkeypatch):
     w.show()
     QTest.qWaitForWindowExposed(w)
     return w
+
+
+def say(w, source, *names, **kw):
+    platform, _sep, channel = source.partition(":")
+    out = [ChatMessage(platform or "twitch", channel or "x", n, f"{n} {i}", source=source, msg_id=f"{source}{n}{i}{id(w)}",
+                       **{"user_id": n.lower(), **kw}) for i, n in enumerate(names)]
+    for m in out:
+        w.add_message(m)
+    w._flush_messages()
+    return out
 
 
 # ---- showing a group ------------------------------------------------------- #
@@ -101,3 +113,75 @@ def test_side_by_side_lays_out_once_and_keeps_dragged_widths(window, app, widths
     active = w.active_panel()
     assert [p for p in w.panels if p.isVisible()] == [active] and active.geometry() == w.side.contentsRect()
     assert widths == [(active.view, active.view.viewport().width())]
+
+
+# ---- the history follows the channels --------------------------------------- #
+def full_recount(w):
+    log = MessageLog(w.message_log.per_group)
+    for m in w.messages.values():
+        log.add(m, w.panels_for(m))
+    return log
+
+
+def test_history_after_every_edit_equals_a_full_recount(window, app, monkeypatch):
+    w = window
+    monkeypatch.setattr(w.message_log, "per_group", 6)
+    _first, second, third = w.panels
+    third.rows["kick"].edit.setText("one")
+    second.rows["youtube"].edit.setText("@shared")
+    third.rows["youtube"].edit.setText("@shared")
+
+    def check():
+        full, log = full_recount(w), w.message_log
+        assert list(log.messages) == list(full.messages) and log._count == full._count
+        assert {g: list(q) for g, q in log._groups.items()} == {g: list(q) for g, q in full._groups.items()}
+
+    def talk():
+        for source in ("twitch:one", "twitch:two", "youtube:@shared", "kick:one", ""):
+            say(w, source, *"ABCD")
+        check()
+
+    talk()
+    kept = {g: q for g, q in w.message_log._groups.items()}
+    fourth = w.add_group()
+    for c in "new":
+        QTest.keyClicks(fourth.rows["twitch"].edit, c)
+        check()
+    fourth.name.setText("Named")
+    assert all(w.message_log._groups[g] is q for g, q in kept.items())  # nobody talks there: nothing was counted again
+    fourth.rows["youtube"].edit.setText("@shared")  # a channel with history gets one more group
+    check()
+    assert len(w.message_log._groups[fourth]) == 4
+    talk()
+    second.rows["youtube"].edit.setText("")  # leaves one of its groups: the others keep its lines
+    check()
+    assert w.panels_for(say(w, "youtube:@shared", "E")[0]) == [third, fourth]
+    w.tabs.moveTab(0, 2)  # another first group: it takes over the messages without a source
+    check()
+    talk()
+    w.close_group(third)
+    check()
+    assert third not in w.message_log._groups
+    w.close_group(w.panels[0])
+    check()
+    talk()
+
+
+def test_closing_a_group_updates_the_window_once(window, app, monkeypatch):
+    w = window
+    panel = w.panels[1]
+    panel.name.setText("Two")
+    panel.rows["kick"].edit.setText("two")
+    panel.rows["kick"].video.setChecked(False)
+    calls = []
+    original = type(w)._rows_changed
+    monkeypatch.setattr(type(w), "_rows_changed", lambda self: (calls.append(1), original(self))[1])
+    w.close_group(panel)
+    assert calls == [1]
+    assert panel.name.text() == "" and not panel.keys() and panel.rows["kick"].video.isChecked()
+    assert "twitch:two" not in w._route and [w.tabs.tabText(i) for i in range(2)] == ["one", "three"]
+    cfg = next(g for g in w.catalog if g["name"] == "Two")  # what was entered stays in the sidebar
+    assert [(c["platform"], c["channel"], c["video"]) for c in cfg["channels"]] == [("twitch", "two", True), ("kick", "two", False)]
+    assert w.add_group() is panel
+    panel.rows["twitch"].edit.setText("again")  # the reused fields report edits again
+    assert w._route["twitch:again"] == [panel] and calls[1:]

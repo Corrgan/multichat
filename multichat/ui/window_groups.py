@@ -45,6 +45,8 @@ def live_icon() -> QIcon:
 class GroupsMixin:
     """Groups part of MainWindow (expects panels, tabs, side, readers, config … from it)."""
 
+    _counted: dict[str, list[GroupPanel]] | None = None  # source key → its groups when the history was last counted
+
     def views(self) -> list[ChatView]:
         return [panel.view for panel in self.panels]
 
@@ -468,12 +470,16 @@ class GroupsMixin:
             panel.poll_box.keep_only(panel.keys())  # a click there would vote in a channel the group doesn't have
             if panel.video is not None:
                 panel.video.forget(panel.keys())  # tiles of channels the group doesn't have any more
-        self.message_log.regroup(self.panels_for)  # history counted under the new routing
+        old, new = self._counted or {}, {**self._route, "": self.panels[:1]}  # "": messages without a source (see panels_for)
+        moved = {key for key in {*old, *new} if set(old.get(key, ())) != set(new.get(key, ()))}
+        self._counted = new
+        self.message_log.regroup(self.panels_for, moved)  # history counted under the new routing
         for key in [k for k in self.readers if k not in self._route]:
             # the channel was changed or its group removed: its chat would run on unseen
             self._stop_reader(key)
             log.info("%s: connection closed (no group shows it any more)", key)
-        self._sync_retained_routes()
+        if any(m.source in moved for v in self.views() for m in v.retained_messages.values()):
+            self._sync_retained_routes()
         self._update_titles()  # an unnamed group is named after its first channel
         for panel in self.panels:
             if panel.action_bar is not None:

@@ -10,7 +10,7 @@ lines without walking the whole history (with 10 busy groups that walk cost ~12 
 from __future__ import annotations
 
 from collections import OrderedDict, deque
-from collections.abc import Callable, Hashable, Iterable
+from collections.abc import Callable, Container, Hashable, Iterable
 
 from .models import ChatMessage, Deletion
 
@@ -58,13 +58,31 @@ class MessageLog:
         if msg is not None:
             self._unindex(msg)
 
-    def regroup(self, groups_for: Callable[[ChatMessage], Iterable[Hashable]]) -> None:
-        """The groups' channels changed: recount the history under the new routing (only on
-        a configuration change). Messages no group shows any more are dropped."""
-        old = list(self.messages.values())
-        self.clear()
-        for msg in old:
-            self.add(msg, groups_for(msg))
+    def regroup(self, groups_for: Callable[[ChatMessage], Iterable[Hashable]], sources: Container[str]) -> None:
+        """The groups of these sources changed: recount the history under the new routing.
+        Messages no group shows any more are dropped. Only groups that count or get a message
+        of these sources are recounted – for all others the result would be the same."""
+        moved = {uid: msg for uid, msg in self.messages.items() if msg.source in sources}
+        if not moved:
+            return  # e.g. a channel name being typed
+        fresh: dict[Hashable, deque[int]] = {g: deque() for g, q in self._groups.items() if not moved.keys().isdisjoint(q)}
+        for msg in moved.values():
+            for g in groups_for(msg):
+                fresh.setdefault(g, deque())
+        for uid, msg in self.messages.items():
+            for g in groups_for(msg):
+                if g in fresh:
+                    fresh[g].append(uid)
+        for g, q in fresh.items():
+            while len(q) > self.per_group:
+                q.popleft()
+            for uid in q:  # all new counts first: a message that changes groups must not drop out in between
+                self._count[uid] += 1
+        for g, q in fresh.items():
+            for uid in self._groups.pop(g, ()):
+                self._release(uid)
+            if q:
+                self._groups[g] = q
 
     def clear(self) -> None:
         self.messages.clear()
