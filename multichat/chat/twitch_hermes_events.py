@@ -75,18 +75,20 @@ class HermesEvents:
     on every bet or contribution: only a change of status (prediction) or level (hype train)
     is a line, so this keeps what was shown last. One instance for both feeds and all their
     connections: after a reconnect, or when one feed takes over from the other, a running
-    prediction or hype train isn't announced again."""
+    prediction or hype train isn't announced again, nor a poll's end."""
 
     def __init__(self) -> None:
         self.predictions: OrderedDict[str, str] = OrderedDict()  # prediction ID → last status shown
         self.trains: OrderedDict[str, int] = OrderedDict()  # hype train ID → level reached
-        self.once: OrderedDict[str, bool] = OrderedDict()  # raid/goal IDs already shown
+        self.once: OrderedDict[str, bool] = OrderedDict()  # raid/goal IDs and ended polls already shown
 
     def text(self, kind: str, msg) -> str:
         if not isinstance(msg, dict):
             return ""
         if kind == "poll":
-            return poll_text(msg)
+            text = poll_text(msg)
+            pid = _str(_dict(_dict(msg.get("data")).get("poll")).get("poll_id"))
+            return text if not text or not pid or msg.get("type") == "POLL_CREATE" or self._first("poll:" + pid) else ""
         if kind == "prediction":
             return self.prediction_text(msg)
         if kind == "hype_train":
@@ -159,6 +161,8 @@ class HermesEvents:
             if self.predictions.get(eid) == status:
                 return ""
             _remember(self.predictions, eid, status)
+        elif sub_type == "channel.poll.end":  # sent twice: completed or terminated, a little later archived
+            return text if self._first("poll:" + eid) else ""
         elif sub_type == "channel.hype_train.begin":
             return self._train_line(eid, _int(event.get("level")) or 1, started=True)
         elif sub_type == "channel.hype_train.progress":  # sent again and again: only a new level is a line

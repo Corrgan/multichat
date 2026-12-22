@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 
+from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -179,6 +180,8 @@ class VoteMixin:
         log.info("Vote: %s %s %s option %d", p, s.kind, s.channel, index)
 
         def done(_result) -> None:
+            if sip.isdeleted(card):  # closed, over or its channel gone before the answer came
+                return
             card.chosen = index
             why = self.vote_block(card.state)
             card.update_state(card.state, not why, why)

@@ -509,6 +509,7 @@ class GroupsMixin:
         self._update_conn_buttons()
         self._refresh_targets()
         self._update_video()  # e.g. a video box was ticked
+        self.poll_group_moved()
 
     def _schedule_save(self) -> None:
         if not hasattr(self, "_save_timer"):

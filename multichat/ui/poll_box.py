@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import time
+from dataclasses import replace
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
@@ -17,7 +18,10 @@ from ..core.i18n import _
 from ..platforms import display_name, find_platform
 
 ENDED_SHOWN_S = 20  # how long a result stays
-STALE_S = 30 * 60  # a running/locked card without any update for this long has missed its end (reconnect)
+STALE_S = 30 * 60  # a running poll's card without any update for this long has missed its end (reconnect)
+# A locked prediction is silent until its result, however long the match takes. Twitch gives the points back
+# after 24 hours without one, so whatever is left an hour after that has missed its end.
+PREDICTION_STALE_S = 25 * 3600
 
 
 def _bar_style(color: str, share: int, chosen: bool, winner: bool) -> str:
@@ -138,6 +142,9 @@ class PollBox(QWidget):
             if state.kind == "poll":  # a new poll replaces an older one of the same channel (Kick: no IDs)
                 for k in [k for k in self.cards if k[:2] == key[:2]]:
                     self._remove(k)
+            elif state.platform == "twitch":  # one at a time there: an open older one has missed its end
+                for k in [k for k, c in self.cards.items() if k[:2] == key[:2] and not c.ended_at]:
+                    self._remove(k)
             card = self.cards[key] = PollCard(state, self._vote, lambda k=key: self.close_card(k))
             self.lay.addWidget(card)
         card.update_state(state, can_vote, why)
@@ -152,8 +159,12 @@ class PollBox(QWidget):
             if card.ended_at and now - card.ended_at > ENDED_SHOWN_S:
                 self._remove(key)
             elif card.state.status == "active" and card.state.ends_at and now > card.state.ends_at + 60:
-                self._remove(key)  # its end never came (connection lost)
-            elif not card.ended_at and now - card.updated_at > STALE_S:
+                if card.state.kind == "prediction":  # nobody said so, but the time to bet is over: the result follows
+                    card.update_state(replace(card.state, status="locked"), False, "")
+                else:
+                    self._remove(key)  # its end never came (connection lost)
+            elif not card.ended_at and now - card.updated_at > (
+                    PREDICTION_STALE_S if card.state.kind == "prediction" else STALE_S):
                 self._remove(key)  # no end time (YouTube) or locked bets, and nothing heard for long: its end was missed
             else:
                 card.tick()

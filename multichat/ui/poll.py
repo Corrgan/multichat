@@ -5,8 +5,9 @@ that starts it, the bar above the input that shows it, the overlay box. Mixed in
 from __future__ import annotations
 
 import logging
+import time
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -26,11 +27,13 @@ from PyQt6.QtWidgets import (
 
 from ..chat.poll import MAX_OPTIONS, MIN_OPTIONS, ChatPoll
 from ..core.i18n import _
-from ..platforms import KEYS, get_platform
+from ..platforms import KEYS, display_name, get_platform
 
 log = logging.getLogger("multichat")
 
 MAX_QUESTION, MAX_OPTION = 120, 40
+NATIVE_WAIT_S = 8  # a platform that hasn't answered by then gets no poll of its own (usually it takes a second or two)
+NATIVE_OVER = {"COMPLETED", "TERMINATED", "ARCHIVED", "CLOSED"}  # what Twitch and YouTube call an ended poll
 OVERLAY_EVERY_MS = 500  # the overlay box follows the votes at most twice a second
 
 
@@ -141,7 +144,16 @@ class PollBar(QFrame):
         lay.addLayout(top)
         self.grid = QGridLayout()
         lay.addLayout(self.grid)
+        self.note = QLabel()  # what happened to the platforms' own polls
+        self.note.setTextFormat(Qt.TextFormat.PlainText)  # has the platform's own words
+        self.note.setWordWrap(True)
+        self.note.hide()
+        lay.addWidget(self.note)
         self.bars: list[QProgressBar] = []
+
+    def show_notes(self, notes: dict[str, str]) -> None:
+        self.note.setText("\n".join(notes.values()))
+        self.note.setVisible(bool(notes))
 
     def show_poll(self, poll: ChatPoll) -> None:
         if len(self.bars) != len(poll.options):
@@ -269,8 +281,12 @@ class PollMixin:
         self.prediction_bar.hide()
         self.prediction: dict | None = None
         self._poll_targets: list = []
+        self._poll_gid = ""  # the group it runs in
+        self._poll_shown: list[int] = []  # the group number the overlay got it under
         self._native: dict[str, tuple] = {}  # platform → IDs of its own poll alongside the chat poll
         self._native_wait: dict[str, int] = {}  # platform → seconds until its votes are read again
+        self._native_until: dict[str, float] = {}  # platform asked for its own poll → how long its answer is waited for
+        self._poll_notes: dict[str, str] = {}  # platform → what the bar says about its own poll
         self._poll_tick = QTimer(self, interval=1000)  # countdown, platform polls, end at the time limit
         self._poll_tick.timeout.connect(self._poll_second)
         self._poll_overlay = QTimer(self, singleShot=True, interval=OVERLAY_EVERY_MS)
@@ -310,45 +326,91 @@ class PollMixin:
         panel = self.active_panel()
         sources = {r.key() for r in panel.all_rows() if r.key()}
         poll = self.poll = ChatPoll(question, options, sources, seconds)
-        self._poll_group = self.panels.index(panel) + 1
+        self._poll_gid = panel.gid
         # announced where it started – the active group may change meanwhile
         self._poll_targets = self._send_options() if announce else []
-        self._native = {}
-        for platform, target in self._own_channels().items():
-            if platform in natives and target:
-                poll.add_native(platform)
-                self.run(self.accounts[platform].start_native_poll(target, question, options, seconds),
-                         then=lambda ids, platform=platform: self._native_started(poll, platform, ids),
-                         on_error=lambda platform=platform: self._native_failed(poll, platform))
+        self._native, self._native_until, self._poll_notes = {}, {}, {}
+        asked = {p: target for p, target in self._own_channels().items() if p in natives and target}
+        for platform in asked:
+            poll.add_native(platform)
+            self._native_until[platform] = time.monotonic() + NATIVE_WAIT_S
         log.info("Poll started: %r, %d options, %d channels, platform polls %s",
                  poll.question, len(options), len(sources), sorted(poll.native) or "-")
-        for target in self._poll_targets:
-            self._send_all(poll.announcement(target[1]), [target])
+        for platform in dict.fromkeys(t[1] for t in self._poll_targets):
+            if platform not in poll.pending:  # those when it is clear how people vote there
+                self._announce_poll(poll, platform)
         self.poll_bar.show_poll(poll)
+        self.poll_bar.show_notes({})
         self.poll_bar.show()
         self._poll_tick.start()
         self._publish_poll()
+        for platform, target in asked.items():  # last: run() hands over an answer that is there already at once
+            self._start_native(poll, platform, target, seconds)
+
+    def _announce_poll(self, poll: ChatPoll, platform: str) -> None:
+        for target in self._poll_targets:
+            if target[1] == platform:
+                self._send_all(poll.announcement(platform), [target])
+
+    def _start_native(self, poll: ChatPoll, platform: str, target: str, seconds: int) -> None:
+        error = ""
+
+        async def start() -> tuple:
+            nonlocal error
+            try:
+                return await self.accounts[platform].start_native_poll(target, poll.question, poll.options, seconds)
+            except Exception as e:
+                error = str(e) or type(e).__name__  # a timeout has no text
+                raise
+
+        self.run(start(), then=lambda ids: self._native_started(poll, platform, ids),
+                 on_error=lambda: self._native_failed(poll, platform, error))
 
     def _native_started(self, poll: ChatPoll, platform: str, ids: tuple) -> None:
-        if poll.ended or poll is not self.poll:  # ended before the platform answered: end it there too
+        if poll.ended or poll is not self.poll or platform not in poll.pending:
+            # ended before the platform answered, or the chat votes there by now: end it there too
             self.run(self.accounts[platform].end_poll(ids[-1]), quiet=True)
             return
+        poll.native_started(platform)
+        self._announce_poll(poll, platform)
         self._native[platform] = ids
         self._native_wait[platform] = self.accounts[platform].native_poll_every
 
-    def _native_failed(self, poll: ChatPoll, platform: str) -> None:
-        """The platform refused (not affiliate, no live stream …): the chat's !1 … count there again."""
-        poll.native.pop(platform, None)
-        if poll is self.poll:
+    def _native_failed(self, poll: ChatPoll, platform: str, error: str) -> None:
+        """The platform refused (not affiliate, no live stream …) or doesn't answer: the chat's !1 …
+        count there, and its announcement says so."""
+        if poll.ended or poll is not self.poll:
+            return
+        self._poll_notes[platform] = _("No {platform} poll, !1, !2 … count in its chat: {error}").format(
+            platform=display_name(platform), error=error)
+        self.poll_bar.show_notes(self._poll_notes)
+        if platform in poll.pending:  # else its time was up before
+            poll.native_refused(platform)
+            self._announce_poll(poll, platform)
             self.poll_bar.show_poll(poll)
+            self._publish_poll()
 
     def _read_native(self, poll: ChatPoll, platform: str, coro) -> None:
         def got(state) -> None:
-            _status, votes = state
+            status, votes = state
+            if platform in poll.over:  # an earlier read that took longer
+                return
             if votes and poll.set_native(platform, votes) and poll is self.poll:
                 self.poll_bar.show_poll(poll)
                 self._publish_poll()
+            if status.upper() in NATIVE_OVER and poll is self.poll and not poll.ended:
+                self._native_over(poll, platform)
         self.run(coro, then=got, quiet=True)
+
+    def _native_over(self, poll: ChatPoll, platform: str) -> None:
+        """The platform's own poll ended before this one (Twitch: after 30 minutes at the latest, or by
+        hand): nobody could vote there any more, so its chat's !1 … count from now on."""
+        poll.over.add(platform)
+        self._native.pop(platform, None)
+        self._poll_notes[platform] = _("The {platform} poll has ended, from now on !1, !2 … count in its chat").format(
+            platform=display_name(platform))
+        self.poll_bar.show_notes(self._poll_notes)
+        log.info("The %s poll ended before the chat poll", platform)
 
     def count_votes(self, batch) -> None:
         """Called with each batch of new messages."""
@@ -369,7 +431,9 @@ class PollMixin:
         if poll.due():
             self.end_poll()
             return
-        for platform, ids in self._native.items():
+        for platform in [p for p in poll.pending if time.monotonic() >= self._native_until[p]]:
+            self._native_failed(poll, platform, _("no answer yet"))
+        for platform, ids in list(self._native.items()):  # an answer that says it is over takes it out
             self._native_wait[platform] -= 1
             if self._native_wait[platform] <= 0:
                 self._native_wait[platform] = self.accounts[platform].native_poll_every
@@ -380,6 +444,8 @@ class PollMixin:
         poll = self.poll
         if not poll or poll.ended:
             return
+        for platform in list(poll.pending):  # no votes will come from there
+            poll.native_refused(platform)
         poll.end()
         self._poll_tick.stop()
         if self._native:
@@ -421,12 +487,29 @@ class PollMixin:
     def close_poll(self) -> None:
         self.poll_bar.hide()
         if self.poll and self.overlay.running:
-            self.overlay.publish({"type": "poll", "state": "closed", "groups": [self._poll_group]})
+            self._unpublish_poll()
         self.poll = None
+
+    def _poll_groups(self) -> list[int]:
+        """The current number of the poll's group (its place in the tabs), none while it is closed."""
+        return [i + 1 for i, pn in enumerate(self.panels) if pn.gid == self._poll_gid]
+
+    def _unpublish_poll(self) -> None:
+        self.overlay.publish({"type": "poll", "state": "closed", "groups": self._poll_shown})
 
     def _publish_poll(self) -> None:
         if self.poll and self.overlay.running:
-            self.overlay.publish(self.poll.payload([self._poll_group]))
+            groups = self._poll_groups()
+            if self._poll_shown not in ([], groups):
+                self._unpublish_poll()  # that number is another group's by now
+            self._poll_shown = groups
+            self.overlay.publish(self.poll.payload(groups))
+
+    def poll_group_moved(self) -> None:
+        """The groups changed: the overlay box of a running poll goes along with its group. A result
+        stays where it is, it goes by itself soon (and would be shown for its whole time again)."""
+        if self.poll and not self.poll.ended and self._poll_groups() != self._poll_shown:
+            self._publish_poll()
 
     # ---- Twitch predictions ------------------------------------------------ #
     def start_prediction_dialog(self) -> None:
@@ -457,8 +540,7 @@ class PollMixin:
         p = self.prediction
         if (p and state.platform == "twitch" and state.kind == "prediction" and state.id == p["id"]
                 and state.status == "ended"):
-            self.prediction = None
-            self.prediction_bar.hide()
+            self._prediction_over(p)
 
     def prediction_action(self, status: str, winner: int | None = None) -> None:
         p = self.prediction
@@ -470,9 +552,31 @@ class PollMixin:
 
         def done(_result) -> None:
             if status == "LOCKED":
-                p["locked"] = True
-                self.prediction_bar.show_prediction(p["title"], p["outcomes"], True)
+                self._prediction_locked(p)
             else:
-                self.prediction = None
-                self.prediction_bar.hide()
-        self.run(self.accounts["twitch"].end_prediction(p["id"], status, win), then=done)
+                self._prediction_over(p)
+
+        def failed() -> None:
+            # it may have ended there unnoticed (website, 24 hours without a result, answer lost)
+            self.run(self.accounts["twitch"].prediction_status(p["id"]), then=checked, quiet=True)
+
+        def checked(there: str) -> None:
+            if p is not self.prediction:
+                return
+            if there == "LOCKED":
+                self._prediction_locked(p)
+            elif there in ("RESOLVED", "CANCELED", ""):
+                self._prediction_over(p)
+                text = _("Prediction canceled: {title}") if there == "CANCELED" else _("Prediction ended: {title}")
+                self.statusBar().showMessage(text.format(title=p["title"]), 8000)
+        self.run(self.accounts["twitch"].end_prediction(p["id"], status, win), then=done, on_error=failed)
+
+    def _prediction_locked(self, p: dict) -> None:
+        p["locked"] = True
+        if p is self.prediction:
+            self.prediction_bar.show_prediction(p["title"], p["outcomes"], True)
+
+    def _prediction_over(self, p: dict) -> None:
+        if p is self.prediction:
+            self.prediction = None
+            self.prediction_bar.hide()
