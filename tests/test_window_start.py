@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Starting the main window with saved settings, and saving them when that fails."""
 import asyncio
+import errno
 import functools
 import json
 import sys
@@ -82,3 +83,45 @@ def test_saved_chat_log_writes_after_a_start(start, tmp_path, monkeypatch):
     w.add_message(ChatMessage("twitch", "chan", "Alice", "after the restart"))
     w._flush_messages()
     assert "after the restart" in "".join(f.read_text(encoding="utf-8") for f in tmp_path.glob("*.jsonl"))
+
+
+def _no_space(_fd):
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def test_settings_that_cannot_be_saved_block_neither_connect_nor_close(start, monkeypatch):
+    before = _saved_settings()
+    w = start()
+    monkeypatch.setattr(config.os, "fsync", _no_space)  # a full disk, at the end of writing
+    w.panels[1].rows["twitch"].edit.setText("somechan")
+    w.panels[1].connect_btn.click()
+    assert list(w.readers) == ["twitch:somechan"]
+    assert "No space left on device" in w.statusBar().currentMessage()
+    assert config.CONFIG.read_text(encoding="utf-8") == before  # the old file is intact
+
+    w.statusBar().clearMessage()
+    w.save_config()
+    assert not w.statusBar().currentMessage()  # not again for every save …
+    w._save_error_shown -= 61
+    w.save_config()
+    assert w.statusBar().currentMessage()  # … but not only once either
+
+    w.close()
+    assert w.session.closed and not w._loop_thread.is_alive()
+    assert config.CONFIG.read_text(encoding="utf-8") == before
+
+
+def test_emoji_cut_in_half_by_the_length_limit_does_not_block_saving(start):
+    _saved_settings()
+    w = start()
+    name = w.panels[0].name
+    name.setText("a" * 39)
+    name.setCursorPosition(39)
+    name.insert("\U0001f600")  # two UTF-16 units, the limit of 40 keeps only the first
+    assert name.text().encode("utf-16", "surrogatepass") != ("a" * 39).encode("utf-16")
+    w.folders.append({"id": "halved", "name": "f\ud83d"})  # a folder name typed in the follows dialog
+    w.save_config()
+    saved = json.loads(config.CONFIG.read_text(encoding="utf-8"))
+    assert saved["groups"][0]["name"] == "a" * 39
+    assert saved["folders"][-1]["name"] == "f"
+    assert not w.statusBar().currentMessage().startswith("Could not save")

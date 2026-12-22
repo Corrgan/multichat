@@ -37,7 +37,9 @@ def write_private(path: Path, data: dict) -> None:
         os.fchmod(fd, 0o600)
     except (AttributeError, OSError):  # not on this platform/filesystem
         pass
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
+    # errors="ignore" drops only half surrogates (a text field's length limit can cut an emoji in two);
+    # they can't be written as UTF-8 and would block every save
+    with os.fdopen(fd, "w", encoding="utf-8", errors="ignore") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.flush()
         os.fsync(f.fileno())

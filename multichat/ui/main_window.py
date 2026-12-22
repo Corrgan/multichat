@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
@@ -107,6 +108,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
     the message pipeline (window_messages) and the send line (window_send)."""
 
     _applying_config = False  # apply_config() is running: the controls don't show the settings yet
+    _save_error_shown: float | None = None  # monotonic time of the last "could not save the settings"
 
     def __init__(self, config: dict | None = None) -> None:
         super().__init__()
@@ -222,7 +224,16 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
                 self.config["video"].update(panel.video.state())
             self.config["video"]["audio"] = self.audio.audio
         self.config["video"]["enabled"] = self.video_action.isChecked()
-        save_config(self.config)
+        try:
+            save_config(self.config)
+        except (OSError, ValueError) as e:  # full or read-only disk …: the old file stays, the app goes on
+            log.error("Could not save the settings: %s", e)
+            now = time.monotonic()
+            if self._save_error_shown is None or now - self._save_error_shown >= 60:  # saves are frequent
+                self._save_error_shown = now
+                self.statusBar().showMessage(_("Could not save the settings: {error}").format(error=e), 12000)
+            return
+        self._save_error_shown = None
 
     def apply_config(self) -> None:
         self._applying_config = True
