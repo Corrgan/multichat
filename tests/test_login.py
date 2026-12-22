@@ -2,6 +2,7 @@
 """Logins that end, stay or fail halfway: token renewal, the browser login, logout. Only fake platforms."""
 import asyncio
 import json
+import socket
 import threading
 import time
 from urllib.error import HTTPError
@@ -535,5 +536,85 @@ def test_the_own_kick_channel_is_known_by_id(tmp_path):
             p.api["/channels"] = channels
             assert await acc.is_moderator("some-name") is True
             assert await acc.is_moderator("some_name") is None  # somebody else's channel, or not known
+
+    asyncio.run(run())
+
+
+def test_a_login_without_app_data_opens_nothing(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(oauth.webbrowser, "open", lambda url: opened.append(url) or True)
+
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path, secret="")
+            stored = acc.tokens
+            with pytest.raises(oauth.ApiError, match="Client ID/secret missing"):
+                await acc.login()
+            assert opened == [] and p.asked == [] and acc.tokens == stored
+
+    asyncio.run(run())
+
+
+def test_a_callback_with_a_foreign_state_does_not_log_in(tmp_path, monkeypatch):
+    """Any web page can call the local callback while it listens: only the state of this attempt counts."""
+    urls = []
+    monkeypatch.setattr(oauth.webbrowser, "open", lambda url: urls.append(url) or True)
+
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+
+            async def users(_request):
+                return web.json_response({"data": [{"id": "2", "display_name": "Other"}]})
+
+            p.api["/helix/users"] = users
+            acc.API = p.url + "/helix"
+            login = asyncio.ensure_future(acc.login())
+            for _ in range(500):
+                if urls:
+                    break
+                await asyncio.sleep(0.01)
+            state = parse_qs(urlparse(urls[0]).query)["state"][0]
+            for params in ({"code": "FOREIGN", "state": "guessed"}, {"code": "FOREIGN"}, {"error": "access_denied"}):
+                async with p.session.get(oauth.REDIRECT_URI, params=params) as r:
+                    assert r.status == 400 and "Invalid login state" in await r.text()
+            assert not login.done() and p.asked == [] and acc.user_name == "Me"
+            async with p.session.get(oauth.REDIRECT_URI, params={"code": "CODE", "state": state}) as r:
+                assert r.status == 200
+            await asyncio.wait_for(login, 10)
+            assert [d["code"] for d in p.asked] == ["CODE"] and acc.user_name == "Other"
+
+    asyncio.run(run())
+
+
+def test_a_taken_port_is_said_and_keeps_the_login(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(oauth.webbrowser, "open", lambda url: opened.append(url) or True)
+
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            stored = acc.tokens
+            with socket.socket() as other:  # another program listens there
+                other.bind(("127.0.0.1", oauth.REDIRECT_PORT))
+                other.listen()
+                with pytest.raises(oauth.ApiError, match=f"Port {oauth.REDIRECT_PORT} in use"):
+                    await acc.login()
+            assert opened == [] and p.asked == [] and acc.tokens == stored
+
+    asyncio.run(run())
+
+
+def test_without_a_refresh_token_no_renewal_is_tried(tmp_path):
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            acc.store.replace("twitch", {"access_token": "OLD", "expires_at": 0, "user_name": "Me"})
+            with pytest.raises(oauth.ApiError, match="session expired") as e:
+                await acc.request("GET", p.url)
+            assert e.value.status == 401 and p.asked == []
+            acc.logout()
+            with pytest.raises(oauth.ApiError, match="Not logged in to Twitch"):
+                await acc.request("GET", p.url)
 
     asyncio.run(run())
