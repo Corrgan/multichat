@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import hashlib
 import html
 import json
@@ -46,6 +47,10 @@ APP_REJECTED = {"invalid_client", "unauthorized_client", "invalid client", "inva
 # attempt cancels it (e.g. the platform showed an error page and never redirected back,
 # which used to block every further login until the timeout or a restart).
 _waiting: asyncio.Task | None = None
+
+# The tokens of the login that is being completed, seen only by its own task: whoami() already
+# needs them, but they are stored together with its answer – a login is saved whole or not at all.
+_new_login: contextvars.ContextVar[dict | None] = contextvars.ContextVar("new_login", default=None)
 
 
 async def _take_over_login() -> None:
@@ -257,25 +262,18 @@ class Account:
         if verifier:
             data["code_verifier"] = verifier
         tokens = await self._token_request(data)
+        mark = _new_login.set(tokens)
+        try:
+            who = await self.whoami()
+        finally:
+            _new_login.reset(mark)
         with self._state_lock:
             if gen != self.session_gen:
                 raise ApiError(_("Login cancelled"))
             self.session_gen += 1  # a refresh started while the browser waited still belongs to the old account
-            gen = self.session_gen
-            self.store.replace(self.platform, tokens)
+            self.store.replace(self.platform, {**tokens, **who})
             self._cache.clear()
-        try:
-            who = await self.whoami()
-        except Exception:
-            with self._state_lock:
-                if gen == self.session_gen:
-                    self.session_gen += 1
-                    self.store.delete(self.platform)
-            raise
-        with self._state_lock:
-            if gen != self.session_gen:
-                raise ApiError(_("Login cancelled"))
-            self.store.update(self.platform, **who)
+            self._trouble, self._refused = "", None
         return who
 
     async def _token_request(self, data: dict) -> dict:
@@ -368,16 +366,17 @@ class Account:
             gen = self.session_gen if _generation is None else _generation
             if gen != self.session_gen:
                 raise expired
-            tok = self.tokens
+            new_login = _new_login.get()
+            tok = new_login or self.tokens
             if not tok.get("access_token"):
                 raise ApiError(_("Not logged in to {platform}").format(platform=self.name))
-        if tok.get("expires_at", 0) < time.time() + 60:
+        if not new_login and tok.get("expires_at", 0) < time.time() + 60:
             await self._refresh(tok.get("access_token"))
         extra = kw.pop("headers", {})
         with self._state_lock:
             if gen != self.session_gen:
                 raise expired
-            token = self.tokens.get("access_token")
+            token = (new_login or self.tokens).get("access_token")
             if not token:
                 raise expired
             headers = {"Authorization": f"Bearer {token}", **self.extra_headers(), **extra}
@@ -387,7 +386,7 @@ class Account:
         with self._state_lock:
             if gen != self.session_gen:
                 raise expired  # never retry an old action with a newly logged-in account
-        if status == 401 and _retry:
+        if status == 401 and _retry and not new_login:  # a renewal would be the stored login's
             await self._refresh(token)
             return await self.request(method, url, _retry=False, _generation=gen, headers=extra, **kw)
         if status >= 400:

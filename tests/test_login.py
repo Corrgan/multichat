@@ -2,6 +2,9 @@
 """Logins that end, stay or fail halfway: token renewal, the browser login, logout. Only fake platforms."""
 import asyncio
 import json
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlparse
+from urllib.request import urlopen
 
 import aiohttp
 import pytest
@@ -20,6 +23,7 @@ class Platform:
     def __init__(self):
         self.answer = (200, {"access_token": "NEW", "refresh_token": "NEW_RT", "expires_in": 3600})
         self.asked = []
+        self.api = {}  # path → handler
 
     async def __aenter__(self):
         async def token(request):
@@ -27,9 +31,13 @@ class Platform:
             status, body = self.answer
             return web.Response(status=status, text=body if isinstance(body, str) else json.dumps(body))
 
+        async def other(request):
+            return await self.api[request.path](request)
+
         application = web.Application()
         application.router.add_post("/token", token)
-        self.runner = web.AppRunner(application)
+        application.router.add_route("*", "/{path:.*}", other)
+        self.runner = web.AppRunner(application, shutdown_timeout=0.1)
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await site.start()
@@ -189,3 +197,61 @@ def test_a_late_notice_does_not_disturb_a_new_login(window, app):
     w.bridge.account_lost.emit("kick")
     app.processEvents()
     assert "expired" not in w.statusBar().currentMessage() and not w.mod._account_gen.get("kick")
+
+
+def _browser(monkeypatch, pages=None):
+    """The user confirms at once; pages: what the browser shows (status, text)."""
+    def confirm(url):
+        state = parse_qs(urlparse(url).query)["state"][0]
+        try:
+            with urlopen(f"{oauth.REDIRECT_URI}?code=CODE&state={state}", timeout=10) as r:
+                page = r.status, r.read().decode()
+        except HTTPError as e:
+            page = e.code, e.read().decode()
+        except OSError as e:
+            page = 0, str(e)
+        if pages is not None:
+            pages.append(page)
+        return True
+
+    monkeypatch.setattr(oauth.webbrowser, "open", confirm)
+
+
+@pytest.mark.parametrize("before", [True, False])
+@pytest.mark.parametrize("how", ["cancelled", "error", "rejected"])
+def test_a_login_that_stops_halfway_changes_nothing(tmp_path, monkeypatch, before, how):
+    """Between the token and whoami: another login takes over, the app closes, the platform fails."""
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            if not before:
+                acc.logout()
+            stored = acc.tokens
+            _browser(monkeypatch)
+            entered = asyncio.Event()
+            used, meanwhile = [], []
+
+            async def users(request):
+                used.append(request.headers["Authorization"])
+                meanwhile.append(acc.tokens)
+                entered.set()
+                if how == "cancelled":
+                    await asyncio.sleep(30)
+                return web.json_response({"message": "no"}, status=401 if how == "rejected" else 500)
+
+            p.api["/helix/users"] = users
+            acc.API = p.url + "/helix"
+            login = asyncio.ensure_future(acc.login())
+            await asyncio.wait_for(entered.wait(), 10)
+            if how == "cancelled":
+                login.cancel()
+            await asyncio.wait([login])
+            assert login.cancelled() if how == "cancelled" else isinstance(login.exception(), oauth.ApiError)
+            assert used == ["Bearer NEW"] and [d["grant_type"] for d in p.asked] == ["authorization_code"]
+            assert acc.tokens == stored and acc.logged_in is before
+            assert meanwhile == [stored]  # not even for a moment: the app could be killed there
+            assert SecretStore("tokens", FileBackend(tmp_path)).get("twitch") == stored
+            await acc._refresh("OLD") if before else None  # the earlier login still works
+            assert acc.tokens.get("user_name", "") == ("Me" if before else "")
+
+    asyncio.run(run())
