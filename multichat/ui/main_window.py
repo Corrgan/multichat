@@ -106,6 +106,8 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
     rest lives in the mixins: groups (window_groups), chat connections (window_connections),
     the message pipeline (window_messages) and the send line (window_send)."""
 
+    _applying_config = False  # apply_config() is running: the controls don't show the settings yet
+
     def __init__(self, config: dict | None = None) -> None:
         super().__init__()
         self.setWindowTitle("MultiChat")
@@ -201,6 +203,8 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         return load_config()
 
     def save_config(self) -> None:
+        if self._applying_config:  # controls not set yet would overwrite their saved values
+            return
         self.sync_catalog()
         self.config["groups"] = [dict(g) for g in self.catalog]
         self.config["folders"] = self.folders
@@ -221,6 +225,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         save_config(self.config)
 
     def apply_config(self) -> None:
+        self._applying_config = True
         for p in KEYS:
             self.filters[p].setChecked(self.config["show"].get(p, True))
         self.top_action.setChecked(self.config["on_top"])
@@ -246,6 +251,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._show_panels()
         if self.config["overlay"].get("enabled"):
             self.overlay_action.setChecked(True)
+        self._applying_config = False
 
     def app_creds(self, platform: str) -> tuple[str, str]:
         app = self.apps.get(platform)
