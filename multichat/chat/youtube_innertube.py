@@ -218,6 +218,19 @@ def _check_server(r, what: str) -> None:
         raise aiohttp.ClientError(f"{what} HTTP {r.status}")
 
 
+MAX_SHOWN = 5000  # message IDs remembered per chat
+
+
+def first_time(seen: OrderedDict, msg_id: str) -> bool:
+    """Notes a shown message; False if it was shown before."""
+    if msg_id in seen:
+        return False
+    seen[msg_id] = None
+    while len(seen) > MAX_SHOWN:
+        seen.popitem(last=False)
+    return True
+
+
 class InnertubeChat:
     """Reads one live chat until it ends. Raises InnertubeError if YouTube's format changed,
     aiohttp.ClientError/TimeoutError if YouTube can't be reached."""
@@ -233,12 +246,8 @@ class InnertubeChat:
         out = []
         for ev in events:
             mid = getattr(ev, "msg_id", None) if isinstance(ev, ChatMessage) else None
-            if mid:
-                if mid in self.seen:
-                    continue
-                self.seen[mid] = None
-                while len(self.seen) > 5000:
-                    self.seen.popitem(last=False)
+            if mid and not first_time(self.seen, mid):
+                continue
             out.append(ev)
         return out
 

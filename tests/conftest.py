@@ -84,6 +84,7 @@ def _fresh_shared_answers():
 
     kick._channel_cache.clear()
     youtube.LIVE_CACHE.clear()
+    youtube._shown.clear()
     yield
 
 

@@ -18,7 +18,7 @@ from collections import OrderedDict
 from ..core.constants import BROWSER_UA
 from .models import Backoff, ChatMessage, Emit, Part, Status, TTLCache, roles
 from .models import with_extra_emotes as _extra
-from .youtube_innertube import ChatEnded, InnertubeChat, InnertubeError
+from .youtube_innertube import ChatEnded, InnertubeChat, InnertubeError, first_time
 
 log = logging.getLogger("multichat.chat")
 
@@ -161,7 +161,21 @@ def chat_reader_mode() -> str:
     return mode if mode in ("innertube", "pytchat") else "auto"
 
 
-async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
+MAX_CHATS = 40  # chats whose shown messages are remembered
+# (channel field, video ID) → IDs of the messages shown. It outlives run_youtube(): YouTube sends the latest messages
+# again on every connect. Per field: two groups can show the same stream through different ones.
+_shown: OrderedDict[tuple[str, str], OrderedDict[str, None]] = OrderedDict()
+
+
+def _shown_ids(value: str, vid: str) -> OrderedDict[str, None]:
+    ids = _shown.setdefault((value, vid), OrderedDict())
+    _shown.move_to_end((value, vid))
+    while len(_shown) > MAX_CHATS:
+        _shown.popitem(last=False)
+    return ids
+
+
+async def _read_pytchat(vid: str, emit: Emit, emotes, seen: OrderedDict) -> None:
     """Reads the chat with pytchat until the stream ends."""
     import pytchat  # type: ignore
 
@@ -174,6 +188,9 @@ async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
         while chat.is_alive():
             items = await asyncio.to_thread(lambda: list(chat.get().sync_items()))
             for c in items:
+                msg_id = getattr(c, "id", None)
+                if msg_id and not first_time(seen, msg_id):
+                    continue
                 emit(
                     ChatMessage(
                         platform="youtube",
@@ -182,7 +199,7 @@ async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
                         text=c.message,
                         parts=_extra(emotes, "youtube", vid, _yt_parts(c)),
                         **_yt_event(c),
-                        msg_id=getattr(c, "id", None),
+                        msg_id=msg_id,
                         user_id=getattr(c.author, "channelId", None),
                         badges=roles(
                             n for n, on in (("owner", getattr(c.author, "isChatOwner", False)),
@@ -203,6 +220,7 @@ async def _read_pytchat(vid: str, emit: Emit, emotes) -> None:
 async def _read_chat(vid: str, emit: Emit, emotes, connected, seen: OrderedDict | None = None) -> None:
     """Own InnerTube reader; if YouTube's format no longer matches it, pytchat takes over."""
     mode = chat_reader_mode()
+    seen = OrderedDict() if seen is None else seen
     if mode != "pytchat":
         def with_emotes(ev):
             if isinstance(ev, ChatMessage):
@@ -219,7 +237,7 @@ async def _read_chat(vid: str, emit: Emit, emotes, connected, seen: OrderedDict 
                 raise
             log.warning("YouTube: own chat reader failed (%s) – falling back to pytchat", e)
     connected()
-    await _read_pytchat(vid, emit, emotes)
+    await _read_pytchat(vid, emit, emotes, seen)
 
 
 def _ended_delay(rounds: int) -> int:
@@ -231,7 +249,6 @@ async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> No
     kind, target = youtube_target(value)
     backoff = Backoff(first=15)
     ended = [0]  # ended/unreachable rounds in a row for a fixed video; reset once the chat connects
-    seen: OrderedDict[str, None] = OrderedDict()  # shown message IDs, kept across reconnects
     while True:
         try:
             if kind == "video":
@@ -255,7 +272,7 @@ async def run_youtube(value: str, emit: Emit, status: Status, emotes=None) -> No
                 backoff.connected()
                 ended[0] = 0
 
-            await _read_chat(vid, emit, emotes, connected, seen)
+            await _read_chat(vid, emit, emotes, connected, _shown_ids(value, vid))
             delay = 15
             if kind == "video":
                 # A finished stream left connected overnight used to load the live_chat page every 15 s; grow to 2 min.
