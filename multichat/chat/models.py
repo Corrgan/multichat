@@ -79,7 +79,10 @@ MAX_USER = 100  # characters of a display name (YouTube allows 100)
 MAX_TEXT = 2000  # characters of one message (the platforms allow 200-500)
 MAX_EVENT_TEXT = 300
 MAX_PARTS = 600  # text pieces and emotes of one message
-_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")  # control characters (not tab/newline)
+# Control characters (not tab/newline) and the characters Qt's text layout takes for structure: line and
+# paragraph separator, begin/end of a frame. They split a message into several lines, and only the last one
+# belongs to the message then (deleting, selecting) – the others can pose as somebody else's.
+_CONTROL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\ufdd0\ufdd1]")
 # direction overrides/isolates: in a name they can make it read as another name
 _SPOOF_RE = re.compile("[\u202a-\u202e\u2066-\u2069\r\n\t]")
 _LOGIN_RE = re.compile(r"[^\w.\-]")  # account names are letters, digits, "_", ".", "-"
