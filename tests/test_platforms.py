@@ -56,6 +56,25 @@ def test_channel_rules():
             ch["kick"](bad)
 
 
+@pytest.mark.parametrize("address", [
+    "chan_1", "#Chan_1", "@chan_1", "twitch.tv/chan_1", "twitch.tv/@chan_1", "https://www.twitch.tv/Chan_1/",
+    "https://www.twitch.tv/chan_1?referrer=raid&x=1", "https://www.twitch.tv/chan_1/?sr=a#top",
+    "https://www.twitch.tv/chan_1/videos?filter=archives&sort=time", "twitch.tv/chan_1/about", "twitch.tv/chan_1/schedule",
+    "https://www.twitch.tv/popout/chan_1/chat?popout=", "https://www.twitch.tv/popout/moderator/chan_1/chat",
+    "https://www.twitch.tv/moderator/chan_1", "https://www.twitch.tv/embed/chan_1/chat?parent=example.org"])
+def test_twitch_addresses(address):
+    assert platforms.get_platform("twitch").channel(address) == "chan_1"
+
+
+@pytest.mark.parametrize("address", [
+    "https://www.twitch.tv/videos/2345678901", "https://www.twitch.tv/directory/category/just-chatting",
+    "https://www.twitch.tv/", "https://www.twitch.tv/?no=1", "chan_1?x=1", "chan_1/videos", "https://evil.example/chan_1",
+    "https://twitch.tv.example/chan_1", "https://www.twitch.tv/chan_1/unknown/page", "popout/chan_1/chat"])
+def test_no_twitch_channel(address):
+    with pytest.raises(ValueError):
+        platforms.get_platform("twitch").channel(address)
+
+
 def test_unknown_platform():
     assert platforms.find_platform("tiktok") is None
     with pytest.raises(KeyError):  # channel rows only exist for KEYS – an unknown key is a bug, not input

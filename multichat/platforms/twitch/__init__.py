@@ -9,12 +9,18 @@ from urllib.parse import quote
 from ...core.i18n import _
 from ..base import Platform
 
-_TWITCH_RE = re.compile(r"^(?:(?:https?://)?(?:www\.|m\.)?twitch\.tv/)?[#@]?([a-z0-9_]{1,25})/?$")
+_NAME_RE = re.compile(r"[#@]?([a-z0-9_]{1,25})/?")
+# as copied from the browser: a channel's page or one of its tabs, the chat in a window of its own, the moderator view
+_URL_RE = re.compile(
+    r"(?:https?://)?(?:www\.|m\.)?twitch\.tv/"
+    r"(?:(?:popout/moderator|popout|embed|moderator)/(?=[a-z0-9_]))?[#@]?([a-z0-9_]{1,25})"
+    r"(?:/(?:chat|home|about|schedule|videos|clips))?/?(?:[?#].*)?")
 
 
 def twitch_channel(value: str) -> str:
     """Twitch login from a name, #name or twitch.tv URL; ValueError if invalid."""
-    m = _TWITCH_RE.match(value.strip().lower())
+    text = value.strip().lower()
+    m = _NAME_RE.fullmatch(text) or _URL_RE.fullmatch(text)
     if not m:
         raise ValueError(f"invalid Twitch channel name: {value!r}")
     return m.group(1)

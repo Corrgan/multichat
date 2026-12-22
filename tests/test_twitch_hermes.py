@@ -3,10 +3,13 @@
 trains, and the WebSocket protocol (welcome → subscriptions, keepalive timeout, reconnect,
 channels covered by EventSub)."""
 import asyncio
+import itertools
 import json
+import types
 
 import pytest
 
+from multichat.chat import models
 from multichat.chat import twitch_eventsub as es
 from multichat.chat import twitch_hermes as th
 from multichat.chat.twitch_hermes_events import TOPICS, HermesEvents, poll_text
@@ -118,7 +121,7 @@ class Harness:
     def __init__(self, monkeypatch, channels=None, covered=()):
         monkeypatch.setattr(th, "POLL", 0.02)
         monkeypatch.setattr(th, "KEEPALIVE_BUFFER", 0.0)
-        monkeypatch.setattr(th, "Backoff", lambda: type("B", (), {"connected": lambda s: None, "next": lambda s: 0})())
+        monkeypatch.setattr(th, "Backoff", lambda **_kw: type("B", (), {"connected": lambda s: None, "next": lambda s: 0})())
         self.sockets, self.events, self.log, self.lookups, self.states = [], [], [], [], []
         self.channels = channels if channels is not None else {"twitch:alpha": "alpha", "twitch:me": "me"}
         self.covered = set(covered)  # (login, EventSub type)
@@ -201,6 +204,42 @@ def test_new_channels_join_and_unknown_ones_are_retried(monkeypatch):
         assert len(h.sockets) == 1 and h.lookups.count("alpha") == 1
 
     run(scenario, monkeypatch, channels={"twitch:alpha": "alpha", "twitch:missing": "missing"})
+
+
+def test_unknown_channel_is_looked_up_less_and_less_often(monkeypatch):
+    clock, asked, logins = [0.0], [], ["missing"]
+    monkeypatch.setattr(models.random, "uniform", lambda a, b: 1.0)
+    for module in (models, th):
+        monkeypatch.setattr(module, "time", types.SimpleNamespace(monotonic=lambda: clock[0], time=lambda: clock[0]))
+
+    async def lookup(login):
+        asked.append(clock[0])
+        raise ValueError("unknown channel")
+
+    async def silent():
+        clock[0] += th.POLL  # one round
+        if clock[0] >= 4000:
+            raise asyncio.CancelledError
+        if clock[0] == 3500:
+            logins[:] = ["other"]  # corrected …
+        elif clock[0] == 3510:
+            logins[:] = ["missing"]  # … and entered again
+        return json.dumps({"type": "welcome" if clock[0] == th.POLL else "keepalive"})
+
+    ws = types.SimpleNamespace(recv=silent, close=silent)
+
+    async def connect(_url):
+        return ws
+
+    client = th.HermesClient(lambda: {"twitch:x": logins[0]}, lambda ev, key: None, lambda *_: False, lambda: None, connect,
+                             lambda login: lookup(login) if login == "missing" else asyncio.sleep(0, "200"))
+    monkeypatch.setattr(client, "ids", {"other": "200"})
+    ws.send = lambda _data: asyncio.sleep(0)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(client.run())
+    gaps = [b - a for a, b in itertools.pairwise(asked)]
+    assert gaps[:8] == [10, 20, 40, 80, 160, 320, 600, 600]
+    assert 3510 in asked  # typed again: at once
 
 
 def test_disconnected_channel_gets_nothing(monkeypatch):
