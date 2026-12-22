@@ -247,3 +247,196 @@ def test_long_pause_does_not_accumulate_additional_message_models(window, app):
     w.render_all()
     settle(app, w)
     assert "Alice: OLD 0" in w.view.document().firstBlock().text()
+
+
+# ---- back at the newest message: only what was missed is added ---------------- #
+def lines(view):
+    return view.document().toPlainText().split("\n")
+
+
+def scrolled_up(w, app, count=100):
+    """A chat of `count` lines that is followed, then scrolled up. Counts full rebuilds from here on."""
+    w.accounts["twitch"].store.replace_all({})
+    w.refresh_accounts()
+    w.panels[0].rows["twitch"].edit.setText("chan")
+    old = burst(w, "Alice", "OLD", count=count)
+    w.show()
+    settle(app, w)
+    rebuilt = []
+    rebuild = w.view.rebuild
+    w.view.rebuild = lambda htmls: (rebuilt.append(len(htmls)), rebuild(htmls))
+    w.view.verticalScrollBar().setValue(0)
+    assert not w.view.follow
+    return old, rebuilt
+
+
+def in_step(w):
+    """The view shows and keeps exactly what a full rebuild from the live history would."""
+    expected = [m.uid for m in w._group_messages(w.panels[0])]
+    return w.view.shown_uids() == expected == list(w.view.retained_messages)
+
+
+def test_returning_without_missed_lines_leaves_the_document_alone(window, app):
+    w = window
+    scrolled_up(w, app)
+    revision = w.view.document().revision()
+    for back in (w.view.jump.click, lambda: w.view.verticalScrollBar().setValue(w.view.verticalScrollBar().maximum())):
+        w.view.verticalScrollBar().setValue(0)
+        assert not w.view.follow
+        back()
+        settle(app, w)
+        assert w.view.follow and w.view._at_bottom() and in_step(w)
+    w.pause_chat(True)
+    w.pause_chat(False)
+    settle(app, w)
+    assert w.view.follow and in_step(w) and w.view.document().revision() == revision
+
+
+def test_returning_adds_only_the_missed_lines_in_order(window, app):
+    w = window
+    old, rebuilt = scrolled_up(w, app)
+    new = burst(w, "Bob", "NEW", count=20)
+    assert w.view.held and w.view.unseen == 20
+    w.view.jump.click()
+    # arrives before the missed lines are drawn: must not get in front of them
+    last = burst(w, "Carol", "LAST", count=2)
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in old + new + last] and in_step(w)
+    assert not rebuilt and not w.view.held and w.view.unseen == 0 and w.view._at_bottom()
+
+
+def test_resuming_the_pause_adds_only_the_missed_lines_in_every_group(window, app):
+    w = window
+    second = w.add_group()
+    second.rows["twitch"].edit.setText("chan")
+    w.tabs.setCurrentIndex(0)
+    old, rebuilt = scrolled_up(w, app)
+    second.view.rebuild = lambda _h: rebuilt.append("second")
+    w.view.jump.click()
+    settle(app, w)
+    w.pause_chat(True)
+    new = burst(w, "Bob", "NEW", count=20)
+    w.pause_chat(False)
+    settle(app, w)
+    assert not rebuilt
+    for panel in (w.panels[0], second):  # also the hidden one, so showing it has nothing left to do
+        assert panel.view.shown_uids() == [m.uid for m in old + new] and panel.view.follow
+
+
+def test_returning_adds_lines_a_filter_hid_when_they_arrived(window, app):
+    w = window
+    old, rebuilt = scrolled_up(w, app)
+    w.filters["twitch"].setChecked(False)
+    settle(app, w)
+    new = burst(w, "Bob", "NEW", count=20)
+    w.filters["twitch"].setChecked(True)
+    settle(app, w)
+    rebuilt.clear()
+    assert not w.view.held and w.view.unseen == 0  # nothing says that something is missing
+    w.view.jump.click()
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in old + new] and in_step(w) and not rebuilt
+
+
+def test_filter_changed_while_scrolled_up_and_after_the_return(window, app):
+    w = window
+    w.panels[0].rows["kick"].edit.setText("chan")
+    old, _rebuilt = scrolled_up(w, app)
+    kick = burst(w, "Kim", "KICK", platform="kick", count=10)
+    new = burst(w, "Bob", "NEW", count=10)
+    w.filters["kick"].setChecked(False)
+    settle(app, w)
+    w.view.jump.click()
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in old + new] and in_step(w)
+    w.filters["kick"].setChecked(True)
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in old + kick + new] and in_step(w)
+    # switched off while scrolled up, back before the coalesced re-render
+    w.view.verticalScrollBar().setValue(0)
+    w.filters["twitch"].setChecked(False)
+    w.view.jump.click()
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in kick] and in_step(w)
+
+
+def test_deletion_while_scrolled_up_and_during_the_return(window, app):
+    w = window
+    old, rebuilt = scrolled_up(w, app, count=30)
+    new = burst(w, "Bob", "NEW", count=20)
+    w.apply_deletion(Deletion("twitch", msg_id="OLD-3", source="twitch:chan"))
+    w.apply_deletion(Deletion("twitch", msg_id="NEW-3", source="twitch:chan"))
+    assert "OLD 3 (deleted)" in lines(w.view)[3]
+    w.view.jump.click()
+    # a ban between the click and the drawn lines reaches old and missed lines
+    w.apply_deletion(Deletion("twitch", msg_id="OLD-5", source="twitch:chan"))
+    w.apply_deletion(Deletion("twitch", msg_id="NEW-5", source="twitch:chan"))
+    assert "OLD 5 (deleted)" in lines(w.view)[5]  # at once
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in old + new] and not rebuilt
+    struck = [i for i, text in enumerate(lines(w.view)) if text.endswith("(deleted)")]
+    assert struck == [3, 5, 33, 35]
+
+
+def test_ban_reaches_a_hidden_group_that_is_still_catching_up(window, app):
+    w = window
+    second = w.add_group()
+    second.rows["twitch"].edit.setText("chan")
+    w.tabs.setCurrentIndex(0)
+    scrolled_up(w, app)
+    w.pause_chat(True)
+    w.pause_chat(False)
+    assert second in w._catch_up
+    w.apply_deletion(Deletion("twitch", user_id="alice", source="twitch:chan"))
+    assert all(text.endswith("(deleted)") for text in lines(second.view))
+
+
+def test_lines_pushed_out_while_scrolled_up_leave_no_gap(window, app):
+    w = window
+    old, rebuilt = scrolled_up(w, app, count=MAX_MESSAGES)
+    new = burst(w, "Bob", "NEW", count=30)  # the history lost the 30 oldest, the view still shows them
+    assert old[0].uid not in w.messages and w.view.shown_uids()[0] == old[0].uid
+    w.view.jump.click()
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in old[30:] + new] and in_step(w) and not rebuilt
+    # everything shown was pushed out: nothing to add to
+    w.view.verticalScrollBar().setValue(0)
+    burst(w, "Carol", "MORE", count=30)
+    latest = burst(w, "Dave", "LATEST")
+    w.view.jump.click()
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in latest] and in_step(w) and rebuilt == [MAX_MESSAGES]
+
+
+def test_scrolling_up_again_before_the_missed_lines_are_drawn(window, app):
+    w = window
+    old, rebuilt = scrolled_up(w, app)
+    new = burst(w, "Bob", "NEW", count=20)
+    w.view.jump.click()
+    w.view.verticalScrollBar().setValue(0)
+    settle(app, w)
+    assert not w.view.follow and w.view.shown_uids() == [m.uid for m in old] and w.view.held
+    w.view.jump.click()
+    settle(app, w)
+    assert w.view.shown_uids() == [m.uid for m in old + new] and in_step(w) and not rebuilt
+
+
+def test_source_removed_before_the_missed_lines_are_drawn(window, app):
+    w = window
+    scrolled_up(w, app)
+    burst(w, "Bob", "NEW", count=20)
+    w.view.jump.click()
+    w.panels[0].rows["twitch"].edit.setText("replacement")
+    settle(app, w)
+    assert w.view.toPlainText() == "" and w.view.follow and not w._catch_up
+
+
+def test_closing_before_the_missed_lines_are_drawn(window, app):
+    w = window
+    old, _rebuilt = scrolled_up(w, app)
+    burst(w, "Bob", "NEW", count=20)
+    w.view.jump.click()
+    w.close()
+    QTest.qWait(50)
+    assert not w._catch_up and not w._render_step_timer.isActive()
+    assert w.view.shown_uids() == [m.uid for m in old]

@@ -172,6 +172,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._render_timer.timeout.connect(self._render_now)
         self._rerender: set | None = set()  # groups waiting for a full re-render; None = all of them
         self._render_pending: set = set()
+        self._catch_up: set = set()  # groups back at the newest message that may have missed lines
         self._render_step_timer = QTimer(self, singleShot=True, interval=1)
         self._render_step_timer.timeout.connect(self._render_step)
 
@@ -867,6 +868,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._render_timer.stop()
         self._render_step_timer.stop()
         self._render_pending.clear()
+        self._catch_up.clear()
         if hasattr(self, "_save_timer"):
             self._save_timer.stop()
         self.emote_complete.shutdown()

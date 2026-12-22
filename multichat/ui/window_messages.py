@@ -146,8 +146,8 @@ class MessagesMixin:
                 v.note_unseen(len(shown))
                 v.held = True
                 continue
-            if self._rerender_due(panel):
-                continue  # a full re-render is due anyway
+            if self._rerender_due(panel) or panel in self._catch_up:
+                continue  # a full re-render is due anyway, or the lines missed before these come first
             v.retain_messages(shown, MAX_MESSAGES)
             v.append_many(v.items(shown))  # scrolls along
             if v.needs_compaction:
@@ -171,34 +171,75 @@ class MessagesMixin:
             self._render_timer.isActive() and (self._rerender is None or panel in self._rerender))
 
     def _follow_changed(self, panel: GroupPanel, following: bool) -> None:
-        if following and (panel.view.held or panel.view.retained_messages):
-            # Filters can have hidden all arriving lines, so `held` alone is not enough
-            # to know whether the pinned model differs from the current live history.
-            panel.view.held = False
-            self.render_all(panel)  # only this group missed lines
+        """Back at the newest message: only what the view missed is added (_catch_up_now)."""
+        if following and not self._closing and not self._rerender_due(panel):
+            self._catch_up.add(panel)
+            self._render_step_timer.start()
+
+    def _group_messages(self, panel: GroupPanel) -> list[ChatMessage]:
+        """What a following group shows: its newest messages, without the platforms switched off."""
+        on = {platform for platform, box in self.filters.items() if box.isChecked()}
+        sources = {source for source, panels in self._route.items() if panel in panels}
+        # panels_for() only where the source does not decide: 1 instead of 7 ms for 5000 messages
+        return [m for m in self.messages.values() if m.platform in on and
+                (m.source in sources if m.source and not m.shared_id else panel in self.panels_for(m))][-MAX_MESSAGES:]
+
+    def _catch_up_now(self, panel: GroupPanel) -> None:
+        """Adds the lines that are missing at the end, nothing if none is. Compared with the lines
+        really shown – no flag knows all reasons for a gap (a filter hid every arriving line, lines
+        fell out of the history …). Anything but lines missing at the end needs a full re-render."""
+        v = panel.view
+        if not v.follow or self._rerender_due(panel):
+            return  # scrolled up again meanwhile, or everything is drawn anew anyway
+        shown = v.shown_uids()
+        messages = self._group_messages(panel)
+        missing = messages
+        if shown and messages:
+            # older lines than the history still has may stay: following keeps them as well
+            start = shown.index(messages[0].uid) if messages[0].uid in shown else len(shown)
+            known = len(shown) - start
+            if not known or shown[start:] != [m.uid for m in messages[:known]]:
+                self.render_all(panel)
+                return
+            missing = messages[known:]
+        v.held = False
+        kept = [v.retained_messages[uid] for uid in shown if uid in v.retained_messages]
+        v.retain_messages([*kept, *missing], MAX_MESSAGES, replace=True)
+        if missing:
+            v.append_many(v.items(missing))
+            if v.needs_compaction:
+                self.render_all(panel)
 
     def _render_now(self) -> None:
         due, self._rerender = self._rerender, set()
         self._render_pending.update(self.panels if due is None else due)
+        self._catch_up -= self._render_pending
         self._flush_messages()
         self._render_step()
 
     def _resume_renders(self) -> None:
-        if self._render_pending.intersection(self._visible_panels()):
+        if self._catch_up or self._render_pending.intersection(self._visible_panels()):
             self._render_step_timer.start()
 
     def _render_step(self) -> None:
-        """At most one bounded document rebuild per Qt event-loop turn."""
+        """At most one bounded document rebuild (or catching up) per Qt event-loop turn."""
         self._render_pending.intersection_update(self.panels)
-        panel = next((p for p in self._visible_panels() if p in self._render_pending), None)
+        self._catch_up.intersection_update(self.panels)
+        visible = self._visible_panels()
+        panel = next((p for p in (*visible, *self.panels) if p in self._catch_up), None)
+        if panel is not None:
+            self._catch_up.discard(panel)
+            self._catch_up_now(panel)
+            self._resume_renders()
+            return
+        panel = next((p for p in visible if p in self._render_pending), None)
         if panel is None:
             return
         self._render_pending.discard(panel)
         v = panel.view
         if v.follow:
             v.held = False
-            messages = [m for m in self.messages.values()
-                        if self.filters[m.platform].isChecked() and panel in self.panels_for(m)][-MAX_MESSAGES:]
+            messages = self._group_messages(panel)
             v.retain_messages(messages, MAX_MESSAGES, replace=True)
         else:
             messages = [m for m in v.retained_messages.values()

@@ -301,6 +301,17 @@ class ChatView(QTextBrowser):
         while len(self.retained_messages) > limit:
             self.retained_messages.popitem(last=False)
 
+    def shown_uids(self) -> list[int]:
+        """The messages whose lines the view shows, from top to bottom."""
+        if self.document().isEmpty():
+            return []
+        uids = []
+        block = self.document().firstBlock()
+        while block.isValid():
+            uids.append(block.userState())
+            block = block.next()
+        return uids
+
     def reset_history(self) -> None:
         """Drop the paused model as well as its document when a group is cleared/reused."""
         self.retained_messages.clear()
