@@ -334,3 +334,28 @@ def test_full_translation_queue_drops_the_oldest(window, monkeypatch):
     t.timer.stop()
     assert [k[0] for k, _s in t.queue] == ["asked", "c", "d"]
     assert set(t.waiting) == {k for k, _s in t.queue}
+
+
+def test_first_chatter_warm_up_starts_again_after_a_disconnect(window, monkeypatch):
+    from multichat.chat import first_chatters
+
+    clock = [1000.0]
+    monkeypatch.setattr(first_chatters.time, "time", lambda: clock[0])
+    w = window
+    w.panels[0].rows["kick"].edit.setText("chan")
+
+    def write(user):
+        m = ChatMessage("kick", "chan", user, "hi", source="kick:chan", parts=[("text", "hi", "")])
+        w.add_message(m)
+        w._flush_messages()
+        return m.first_chat
+
+    w.connect_key("kick", "chan")
+    assert not write("early")
+    clock[0] += 60
+    w.disconnect_key("kick:chan")
+    clock[0] += first_chatters.WARM_UP
+    w.connect_key("kick", "chan")
+    assert not write("someone")  # just connected: everyone would be "new"
+    clock[0] += first_chatters.WARM_UP
+    assert write("newbie") and not write("early")

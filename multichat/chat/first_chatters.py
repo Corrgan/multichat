@@ -19,6 +19,10 @@ class FirstChatters:
         self._since: dict[tuple[str, str], float] = {}  # (platform, channel) → first message seen
         self._seen: set[tuple[str, str, str]] = set()
 
+    def restart(self, source: str) -> None:
+        """A new connection of this channel ("platform:channel"): its warm-up begins again."""
+        self._since.pop((source.partition(":")[0], source.lower()), None)
+
     def is_first(self, m: ChatMessage, now: float | None = None) -> bool:
         """True once per chatter and channel, after the channel's warm-up."""
         now = time.time() if now is None else now

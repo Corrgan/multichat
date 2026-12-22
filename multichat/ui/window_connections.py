@@ -56,6 +56,7 @@ class ConnectionsMixin:
         """(Re)connects one channel's chat."""
         key = source_key(platform, value)
         self._stop_reader(key)
+        self.first_chatters.restart(key)
         gen = self.conn_gen[key]
 
         def status(_platform: str, template: str, **kw) -> None:
