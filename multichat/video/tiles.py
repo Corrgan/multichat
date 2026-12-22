@@ -609,10 +609,6 @@ class VideoPanel(QWidget):
         self.empty.setStyleSheet("color:#888")
         self.lay.addWidget(self.empty, 1)
 
-    @property
-    def available(self) -> bool:
-        return self._ok
-
     def _setting(self, name: str, key: str, platform: str, default):
         values = self.config.get(name) or {}
         return values.get(key, values.get(platform, default))
