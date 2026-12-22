@@ -309,3 +309,68 @@ def test_mpv_reports_a_stream_that_failed_at_once(mpv_widget):
     widget._load("/does/not/exist.mp4", {})  # replaced: only the end of the new one counts
     os.close(write)
     assert wait_until(lambda: widget.idle)
+
+
+@pytest.mark.parametrize(("failure", "seconds", "text"), [
+    (streams.Offline("offline"), tiles.OFFLINE_RETRY, "offline"),
+    (RuntimeError("Kick playlist HTTP 403"), tiles.ERROR_RETRY, "Kick playlist HTTP 403"),
+])
+def test_a_failed_lookup_is_tried_again(make_panel, failure, seconds, text):
+    panel = make_panel()
+    panel.answer = failure
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    assert tile.retry.isActive() and tile.retry.interval() == seconds * 1000
+    assert text in tile.message.text() and "next attempt at" in tile.message.text()
+    panel.set_entries([KICK])  # a tab switch right after: the timer does it
+    assert len(panel.lookups) == 1
+    tile.retry.timeout.emit()
+    assert len(panel.lookups) == 2 and tile.state == "offline"
+    panel.answer = streams.Stream("https://example.invalid/back")
+    tile.retry.timeout.emit()
+    assert tile.state == "playing" and tile.stack.currentWidget() is tile.video and not tile.retry.isActive()
+
+
+def test_an_offline_tile_shown_again_later_looks_at_once(make_panel):
+    panel = make_panel()
+    panel.answer = streams.Offline("offline")
+    panel.set_entries([KICK])
+    panel.tiles["kick:a"]._started -= tiles.RECHECK_AFTER + 1
+    panel.set_entries([KICK])
+    assert len(panel.lookups) == 2
+
+
+@pytest.mark.parametrize(("error", "seconds", "state", "text"), [
+    ("", tiles.ENDED_RETRY, "ended", "Stream ended"),
+    ("Sign in to confirm you're not a bot", tiles.ERROR_RETRY, "offline", "Sign in to confirm"),
+])
+def test_a_video_that_stops_playing_is_looked_up_again(make_panel, error, seconds, state, text):
+    """mpv has nothing loaded any more: the stream is over, or yt-dlp (inside mpv) failed."""
+    panel = make_panel()
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    tile.video.idle, tile.video.last_error = True, error
+    tile._check()
+    assert tile.state == state and text in tile.message.text() and tile.stack.currentWidget() is tile.message
+    assert tile.retry.isActive() and tile.retry.interval() == seconds * 1000 and not tile.watch.isActive()
+    tile.retry.timeout.emit()
+    assert tile.state == "playing" and len(panel.lookups) == 2
+
+
+def test_a_video_not_loaded_yet_has_not_ended(make_panel):
+    panel = make_panel()
+    panel.set_entries([KICK])
+    tile = panel.tiles["kick:a"]
+    tile.video.idle, tile.video._pending = True, ("https://example.invalid/v", {})  # waits for its OpenGL context
+    tile._check()
+    assert tile.state == "playing" and not tile.retry.isActive()
+
+
+def test_without_libmpv_the_panel_says_what_to_install(app, monkeypatch):
+    from PyQt6.QtWidgets import QLabel
+
+    monkeypatch.setattr(tiles, "load_mpv", lambda: None)
+    panel = tiles.VideoPanel(lambda *_a, **_k: pytest.fail("no lookup without a player"), {}, tiles.AudioHub())
+    panel.set_entries([KICK])
+    assert not panel.available and not panel.tiles
+    assert "Videos need libmpv" in panel.findChild(QLabel).text()
