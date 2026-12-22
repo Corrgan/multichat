@@ -86,3 +86,118 @@ def test_invalid_channel_note_survives_edits_elsewhere(window):
     assert note != "–"
     w.panels[0].rows["kick"].edit.setText("abc")
     assert row.status.full == note
+
+
+def test_emote_service_outage_keeps_the_old_set_and_retries_later(monkeypatch):
+    from multichat.chat import emotes
+
+    clock = [1000.0]
+    monkeypatch.setattr(emotes.time, "monotonic", lambda: clock[0])
+    down = set()
+    calls = []
+
+    class Response:
+        content_length = None
+
+        def __init__(self, url):
+            self.url = url
+            self.status = 503 if any(d in url for d in down) else 200
+            self.content = self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def iter_chunked(self, size):
+            seven = {"name": "seven", "data": {"host": {"url": "//cdn.7tv.app/e/1", "files": []}}}
+            if "7tv.io/v3/users" in self.url:
+                yield json.dumps({"emote_set": {"emotes": [seven]}}).encode()
+            elif "emote-sets" in self.url:
+                yield json.dumps({"emotes": [seven]}).encode()
+            elif "betterttv" in self.url and "users" in self.url:
+                yield json.dumps({"channelEmotes": [{"id": "0" * 24, "code": "bEmote"}]}).encode()
+            elif "betterttv" in self.url:
+                yield json.dumps([{"id": "1" * 24, "code": "bGlobal"}]).encode()
+            else:
+                yield b"{}"
+
+    class Session:
+        def get(self, url, **kwargs):
+            calls.append(url)
+            return Response(url)
+
+    async def run():
+        s = emotes.EmoteStore(Session)
+        key = ("twitch", "chan")
+
+        down.add("7tv.io")  # one service is out while the channel connects
+        await s.load_channel("twitch", "chan", "123")
+        assert set(s.channels[key]) == {"bEmote"}
+        assert not s._needs_load(key, "123")  # not at once …
+        down.clear()
+        clock[0] += 3600
+        assert s._needs_load(key, "123")  # … but again later, not only after the 6 h
+        await s.load_channel("twitch", "chan", "123")
+        assert set(s.channels[key]) == {"bEmote", "seven"}
+
+        down.update(("7tv.io", "betterttv", "frankerfacez"))  # everything out at the next refresh
+        clock[0] += emotes.CHANNEL_TTL
+        await s.load_channel("twitch", "chan", "123")
+        assert set(s.channels[key]) == {"bEmote", "seven"}
+
+        counts = await s.load_global()
+        assert counts == {} and not s.global_loaded  # 503 is not "loaded, no emotes"
+
+    asyncio.run(run())
+
+
+def test_global_emotes_are_retried_on_their_own(monkeypatch):
+    from multichat.chat import emotes
+
+    monkeypatch.setattr(emotes, "RETRY_FAILED", 0.01, raising=False)
+
+    async def run():
+        s = emotes.EmoteStore(lambda: None)
+        answers = [OSError("no network yet")]
+
+        async def fake_json(url):
+            if answers:
+                raise answers[0]
+            return [{"id": "1" * 24, "code": "bGlobal"}] if "betterttv" in url else None
+
+        s._json = fake_json
+        await s.load_global()
+        assert not s.global_loaded
+        answers.clear()  # the network is back
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if s.global_loaded:
+                break
+        assert s.global_loaded and "bGlobal" in s.global_
+
+    asyncio.run(run())
+
+
+def test_switched_off_emote_services_are_not_asked():
+    from multichat.chat import emotes
+
+    async def run():
+        s = emotes.EmoteStore(lambda: None)
+        asked = []
+
+        async def fake_json(url):
+            asked.append(url)
+
+        s._json = fake_json
+        s.enabled = False
+        s.schedule_channel("twitch", "chan", "123")
+        await asyncio.sleep(0.02)
+        assert asked == []
+        s.enabled = True  # switched on again: the next line of the chat loads them
+        s.schedule_channel("twitch", "chan", "123")
+        await asyncio.sleep(0.02)
+        assert len(asked) == 3
+
+    asyncio.run(run())

@@ -30,7 +30,9 @@ _WS = re.compile(r"(\s+)")
 EmoteMap = dict[str, str]  # name -> image URL
 
 
-RETRY_EMPTY = 600  # s until a channel whose emotes could not be loaded is tried again
+RETRY_EMPTY = 600  # s until a channel without any emotes is asked again
+RETRY_FAILED = 60  # s until a failed service is asked again; doubles with each failure in a row
+RETRY_MAX = 3600
 CHANNEL_TTL = 6 * 3600
 MAX_CHANNELS = 64
 MAX_CHANNEL_EMOTES = 4096
@@ -65,13 +67,19 @@ class EmoteStore:
         self._tasks: set[asyncio.Task] = set()
         self._scheduled: set[tuple[str, str]] = set()
         self._load_slots = asyncio.Semaphore(MAX_LOADS)
+        # what each service answered last: it stays in use while that service is out
+        self._global_parts: dict[str, EmoteMap] = {}
+        self._parts: OrderedDict[tuple[str, str], dict[str, EmoteMap]] = OrderedDict()
+        self._retry: dict[tuple[str, str], tuple[int, float]] = {}  # channel → failures in a row, when again
+        self._global_retry: asyncio.Task | None = None
 
     # ---- Loading ---------------------------------------------------------- #
     async def _json(self, url: str):
         async with self._session().get(url, headers={"User-Agent": "MultiChat"}) as r:
-            if r.status != 200:
-                log.debug("Emotes %s → HTTP %s", url, r.status)
+            if r.status == 404:  # this service doesn't know the channel: it has no emotes there
                 return None
+            if r.status != 200:
+                raise aiohttp.ClientError(f"HTTP {r.status} from {url}")
             if r.content_length is not None and r.content_length > MAX_JSON_BYTES:
                 raise ValueError("emote metadata exceeds byte limit")
             body = bytearray()
@@ -114,32 +122,58 @@ class EmoteStore:
                 self.channels.move_to_end(key)
             return emap  # stored maps are replaced, never mutated
 
-    @staticmethod
-    async def _merge(*loaders) -> tuple[EmoteMap, dict[str, int]]:
-        """Loads in parallel; later sources override earlier ones. Errors are ignored."""
+    async def _merge(self, last: dict[str, EmoteMap], limit: int, *loaders) -> tuple[EmoteMap, dict, dict, bool]:
+        """Loads in parallel; later sources override earlier ones. A source that fails keeps
+        what it answered last. Returns (merged, answers to keep, counts of the answers, failed)."""
         results = await asyncio.gather(*loaders, return_exceptions=True)
         merged: EmoteMap = {}
-        counts = {}
+        parts, counts, failed = {}, {}, False
         for name, res in zip(("ffz", "bttv", "7tv"), results):
             if isinstance(res, dict):
-                merged.update(res)
+                parts[name] = self._bounded(res, limit)
                 counts[name] = len(res)
-        return merged, counts
+            else:
+                log.debug("Emotes from %s not loaded: %s", name, res)
+                failed = True
+                if name in last:
+                    parts[name] = last[name]
+            merged.update(parts.get(name, {}))
+        return self._bounded(merged, limit), parts, counts, failed
 
     async def load_global(self) -> dict[str, int]:
-        emap, counts = await self._merge(
+        counts = await self._load_global()
+        if not self.global_loaded and self._global_retry is None:  # e.g. started before the network
+            self._global_retry = asyncio.ensure_future(self._retry_global())
+        return counts
+
+    async def _load_global(self) -> dict[str, int]:
+        emap, parts, counts, failed = await self._merge(
+            self._global_parts, MAX_GLOBAL_EMOTES,
             self._ffz_global(), self._bttv_global(), self._7tv_set("https://7tv.io/v3/emote-sets/global")
         )
         with self._lock:
-            self.global_ = self._bounded(emap, MAX_GLOBAL_EMOTES)
-            self.global_loaded = bool(counts)  # nothing reachable → try again next time
+            self.global_, self._global_parts = emap, parts
+            self.global_loaded = not failed
         return counts
+
+    async def _retry_global(self) -> None:
+        delay = RETRY_FAILED
+        try:
+            while self.enabled and not self.global_loaded:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, RETRY_MAX)
+                if self.enabled and not self.global_loaded:
+                    await self._load_global()
+        finally:
+            self._global_retry = None
 
     def _needs_load(self, key: tuple[str, str], ext_id: str | None) -> bool:
         with self._lock:
             self._prune(time.monotonic())
-            if not ext_id or not _EXT_ID_RE.fullmatch(str(ext_id)) or key in self._loading:
+            if not self.enabled or not ext_id or not _EXT_ID_RE.fullmatch(str(ext_id)) or key in self._loading:
                 return False
+            if key in self._retry:  # a service failed: again after a while
+                return time.monotonic() >= self._retry[key][1]
             if key not in self.channels:
                 return True
             return not self.channels[key] and time.monotonic() - self._empty_since.get(key, 0) > RETRY_EMPTY
@@ -156,13 +190,21 @@ class EmoteStore:
             self._loading.add(key)
         try:
             both = get_platform(platform).ffz_bttv
-            emap, _ = await self._merge(self._ffz_room(ext_id) if both else _none(),
-                                        self._bttv_user(ext_id) if both else _none(), self._7tv_user(platform, ext_id))
+            emap, parts, _counts, failed = await self._merge(
+                self._parts.get(key, {}), MAX_CHANNEL_EMOTES,
+                self._ffz_room(ext_id) if both else _none(),
+                self._bttv_user(ext_id) if both else _none(), self._7tv_user(platform, ext_id))
             with self._lock:
-                self.channels[key] = self._bounded(emap, MAX_CHANNEL_EMOTES)
+                self.channels[key] = emap
                 self.channels.move_to_end(key)
                 self._loaded_at[key] = time.monotonic()
-                if not self.channels[key]:
+                self._keep_parts(key, parts)
+                if failed:
+                    n = self._retry.get(key, (0, 0.0))[0] + 1
+                    self._retry[key] = (n, time.monotonic() + min(RETRY_FAILED * 2 ** min(n - 1, 10), RETRY_MAX))
+                else:
+                    self._retry.pop(key, None)
+                if not emap:
                     self._empty_since[key] = time.monotonic()
                 else:
                     self._empty_since.pop(key, None)
@@ -170,6 +212,17 @@ class EmoteStore:
         finally:
             with self._lock:
                 self._loading.discard(key)
+
+    def _keep_parts(self, key: tuple[str, str], parts: dict[str, EmoteMap]) -> None:
+        """Called with the lock held. Outlives CHANNEL_TTL (for an outage at the reload),
+        within the same budgets as the channel sets."""
+        self._parts[key] = parts
+        self._parts.move_to_end(key)
+        total = sum(len(m) for p in self._parts.values() for m in p.values())
+        while len(self._parts) > 1 and (len(self._parts) > MAX_CHANNELS or total > MAX_CACHED_EMOTES):
+            old, removed = self._parts.popitem(last=False)
+            self._retry.pop(old, None)
+            total -= sum(map(len, removed.values()))
 
     def schedule_channel(self, platform: str, channel: str, ext_id: str | None) -> None:
         """Call from within a running reader (same event loop)."""
