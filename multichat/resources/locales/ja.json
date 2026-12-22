@@ -260,6 +260,7 @@
   "Ad break ({n} s)": "広告休憩 ({n} 秒)",
   "Hype Train ended": "ハイプトレイン終了",
   "Hype Train level {level}": "ハイプトレイン レベル {level}",
+  "Twitch no longer sends some events of this channel ({reason})": "Twitch はこのチャンネルの一部のイベントを送信しなくなりました ({reason})",
   "Shared chat: {channel}": "共有チャット: {channel}",
   "Shared chat": "共有チャット",
   "Reply to {user}: {text}": "{user} への返信: {text}",

@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from multichat.chat import twitch_eventsub as es
 from multichat.chat import twitch_hermes as th
 from multichat.chat.twitch_hermes_events import TOPICS, HermesEvents, poll_text
 
@@ -64,6 +65,7 @@ def test_hype_train_running_before_connecting():
     assert ev.text("hype_train", train("hype-train-progression", 4)) == ""  # not "started": it was running already
     assert ev.text("hype_train", train("hype-train-progression", 5)) == "Hype Train level 5"
     assert ev.text("hype_train", train("hype-train-end", tid="t9")) == "Hype Train ended"  # level unknown
+    assert ev.text("hype_train", train("hype-train-end", tid="t9")) == ""  # sent again
 
 
 @pytest.mark.parametrize("kind", sorted(set(TOPICS.values())))
@@ -223,6 +225,56 @@ def test_keepalive_timeout_and_reconnect_request_connect_again(monkeypatch):
         assert h.sockets[0].closed and h.sockets[1].url == th.HERMES_URL
 
     run(scenario, monkeypatch)
+
+
+def test_reconnect_announces_nothing_again(monkeypatch):
+    """Predictions and hype trains resend their whole state all the time, also on the next connection."""
+    async def scenario(h):
+        for n in range(3):
+            await h.until(lambda n=n: len(h.sockets) == n + 1 and len(h.sockets[n].subscriptions()) == 2 * len(TOPICS),
+                          "subscriptions")
+            ws = h.sockets[n]
+            ws.notify("predictions-channel-v1", "100", prediction("ACTIVE"))
+            ws.notify("hype-train-events-v2", "100", train("hype-train-progression", 1))
+            ws.push({"type": "reconnect", "reconnect": {"url": "wss://elsewhere"}})
+        await h.until(lambda: len(h.sockets) == 4, "last reconnect")
+        assert h.events == [("twitch:alpha", "Prediction: Win? – Yes / No"), ("twitch:alpha", "Hype Train started (level 1)")]
+
+    run(scenario, monkeypatch)
+
+
+def test_taking_over_from_eventsub_announces_nothing_again(monkeypatch):
+    """Your own channel: EventSub showed the prediction and the hype train; when its session ends, this feed goes on."""
+    async def scenario(h):
+        eventsub = es.EventSubClient(None, lambda: h.channels, h.client.emit, events=h.client.events)
+        await h.until(lambda: h.sockets and len(h.sockets[0].subscriptions()) == 2 * len(TOPICS), "subscriptions")
+        me = {"broadcaster_user_login": "me"}
+        eventsub._notify("channel.prediction.begin", {**me, "id": "p1", "title": "Win?", "outcomes": []})
+        eventsub._notify("channel.hype_train.begin", {**me, "id": "t1", "level": 1})
+        shown = list(h.events)
+        assert shown == [("twitch:me", "Prediction: Win?"), ("twitch:me", "Hype Train started (level 1)")]
+        h.sockets[0].notify("predictions-channel-v1", "10", prediction("ACTIVE"))
+        h.sockets[0].notify("hype-train-events-v2", "10", train("hype-train-progression", 1))
+        h.sockets[0].notify("predictions-channel-v1", "10", prediction("LOCKED"))
+        await h.until(lambda: len(h.events) > 2, "the lock")
+        await asyncio.sleep(0.05)
+        assert h.events == [*shown, ("twitch:me", "Prediction locked: Win?")]
+        eventsub._notify("channel.prediction.lock", {**me, "id": "p1", "title": "Win?"})  # EventSub is back
+        assert len(h.events) == 3
+
+    run(scenario, monkeypatch)
+
+
+def test_both_feeds_share_what_was_shown(monkeypatch):
+    clients = []
+
+    async def idle(self):
+        clients.append(self)
+
+    monkeypatch.setattr(es.EventSubClient, "run", idle)
+    monkeypatch.setattr(th.HermesClient, "run", idle)
+    asyncio.run(es.run_twitch_eventsub(None, dict, lambda ev, key: None, lambda: None))
+    assert len(clients) == 2 and clients[0].events is clients[1].events
 
 
 def test_silence_reconnects(monkeypatch):

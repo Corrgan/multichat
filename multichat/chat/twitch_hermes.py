@@ -58,11 +58,12 @@ class HermesClient:
 
     def __init__(self, channels: Callable[[], dict[str, str]], emit: Callable,
                  covered: Callable[[str, str], bool], session: Callable, connect=None, lookup=None,
-                 lookup_name=None) -> None:
+                 lookup_name=None, events: HermesEvents | None = None) -> None:
         self.channels = channels
         self.emit = emit
         self.covered = covered
         self.session = session
+        self.events = events or HermesEvents()  # what was shown; outlives the connections
         self.connect = connect or functools.partial(websockets.connect, close_timeout=CLOSE_TIMEOUT)
         self.lookup = lookup or self._lookup
         self.lookup_name = lookup_name or self._lookup_name
@@ -92,7 +93,6 @@ class HermesClient:
         try:
             keepalive = await self._welcome(ws)
             backoff.connected()
-            events = HermesEvents()
             subs: dict[str, tuple[str, str]] = {}  # subscription ID → (login, kind)
             joined: set[str] = set()
             last, due = time.monotonic(), 0.0
@@ -111,7 +111,7 @@ class HermesClient:
                 now = time.monotonic()
                 if raw is not None:
                     last = now
-                    if not self._handle(raw, subs, events):
+                    if not self._handle(raw, subs):
                         return
                 elif now - last > keepalive + KEEPALIVE_BUFFER:
                     raise ConnectionError("no keepalive from Twitch Hermes – reconnecting")
@@ -147,7 +147,7 @@ class HermesClient:
                 }))
             joined.add(login)
 
-    def _handle(self, raw, subs: dict[str, tuple[str, str]], events: HermesEvents) -> bool:
+    def _handle(self, raw, subs: dict[str, tuple[str, str]]) -> bool:
         """One message; False when Twitch asks to reconnect."""
         try:
             msg = json.loads(raw)
@@ -180,7 +180,7 @@ class HermesClient:
             for key, channel in self.channels().items():  # the box above the chat
                 if channel == login:
                     self.emit(replace(state), key)
-        text = events.text(what, payload)
+        text = self.events.text(what, payload)
         if not text:
             return True
         for key, channel in self.channels().items():

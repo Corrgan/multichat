@@ -260,6 +260,7 @@
   "Ad break ({n} s)": "Pausa publicitaria ({n} s)",
   "Hype Train ended": "Hype Train terminado",
   "Hype Train level {level}": "Hype Train nivel {level}",
+  "Twitch no longer sends some events of this channel ({reason})": "Twitch ya no envía algunos eventos de este canal ({reason})",
   "Shared chat: {channel}": "Chat compartido: {channel}",
   "Shared chat": "Chat compartido",
   "Reply to {user}: {text}": "Respuesta a {user}: {text}",

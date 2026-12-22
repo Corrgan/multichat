@@ -260,6 +260,7 @@
   "Ad break ({n} s)": "广告时段({n} 秒)",
   "Hype Train ended": "热度列车已结束",
   "Hype Train level {level}": "热度列车等级 {level}",
+  "Twitch no longer sends some events of this channel ({reason})": "Twitch 不再发送此频道的部分事件 ({reason})",
   "Shared chat: {channel}": "共享聊天：{channel}",
   "Shared chat": "共享聊天",
   "Reply to {user}: {text}": "回复 {user}：{text}",
