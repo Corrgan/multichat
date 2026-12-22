@@ -421,3 +421,28 @@ def test_prediction_result_is_one_line():
     assert [hermes(s) for s in ("LOCKED", "RESOLVE_PENDING", "RESOLVED", "RESOLVED")] == [
         "", "", "Prediction ended: Boss? – winner: Ja", ""]
     assert e.eventsub_line("channel.prediction.end", {**bet, "status": "resolved"}) == ""
+
+
+def test_card_gone_while_its_vote_is_on_the_way(own, app, monkeypatch):
+    import sys
+
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    from test_wrong_target import _poll, _shown_polls
+
+    from multichat.platforms import get_platform
+
+    w, answer, errors = own, Answer(), []
+    monkeypatch.setattr(sys, "excepthook", lambda _type, value, _tb: errors.append(value))
+    monkeypatch.setattr(w, "vote_block", lambda state: "")
+    monkeypatch.setattr(get_platform("twitch").runtime(), "web_vote", lambda *args: answer(*args))
+    w.add_message(_poll("twitch:corrgan"))
+    w._flush_messages()
+    box = w.panels[0].poll_box
+    next(iter(box.cards.values())).buttons[1].click()
+    _wait_for(app, lambda: answer.calls)
+    box.close_card(("twitch:corrgan", "poll", "p1"))
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    answer.given = True
+    _wait_for(app, lambda: "Voted for" in w.statusBar().currentMessage())
+    app.processEvents()
+    assert errors == [] and _shown_polls(w.panels[0]) == []
