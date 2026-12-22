@@ -21,9 +21,14 @@ class YouTubeAccount(Account):
     name = "YouTube"
     auth_url = "https://accounts.google.com/o/oauth2/v2/auth"
     token_url = "https://oauth2.googleapis.com/token"
+    # https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke
+    revoke_url = "https://oauth2.googleapis.com/revoke"
     scopes = "https://www.googleapis.com/auth/youtube.force-ssl"
     auth_extra: ClassVar[dict] = {"access_type": "offline", "prompt": "consent"}
     API = "https://www.googleapis.com/youtube/v3"
+
+    def _revocations(self, tokens: dict) -> list[dict]:
+        return [{"data": {"token": tokens.get("refresh_token") or tokens["access_token"]}}]  # one ends both
 
     async def whoami(self) -> dict:
         items = (await self.request("GET", f"{self.API}/channels", params={"part": "snippet", "mine": "true"})).get(

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 
 from ...accounts.oauth import Account, ApiError
@@ -20,9 +21,16 @@ class KickAccount(Account):
     name = "Kick"
     auth_url = "https://id.kick.com/oauth/authorize"
     token_url = "https://id.kick.com/oauth/token"
+    # https://github.com/KickEngineering/KickDevDocs/blob/main/getting-started/generating-tokens-oauth2-flow.md
+    revoke_url = "https://id.kick.com/oauth/revoke"
     scopes = "user:read channel:read chat:write moderation:ban moderation:chat_message:manage"
     API = "https://api.kick.com/public/v1"
     user_info_needs_login = False  # the website's user info is public
+
+    def _revocations(self, tokens: dict) -> list[dict]:
+        app = base64.b64encode(":".join(self.creds("kick")).encode()).decode()
+        return [{"data": {"token": tokens[kind], "token_type_hint": kind}, "headers": {"Authorization": f"Basic {app}"}}
+                for kind in ("refresh_token", "access_token") if tokens.get(kind)]
 
     async def whoami(self) -> dict:
         u = (await self.request("GET", f"{self.API}/users"))["data"][0]

@@ -190,6 +190,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.bridge.account_lost.connect(self._login_lost)
         self.bridge.account_trouble.connect(lambda text: self.statusBar().showMessage(text, 30000))
         for p, acc in self.accounts.items():
+            acc.revoke_later = lambda tokens, acc=acc: self.run(acc.revoke(tokens), quiet=True)
             acc.on_lost = lambda p=p: self.bridge.account_lost.emit(p)
             acc.on_trouble = self.bridge.account_trouble.emit
             acc.show_url = self.bridge.login_url.emit

@@ -342,3 +342,124 @@ def test_the_browser_shows_how_the_login_ended(tmp_path, monkeypatch, answer):
                 assert ("invalid client secret" if answer == "wrong secret" else "&lt;b&gt;no") in text
 
     asyncio.run(run())
+
+
+REVOCATIONS = {
+    "twitch": [({"client_id": "CID", "token": "OLD"}, None)],
+    "youtube": [({"token": "RT"}, None)],
+    "kick": [({"token": "RT", "token_type_hint": "refresh_token"}, "Basic Q0lEOlNFQ1JFVA=="),
+             ({"token": "OLD", "token_type_hint": "access_token"}, "Basic Q0lEOlNFQ1JFVA==")],
+}
+
+
+@pytest.mark.parametrize("platform", list(REVOCATIONS))
+def test_a_logout_revokes_the_tokens(tmp_path, platform):
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path, platform)
+            assert acc.revoke_url.startswith("https://")
+            acc.revoke_url = p.url + "/revoke"
+            tasks, got = [], []
+            acc.revoke_later = lambda tokens: tasks.append(asyncio.ensure_future(acc.revoke(tokens)))
+
+            async def revoke(request):
+                got.append((dict(await request.post()), request.headers.get("Authorization")))
+                return web.Response(status=500 if len(got) == 1 else 200)  # an error changes nothing
+
+            p.api["/revoke"] = revoke
+            assert acc.logout() and not acc.logged_in  # at once, before the platform answered
+            await asyncio.gather(*tasks)
+            assert got == REVOCATIONS[platform]
+            acc.logout()
+            assert len(tasks) == 1  # nothing left to revoke
+
+    asyncio.run(run())
+
+
+def test_a_logout_during_a_renewal_revokes_the_new_tokens(tmp_path):
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            acc.revoke_url = p.url + "/revoke"
+            entered, release, got = asyncio.Event(), asyncio.Event(), []
+
+            async def token(_request):
+                entered.set()
+                await release.wait()
+                return web.json_response(p.answer[1])
+
+            async def revoke(request):
+                got.append((await request.post())["token"])
+                return web.Response()
+
+            p.api.update({"/slow": token, "/revoke": revoke})
+            acc.token_url = p.url + "/slow"
+            renewal = asyncio.ensure_future(acc._refresh("OLD"))
+            await entered.wait()
+            acc.logout()
+            release.set()
+            with pytest.raises(oauth.ApiError):
+                await renewal
+            assert got == ["NEW"] and not acc.logged_in
+
+    asyncio.run(run())
+
+
+def test_a_new_login_waits_for_the_revocation(tmp_path, monkeypatch):
+    """Google ends every login of the user in the app – a revocation that comes late would hit the new one."""
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path, "youtube")
+            acc.revoke_url = p.url + "/revoke"
+            release = asyncio.Event()
+
+            async def revoke(_request):
+                await release.wait()
+                return web.Response()
+
+            p.api["/revoke"] = revoke
+            opened = []
+            monkeypatch.setattr(oauth.webbrowser, "open", lambda _url: opened.append(release.is_set()) or True)
+            acc.revoke_later = lambda tokens: asyncio.ensure_future(acc.revoke(tokens))
+            acc.logout()
+            await asyncio.sleep(0)
+            login = asyncio.ensure_future(acc.login())
+            await asyncio.sleep(0.3)
+            assert opened == []
+            release.set()
+            for _ in range(200):
+                if opened:
+                    break
+                await asyncio.sleep(0.01)
+            assert opened == [True]
+            login.cancel()
+            await asyncio.wait([login])
+
+    asyncio.run(run())
+
+
+def test_the_logout_in_the_window_revokes_in_the_background(window, app, monkeypatch):
+    w = window
+    _log_in(w, "kick")
+    acc, got = w.accounts["kick"], []
+
+    async def revoke(tokens):
+        got.append(tokens["refresh_token"])
+
+    monkeypatch.setattr(acc, "revoke", revoke)
+    w.logout("kick")
+    assert not acc.logged_in and "Logged out of Kick" in w.statusBar().currentMessage()
+    wait_for(app, lambda: got == ["RT"])
+
+
+def test_a_login_the_platform_ended_is_not_revoked(tmp_path):
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            acc.revoke_later = acc.told.append
+            p.answer = 400, {"message": "Invalid refresh token"}
+            with pytest.raises(oauth.ApiError):
+                await acc._refresh("OLD")
+            assert not acc.logged_in and acc.told == []
+
+    asyncio.run(run())

@@ -25,6 +25,7 @@ class TwitchAccount(Account):
     name = "Twitch"
     auth_url = "https://id.twitch.tv/oauth2/authorize"
     token_url = "https://id.twitch.tv/oauth2/token"
+    revoke_url = "https://id.twitch.tv/oauth2/revoke"  # https://dev.twitch.tv/docs/authentication/revoke-tokens/
     # moderator:read:followers → followage on the user card,
     # user:read:moderated_channels → where you are a moderator,
     # user:read:emotes → emote suggestions with all emotes you can use,
@@ -43,6 +44,9 @@ class TwitchAccount(Account):
 
     def extra_headers(self) -> dict:
         return {"Client-Id": self.creds("twitch")[0]}
+
+    def _revocations(self, tokens: dict) -> list[dict]:
+        return [{"data": {"client_id": self.creds("twitch")[0], "token": tokens["access_token"]}}]
 
     async def whoami(self) -> dict:
         u = (await self.request("GET", f"{self.API}/users"))["data"][0]

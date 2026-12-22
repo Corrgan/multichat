@@ -35,6 +35,7 @@ log = logging.getLogger("multichat.accounts")
 REDIRECT_PORT = 17563
 REDIRECT_URI = f"http://localhost:{REDIRECT_PORT}/callback"
 LOGIN_TIMEOUT = 300
+REVOKE_TIMEOUT = 5  # s for telling the platform about a logout
 REFUSED_PAUSE = 30  # s until a token renewal the platform refused is asked for again (same token and app)
 
 # What a token endpoint answers when the refresh token itself is dead – only then the login is over.
@@ -144,6 +145,7 @@ class Account:
     name = ""
     auth_url = ""
     token_url = ""
+    revoke_url = ""
     scopes = ""
     pkce = True
     user_info_needs_login = True  # the user card's details (follow, subscription …) need this login
@@ -178,6 +180,9 @@ class Account:
         self._state_lock = threading.RLock()
         # called with the login URL if no browser could be opened (set by the UI)
         self.show_url: Callable[[str], None] | None = None
+        # runs revoke(tokens) in the background after a logout (set by the UI)
+        self.revoke_later: Callable[[dict], None] | None = None
+        self._busy: set[asyncio.Task] = set()  # work a new login waits for (see login)
         # called when the platform ended the login (refresh token rejected), not on logout() (set by the UI)
         self.on_lost: Callable[[], None] | None = None
         # called with a text when the login could not be renewed but stays (set by the UI)
@@ -207,10 +212,38 @@ class Account:
         return str(self.tokens.get("user_id", ""))
 
     def logout(self) -> bool:
+        """The user's logout: ends the login here at once, in the background at the platform as well."""
+        with self._state_lock:
+            tokens = self.tokens
+            try:
+                return self._forget()
+            finally:
+                if tokens.get("access_token") and self.revoke_later:
+                    self.revoke_later(tokens)
+
+    def _forget(self) -> bool:
         with self._state_lock:
             self.session_gen += 1
             self._cache.clear()
             return self.store.delete(self.platform)
+
+    def _revocations(self, tokens: dict) -> list[dict]:
+        """The requests (data, headers) that make these tokens invalid at the platform."""
+        return []
+
+    async def revoke(self, tokens: dict) -> None:
+        """Best effort – never raises: the login is already gone here."""
+        task = asyncio.current_task()
+        self._busy.add(task)
+        try:
+            for request in self._revocations(tokens):
+                async with self.session.post(self.revoke_url, timeout=aiohttp.ClientTimeout(total=REVOKE_TIMEOUT),
+                                             **request) as r:
+                    log.info("%s: token revoked at the platform → HTTP %s", self.name, r.status)
+        except Exception as e:  # noqa: BLE001
+            log.info("%s: the token could not be revoked at the platform: %s", self.name, e or type(e).__name__)
+        finally:
+            self._busy.discard(task)
 
     def extra_headers(self) -> dict:
         return {}
@@ -236,6 +269,8 @@ class Account:
             params.update(code_challenge=challenge, code_challenge_method="S256")
 
         await _take_over_login()
+        if self._busy:  # Google revokes per user and app – a late one would end the new login, too
+            await asyncio.wait(set(self._busy), timeout=2 * REVOKE_TIMEOUT + 1)
         with self._state_lock:
             self.session_gen += 1
             gen = self.session_gen
@@ -367,7 +402,7 @@ class Account:
                         raise expired from e  # a different session owns the store now
                     if rejected:
                         log.warning("%s: refresh token rejected – logging out", self.name)
-                        self.logout()
+                        self._forget()
                 if rejected:
                     if self.on_lost:
                         self.on_lost()
@@ -380,10 +415,15 @@ class Account:
                 self._renewal_failed(e)
                 raise
             with self._state_lock:
-                if gen != self.session_gen or self.tokens.get("refresh_token") != rt:
-                    log.info("%s: logged out during a token refresh – discarding the new token", self.name)
-                    raise expired
-                self.store.update(self.platform, **new)
+                discarded = gen != self.session_gen or self.tokens.get("refresh_token") != rt
+                if not discarded:
+                    self.store.update(self.platform, **new)
+                logged_in = self.logged_in
+            if discarded:
+                log.info("%s: logged out during a token refresh – discarding the new token", self.name)
+                if not logged_in:
+                    await self.revoke(new)  # the logout only knew the old one
+                raise expired
             self._trouble, self._refused = "", None
 
     def _renewal_failed(self, e: Exception) -> str:
