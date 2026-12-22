@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
+import time
 
 from . import __version__ as APP_VERSION
 
@@ -210,6 +212,32 @@ class FirstFrame(QObject):
             then()
 
 
+EXIT_GRACE = 0.5  # s for lookups that are about to finish anyway
+ABANDONED = ("multichat-io", "translate")  # threads whose result nobody needs once the window is closed
+MUST_FINISH = "web-login"  # see ui/vote.py
+
+
+def leave(app, code: int) -> None:
+    """Ends the process after the window has closed – by then everything is saved (closeEvent waits for
+    it). Python would wait for every running thread, so a stream lookup kept the closed app alive for
+    many seconds. Only such lookups and translations are cut off; other threads are waited for."""
+    end = time.monotonic() + EXIT_GRACE
+    lookups = [t for t in threading.enumerate() if t.name.startswith(ABANDONED)]
+    for thread in lookups:
+        thread.join(max(0.0, end - time.monotonic()))
+    lookups = [t.name for t in lookups if t.is_alive()]
+    others = [t for t in threading.enumerate() if t is not threading.main_thread()
+              and not t.name.startswith(ABANDONED) and (not t.daemon or t.name.startswith(MUST_FINISH))]
+    if others or not lookups:
+        sys.exit(code)
+    log.info("Ending without waiting for %s", ", ".join(lookups))
+    from PyQt6 import sip
+
+    sip.delete(app)  # as at a normal end: hands what was copied to the clipboard manager
+    logging.shutdown()
+    os._exit(code)
+
+
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "--component-probe":
         from .core.component_probe import main as component_probe
@@ -263,4 +291,4 @@ def main() -> None:
         app.aboutToQuit.connect(instance.release)
     FirstFrame(win, lambda: (win.translations.load(), log_versions()))
     win.show()
-    sys.exit(app.exec())
+    leave(app, app.exec())

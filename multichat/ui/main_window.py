@@ -14,7 +14,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 import aiohttp
-from PyQt6.QtCore import QEvent, QObject, QProcess, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QEvent, QEventLoop, QObject, QProcess, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QImageReader, QKeySequence
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import (
@@ -916,6 +916,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.translations.shutdown()
         self.save_config()
         self.mod.notes.save()
+        self._vanish()
         for t in self.readers.values():
             t.cancel()
         for panel in [*self.panels, *self._spare]:
@@ -956,6 +957,14 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
             store.close(max(0.0, end - time.monotonic()))
         self.keyring.stop()
         super().closeEvent(event)
+
+    def _vanish(self) -> None:
+        """Takes the closing window off the screen: what follows can take seconds (video tiles, a token
+        renewal, the keyring)."""
+        self.hide()
+        # Wayland: Qt only sends that to the compositor when it handles events the next time
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+                                   | QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers)
 
 
 def restart_app(win: QMainWindow) -> None:

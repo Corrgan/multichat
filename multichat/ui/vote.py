@@ -94,11 +94,18 @@ class WebVoteDialog(QDialog):
 
         async def read() -> str:
             import asyncio
+            from concurrent.futures import ThreadPoolExecutor
+
+            # a thread of its own: the app must not end in the middle of this (app.leave) – a copy of
+            # the browser's cookies would stay in the temporary folder
+            pool = ThreadPoolExecutor(1, thread_name_prefix="web-login")
             try:
-                return await asyncio.to_thread(self.web.take_over, platform, browser)
+                return await asyncio.get_running_loop().run_in_executor(pool, self.web.take_over, platform, browser)
             except NotLoggedIn as e:
                 self._error = str(e)
                 raise
+            finally:
+                pool.shutdown(wait=False)
 
         self.win.run(read(), then=lambda _name: self._show(), on_error=self._failed,
                      label=_("{platform} login taken over").format(platform=display_name(platform)))
