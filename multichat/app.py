@@ -257,24 +257,10 @@ def main() -> None:
     setup_logging(config["debug_log"])
     QApplication.setDesktopFileName(APP_ID)  # Wayland app ID → KDE/GNOME find io.github.Corrgan.MultiChat.desktop
     app = QApplication(sys.argv)
-    app.setApplicationName("MultiChat")
-    app.setApplicationVersion(APP_VERSION)
-    if app_icon_path().is_file():
-        app.setWindowIcon(QIcon(str(app_icon_path())))  # window icon, also without a .desktop file
-    lang = i18n.set_language(config["language"])
-    i18n.install_qt_translator(app)
     install_qt_handler()
-    log_system_info()
-    ca_source = ensure_ca_certificates()
-    if ca_source == "none found":
-        log.warning("TLS certificates: none found – HTTPS will fail; set SSL_CERT_FILE to a CA bundle")
-    else:
-        log.info("TLS certificates: %s", ca_source)
-    log.info("OpenSSL: %s", openssl_info())
     for warning in config.get("_warnings", []):
         log.warning("Settings: %s", warning)
-    log.info("Language: %s (setting: %s)", lang, config["language"])
-    instance = None
+    instance = None  # first: a second start only has to show the running window
     if not os.environ.get("MULTICHAT_ALLOW_MULTIPLE"):
         from .core.single_instance import SingleInstance
 
@@ -283,6 +269,20 @@ def main() -> None:
             log.info("MultiChat is already running – its window was brought to the front; this start ends "
                      "(MULTICHAT_ALLOW_MULTIPLE=1 allows a second window)")
             sys.exit(0)
+    app.setApplicationName("MultiChat")
+    app.setApplicationVersion(APP_VERSION)
+    if app_icon_path().is_file():
+        app.setWindowIcon(QIcon(str(app_icon_path())))  # window icon, also without a .desktop file
+    lang = i18n.set_language(config["language"])
+    i18n.install_qt_translator(app)
+    log_system_info()
+    ca_source = ensure_ca_certificates()
+    if ca_source == "none found":
+        log.warning("TLS certificates: none found – HTTPS will fail; set SSL_CERT_FILE to a CA bundle")
+    else:
+        log.info("TLS certificates: %s", ca_source)
+    log.info("OpenSSL: %s", openssl_info())
+    log.info("Language: %s (setting: %s)", lang, config["language"])
     from .ui.main_window import MainWindow
 
     win = MainWindow(config)
