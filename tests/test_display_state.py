@@ -281,3 +281,56 @@ def test_chat_log_records_deletions_and_bans(window, tmp_path):
     for x in lines[1:]:  # the act itself and nothing more: no name, no text again
         assert x["user"] == x["text"] == "" and (x["platform"], x["channel"]) == ("twitch", "chan")
         assert set(x) <= {"ts", "platform", "channel", "user", "user_id", "msg_id", "text", "event", "clear_all"}
+
+
+def test_mentions_are_exact():
+    from multichat.ui.chat_view import own_pattern
+    from multichat.ui.window_send import route_mentions
+
+    seen = {"anna": {"twitch:c"}, "max": {"kick:c"}, "anna lena": {"youtube:c"}}
+    assert route_mentions("@anna-lena hi", seen) == (set(), {"anna-lena"})
+    assert route_mentions("@max.muster hi", seen) == (set(), {"max.muster"})
+    assert route_mentions("mail a@anna.de", seen) == (set(), set())
+    assert route_mentions("@anna. @max- @@anna", seen)[0] == {"twitch:c", "kick:c"}
+    assert route_mentions("@Anna Lena hi", seen)[0] == {"youtube:c"}
+    me = own_pattern("Anna")
+    assert all(me.search(t) for t in ("@Anna hi", "hi anna!", "thanks @anna.", "@@anna"))
+    assert not any(me.search(t) for t in ("@anna-lena hi", "@anna.muster", "a@anna.de", "annabelle"))
+
+
+def test_kaomoji_are_not_japanese():
+    from multichat.chat.translate import detect
+
+    for face in ("(ﾉ◕ヮ◕)ﾉ", "(ノಠ益ಠ)ノ彡┻━┻", "lol (ﾟДﾟ)", "(・・;)"):
+        assert detect(face, "de") not in ("ja", "zh"), face
+    assert detect("こんにちは", "de") == "ja"
+    assert detect("これ見て (ﾉ◕ヮ◕)ﾉ", "de") == "ja"
+    assert detect("你好吗", "de") == "zh"
+
+
+def test_offline_translation_leaves_links_and_names_alone(monkeypatch):
+    from multichat.chat import offline
+
+    class Mangle:
+        def translate(self, texts):  # what a real tokenizer does to punctuation, and more
+            return [" ".join(offline.BPE.TOKENS.findall(t)).upper() for t in texts]
+
+    monkeypatch.setattr(offline, "installed", lambda pair: True)
+    monkeypatch.setattr(offline.Translator, "_model", lambda self, pair: Mangle())
+    out = offline.Translator().translate(
+        ["@Max_92 mira https://youtu.be/dQw4w9WgXcQ ya", "@ann", "hola", "www.a.de/x?y=1 bien"], "es", "de")
+    assert out == ["@Max_92 MIRA https://youtu.be/dQw4w9WgXcQ YA", "@ann", "HOLA", "www.a.de/x?y=1 BIEN"]
+
+
+def test_full_translation_queue_drops_the_oldest(window, monkeypatch):
+    from multichat.ui import translation
+
+    monkeypatch.setattr(translation, "MAX_WAITING", 3)
+    t = window.translations
+    msgs = {text: _msg("chan", "U", text) for text in ("asked", "a", "b", "c", "d")}
+    t._request(msgs["asked"], ("asked", "de"), "es", asked=True)
+    for text in ("a", "b", "c", "d"):
+        t._request(msgs[text], (text, "de"), "es", asked=False)
+    t.timer.stop()
+    assert [k[0] for k, _s in t.queue] == ["asked", "c", "d"]
+    assert set(t.waiting) == {k for k, _s in t.queue}

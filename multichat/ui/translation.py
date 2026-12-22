@@ -29,7 +29,7 @@ log = logging.getLogger("multichat")
 BATCH_MS = 300  # collect messages this long, then send them in one request
 MAX_BATCH = 50  # texts per DeepL request
 MAX_CACHE = 2000
-MAX_WAITING = 300  # distinct texts waiting for a translation; more are not translated
+MAX_WAITING = 300  # distinct texts waiting for a translation; then the oldest goes
 ERROR_PAUSE = 60  # seconds without automatic requests after a failure (wrong key, quota, offline)
 TIMEOUT = 15
 
@@ -140,12 +140,22 @@ class Translations:
         if k in self.waiting:
             self.waiting[k].append((m, asked))
             return
-        if len(self.waiting) >= MAX_WAITING:
+        if len(self.waiting) >= MAX_WAITING and not self._drop_oldest():
             return
         self.waiting[k] = [(m, asked)]
         self.queue.append((k, source))
         if not self.timer.isActive():
             self.timer.start()
+
+    def _drop_oldest(self) -> bool:
+        """Room for a newer line: the oldest one still queued goes untranslated (not one the
+        user asked for). False if there is none – all are being translated."""
+        for i, (k, _source) in enumerate(self.queue):
+            if not any(asked for _m, asked in self.waiting.get(k, ())):
+                del self.queue[i]
+                self.waiting.pop(k, None)
+                return True
+        return False
 
     def _send(self) -> None:
         key, lang = self.key, i18n.current()

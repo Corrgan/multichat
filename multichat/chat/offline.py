@@ -246,6 +246,13 @@ def _download(pair, base: Path, progress, opener, cancel: threading.Event | None
         unpacked.rename(final)
 
 
+_CJK = "\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef"
+_NAME = rf"[^\W{_CJK}]"  # a name stops where Japanese or Chinese text follows without a space
+# links and "@names": the models would take them apart, so they never see them
+_KEEP_AS_IS = re.compile(rf"((?:https?://|www\.)[^\s{_CJK}]+|\b[\w-]+(?:\.[\w-]+)+/[^\s{_CJK}]*"
+                         rf"|(?<!\w)@(?:{_NAME}(?:(?:{_NAME}|[.\-])*{_NAME})?|\w+))")
+
+
 class BPE:
     """subword-nmt codes (version 0.2, "</w>" marks a word end); "@@ " joins pieces again."""
 
@@ -330,12 +337,19 @@ class Translator:
 
     def translate(self, texts: list[str], source: str, app_lang: str) -> list[str]:
         """Translate texts of one source language into the app language. Raises if a model is missing."""
-        out = [t[:MAX_CHARS] for t in texts]
+        # text between links and names; odd entries of each split are those, kept as they are
+        split = [_KEEP_AS_IS.split(t[:MAX_CHARS]) for t in texts]
+        todo = [(parts, i) for parts in split for i in range(0, len(parts), 2) if re.search(r"[^\W\d_]", parts[i])]
+        out = [parts[i].strip() for parts, i in todo]
         for pair in route(source, app_lang):
             if not installed(pair):
                 raise DownloadError(f"model {pair[0]}→{pair[1]} not installed")
-            out = self._model(pair).translate(out)
-        return out
+            if out:
+                out = self._model(pair).translate(out)
+        for (parts, i), text in zip(todo, out):
+            old = parts[i]  # keep the spaces around the links and names
+            parts[i] = old[:len(old) - len(old.lstrip())] + text + old[len(old.rstrip()):]
+        return ["".join(parts) for parts in split]
 
 
 def probe() -> str:
