@@ -105,6 +105,53 @@ def test_wanted_only_enabled_and_not_the_app_language():
     assert tr.wanted("主播你好，今天玩什么", ["zh"], "zh_CN") is None
 
 
+MIXED_LINES = (
+    "主播你好，今天玩什么", "配信ありがとう", "안녕하세요 반갑습니다", "Привіт, як справи?", "Καλησπέρα σε όλους",
+    "שלום לכולם מה המשחק", "नमस्ते दोस्तों क्या हाल है", "สวัสดีครับทุกคน", "مرحبا كيف حالكم اليوم يا شباب",
+    "سلام بچه ها امروز چه بازی می کنید", "آپ سب کیسے ہیں آج کون سا کھیل ہے",
+    "what game is this", "que pasa amigos todo bien", "jak się masz", "c'est quoi ce jeu", "ich bin gerade beim zocken",
+    "kurwa", "hurensohn", "puta madre", "lol", "gg wp", "KEKW 123 !!!", "",
+    # scripts mixed: which one decides must not depend on what is switched on
+    "hello chat, 你 is a nice stream today", "hello 你好 ok", "Привет что за game is this", "مرحبا hello how are you",
+    "lol 안녕하세요", "que это значит", "nice كيف", "ой ok",
+)
+
+
+@pytest.mark.parametrize("app", ["de", "en", "ja", "zh_CN"])
+def test_switched_off_scripts_are_skipped_without_losing_a_translation(identifier, app):
+    """wanted() stops early where no switched-on language can match; its answers stay those of
+    the full detection, for every single language and for sets of them."""
+    choices = [[code] for code in tr.LANGUAGES]
+    choices += [[], list(tr.DEFAULT_ON), list(tr.LANGUAGES), ["ar", "pl"], ["fa", "uk"], ["zh", "en"], ["he", "ur", "tr"]]
+    hits = 0
+    for text in MIXED_LINES:
+        full = tr.detect(text, app)
+        for enabled in choices:
+            expected = full if full in enabled and full != tr.base(app) else None
+            assert tr.wanted(text, enabled, app) == expected, (text, enabled)
+            hits += expected is not None
+    assert hits > 60
+
+
+@pytest.mark.parametrize("enabled, asked", [
+    (tr.DEFAULT_ON, []),
+    ([], []),
+    (["de"], []),  # only the app language: never translated
+    (["uk", "ar"], ["arabic"]),
+    (["zh", "en"], ["latin"]),
+    (["fa", "pl"], ["arabic", "latin"]),
+])
+def test_identifier_is_only_asked_for_scripts_that_are_switched_on(monkeypatch, enabled, asked):
+    calls = []
+    monkeypatch.setattr(tr, "_identify",
+                        lambda _text, languages: calls.append("latin" if "en" in languages else "arabic"))
+    monkeypatch.setattr(tr, "_insult_language", lambda _text: calls.append("insults"))
+    tr.wanted("مرحبا كيف حالكم اليوم", enabled, "de")
+    tr.wanted("what game is this", enabled, "de")
+    assert [c for c in calls if c != "insults"] == asked
+    assert ("insults" in calls) == ("latin" in asked)
+
+
 class FakeResponse:
     def __init__(self, status, data):
         self.status, self.data = status, data
