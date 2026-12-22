@@ -34,6 +34,13 @@ log = logging.getLogger("multichat.accounts")
 REDIRECT_PORT = 17563
 REDIRECT_URI = f"http://localhost:{REDIRECT_PORT}/callback"
 LOGIN_TIMEOUT = 300
+REFUSED_PAUSE = 30  # s until a token renewal the platform refused is asked for again (same token and app)
+
+# What a token endpoint answers when the refresh token itself is dead – only then the login is over.
+# RFC 6749 5.2 (Google) / Twitch: https://dev.twitch.tv/docs/authentication/refresh-tokens/
+TOKEN_REJECTED = {"invalid_grant", "invalid refresh token"}
+# … and when it is about the developer app (client ID/secret): the login is still good
+APP_REJECTED = {"invalid_client", "unauthorized_client", "invalid client", "invalid client secret"}
 
 # The login that is waiting for the browser. Only one can listen on REDIRECT_PORT – a new
 # attempt cancels it (e.g. the platform showed an error page and never redirected back,
@@ -68,15 +75,30 @@ def failure_html(reason: str) -> str:
 
 
 class ApiError(Exception):
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, reasons: set[str] = frozenset()) -> None:
         super().__init__(message)
         self.status = status  # HTTP status of the platform API, if any
+        self.reasons = reasons  # token requests: what the platform says is wrong (_error_reasons)
+
+
+def _error_reasons(text: str) -> set[str]:
+    """"error", "error_description" and "message" of a token endpoint's answer, lower case."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return set()
+    if not isinstance(body, dict):
+        return set()
+    found = (body.get(k) for k in ("error", "error_description", "message"))
+    return {v.strip().lower() for v in found if isinstance(v, str)}
 
 
 def _short_error(text: str) -> str:
     try:
         body = json.loads(text)
     except Exception:  # noqa: BLE001
+        return text[:200]
+    if not isinstance(body, dict):
         return text[:200]
     err = body.get("error")
     if isinstance(err, dict):
@@ -126,6 +148,10 @@ class Account:
         self._state_lock = threading.RLock()
         # called with the login URL if no browser could be opened (set by the UI)
         self.show_url: Callable[[str], None] | None = None
+        # called with a text when the login could not be renewed but stays (set by the UI)
+        self.on_trouble: Callable[[str], None] | None = None
+        self._trouble = ""  # the text told last: background work fails every few seconds with the same one
+        self._refused: tuple | None = None  # (refresh token, client ID, secret), until, text – see REFUSED_PAUSE
 
     # ---- State --------------------------------------------------------- #
     @property
@@ -259,6 +285,7 @@ class Account:
             raise ApiError(
                 _("{platform} login failed ({status}): {error}").format(platform=self.name, status=status, error=_short_error(text)),
                 status=status,
+                reasons=_error_reasons(text),
             )
         body = json.loads(text)
         out = {
@@ -285,6 +312,8 @@ class Account:
             if not rt:
                 raise expired
             cid, secret = self.creds(self.platform)
+            if self._refused and self._refused[0] == (rt, cid, secret) and time.monotonic() < self._refused[1]:
+                raise ApiError(self._refused[2])
             try:
                 new = await self._token_request(
                     {"grant_type": "refresh_token", "refresh_token": rt, "client_id": cid, "client_secret": secret}
@@ -293,16 +322,38 @@ class Account:
                 with self._state_lock:
                     if gen != self.session_gen or self.tokens.get("refresh_token") != rt:
                         raise expired from e  # a different session owns the store now
-                    if e.status in (400, 401):
+                    if e.reasons & TOKEN_REJECTED:
                         log.warning("%s: refresh token rejected – logging out", self.name)
                         self.logout()
                         raise expired from e
+                text = self._renewal_failed(e)
+                if e.status is not None and e.status < 500:
+                    self._refused = (rt, cid, secret), time.monotonic() + REFUSED_PAUSE, text
+                raise ApiError(text) from e  # no status: 401/403 would read as a missing permission
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError) as e:
+                self._renewal_failed(e)
                 raise
             with self._state_lock:
                 if gen != self.session_gen or self.tokens.get("refresh_token") != rt:
                     log.info("%s: logged out during a token refresh – discarding the new token", self.name)
                     raise expired
                 self.store.update(self.platform, **new)
+            self._trouble, self._refused = "", None
+
+    def _renewal_failed(self, e: Exception) -> str:
+        """The login stays, but the user has to know (once per reason) → what to show."""
+        if getattr(e, "reasons", frozenset()) & APP_REJECTED:
+            text = _("{platform} rejects the client ID or secret of your developer app – please check them "
+                     "(Accounts → Set up developer apps). You stay logged in.").format(platform=self.name)
+        else:
+            text = _("{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})").format(
+                platform=self.name, error=str(e) or type(e).__name__)
+        log.warning("%s: token renewal failed, the login stays: %s", self.name, e or type(e).__name__)
+        if text != self._trouble:
+            self._trouble = text
+            if self.on_trouble:
+                self.on_trouble(text)
+        return text
 
     async def request(self, method: str, url: str, *, _retry: bool = True,
                       _generation: int | None = None, **kw):

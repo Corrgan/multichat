@@ -486,5 +486,7 @@
   "Reading your follows…": "Lecture de vos suivis…",
   "No channel was ticked": "Aucune chaîne n'a été cochée",
   "{n} groups added": "{n} groupes ajoutés",
-  "NEW": "NOUVEAU"
+  "NEW": "NOUVEAU",
+  "{platform} rejects the client ID or secret of your developer app – please check them (Accounts → Set up developer apps). You stay logged in.": "{platform} refuse l’ID client ou le secret de votre application développeur – veuillez les vérifier (Comptes → Configurer les applications développeur). Vous restez connecté.",
+  "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform} : la connexion n’a pas pu être renouvelée – MultiChat réessaie, vous restez connecté ({error})"
 }

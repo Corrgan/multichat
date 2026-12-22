@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Logins that end, stay or fail halfway: token renewal, the browser login, logout. Only fake platforms."""
+import asyncio
+import json
+import time
+
+import aiohttp
+import pytest
+from aiohttp import web
+from test_moderation_context import app, wait_for, window  # noqa: F401 – shared fixtures
+
+from multichat.accounts import FileBackend, SecretStore, TwitchAccount, YouTubeAccount, oauth
+from multichat.platforms.kick.account import KickAccount
+
+ACCOUNTS = {"twitch": TwitchAccount, "kick": KickAccount, "youtube": YouTubeAccount}
+
+
+class Platform:
+    """A fake token endpoint: `answer` = (status, body) of the next requests; asked: their form data."""
+
+    def __init__(self):
+        self.answer = (200, {"access_token": "NEW", "refresh_token": "NEW_RT", "expires_in": 3600})
+        self.asked = []
+
+    async def __aenter__(self):
+        async def token(request):
+            self.asked.append(dict(await request.post()))
+            status, body = self.answer
+            return web.Response(status=status, text=body if isinstance(body, str) else json.dumps(body))
+
+        application = web.Application()
+        application.router.add_post("/token", token)
+        self.runner = web.AppRunner(application)
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, "127.0.0.1", 0)
+        await site.start()
+        self.url = "http://127.0.0.1:%d" % self.runner.addresses[0][1]
+        self.session = aiohttp.ClientSession()
+        return self
+
+    async def __aexit__(self, *_exc):
+        await self.session.close()
+        await self.runner.cleanup()
+
+    def account(self, tmp_path, platform="twitch", secret="SECRET"):
+        """An account whose access token has run out."""
+        store = SecretStore("tokens", FileBackend(tmp_path))
+        store.replace(platform, {"access_token": "OLD", "refresh_token": "RT", "expires_at": 0,
+                                 "user_id": "1", "user_name": "Me"})
+        self.creds = ["CID", secret]
+        acc = ACCOUNTS[platform](store, lambda _p: tuple(self.creds), lambda: self.session)
+        acc.token_url = self.url + "/token"
+        acc.told = []
+        acc.on_trouble = acc.told.append
+        return acc
+
+
+@pytest.mark.parametrize(("platform", "status", "body"), [
+    ("youtube", 400, {"error": "invalid_grant", "error_description": "Token has been expired or revoked."}),
+    ("kick", 401, {"error": "invalid_grant"}),
+    ("twitch", 400, {"error": "Bad Request", "status": 400, "message": "Invalid refresh token"}),
+    ("twitch", 401, {"status": 401, "message": "Invalid refresh token"}),
+])
+def test_a_rejected_refresh_token_logs_out(tmp_path, platform, status, body):
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path, platform)
+            p.answer = status, body
+            with pytest.raises(oauth.ApiError, match="session expired"):
+                await acc.request("GET", p.url)
+            assert not acc.logged_in
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(("platform", "status", "body", "text"), [
+    ("youtube", 401, {"error": "invalid_client", "error_description": "The OAuth client was not found."}, "client ID or secret"),
+    ("youtube", 401, {"error": "unauthorized_client"}, "client ID or secret"),
+    ("twitch", 400, {"status": 400, "message": "invalid client"}, "client ID or secret"),
+    ("twitch", 403, {"status": 403, "message": "invalid client secret"}, "client ID or secret"),
+    ("kick", 400, {"error": "Invalid request"}, "could not be renewed"),
+    ("kick", 401, "[1]", "could not be renewed"),
+    ("twitch", 503, "<html>unavailable</html>", "could not be renewed"),
+])
+def test_any_other_refusal_keeps_the_login_and_tells_once(tmp_path, platform, status, body, text):
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path, platform)
+            p.answer = status, body
+            for _ in range(3):
+                with pytest.raises(oauth.ApiError, match=text) as e:
+                    await acc.request("GET", p.url)
+                assert e.value.status is None  # 401/403 would be taken for a missing permission
+            assert acc.logged_in and acc.tokens["refresh_token"] == "RT"
+            assert len(acc.told) == 1 and text in acc.told[0]
+            assert len(p.asked) == (3 if status >= 500 else 1)  # a refusal isn't asked for again at once …
+            p.creds[1] = "CORRECTED"  # … unless the app data was corrected
+            p.answer = Platform().answer
+            await acc._refresh("OLD")
+            assert acc.tokens["access_token"] == "NEW" and p.asked[-1]["client_secret"] == "CORRECTED"
+
+    asyncio.run(run())
+
+
+def test_no_network_keeps_the_login_and_tells_it(tmp_path):
+    async def run():
+        async with Platform() as p:
+            acc = p.account(tmp_path)
+            acc.token_url = "http://127.0.0.1:9/token"  # closed port
+            for _ in range(2):
+                with pytest.raises(aiohttp.ClientError):
+                    await acc.request("GET", p.url)
+            assert acc.logged_in and len(acc.told) == 1
+
+    asyncio.run(run())
+
+
+def _log_in(w, platform, **values):
+    w.accounts[platform].store.replace(platform, {
+        "access_token": "OLD", "refresh_token": "RT", "expires_at": 0, "user_id": "1", "user_name": "Me", **values})
+    w.refresh_accounts()
+
+
+def _token_answer(monkeypatch, acc, status, body):
+    """The platform's token endpoint answers this (real _token_request, only the HTTP reply is replaced)."""
+    class Reply:
+        async def __aenter__(self):
+            self.status = status
+            return self
+
+        async def __aexit__(self, *_exc):
+            pass
+
+        async def text(self):
+            return json.dumps(body)
+
+    class Session:
+        def post(self, *_args, **_kw):
+            return Reply()
+
+    monkeypatch.setattr(acc, "_session", Session)
+
+
+def test_a_kept_login_is_told_in_the_status_bar(window, app, monkeypatch):
+    w = window
+    _log_in(w, "kick")
+    acc = w.accounts["kick"]
+    _token_answer(monkeypatch, acc, 401, {"error": "invalid_client"})
+    w.run(acc.request("GET", "http://127.0.0.1:9"), quiet=True)  # background work: nobody waits for it
+    wait_for(app, lambda: "client ID or secret" in w.statusBar().currentMessage())
+    assert acc.logged_in

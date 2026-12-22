@@ -486,5 +486,7 @@
   "Reading your follows…": "正在读取你的关注…",
   "No channel was ticked": "未勾选任何频道",
   "{n} groups added": "已添加 {n} 个分组",
-  "NEW": "新"
+  "NEW": "新",
+  "{platform} rejects the client ID or secret of your developer app – please check them (Accounts → Set up developer apps). You stay logged in.": "{platform} 拒绝了你的开发者应用的客户端 ID 或密钥 – 请检查（账户 → 设置开发者应用）。你仍处于登录状态。",
+  "{platform}: the login could not be renewed – MultiChat tries again, you stay logged in ({error})": "{platform}：无法续期登录 – MultiChat 会重试，你仍处于登录状态（{error}）"
 }

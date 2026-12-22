@@ -98,6 +98,7 @@ class Bridge(QObject):
     incoming = pyqtSignal(bool)  # coalesced mailbox wakeup; True makes moderation urgent
     status = pyqtSignal(str, str, int)  # source key ("twitch:channel"), text, connection generation
     result = pyqtSignal(object, object)
+    account_trouble = pyqtSignal(str)  # a login could not be renewed (it stays): what to show
     login_url = pyqtSignal(str)  # login link to show when no browser could be opened
     update = pyqtSignal(str, str)  # newer version, release page
 
@@ -185,7 +186,9 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self.start_eventsub()
         self.bridge.login_url.connect(self._show_login_url)
         self.bridge.update.connect(self._show_update)
+        self.bridge.account_trouble.connect(lambda text: self.statusBar().showMessage(text, 30000))
         for acc in self.accounts.values():
+            acc.on_trouble = self.bridge.account_trouble.emit
             acc.show_url = self.bridge.login_url.emit
         if self.config.get("_warnings"):
             self.statusBar().showMessage(
