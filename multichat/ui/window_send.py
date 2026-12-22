@@ -5,6 +5,7 @@ typing, and sending. Mixed into MainWindow."""
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 from ..accounts import ApiError
 from ..chat import ChatMessage
@@ -32,9 +33,18 @@ def route_mentions(text: str, seen: dict[str, set[str]]) -> tuple[set[str], set[
     return targets, unknown
 
 
+@dataclass
+class Unsent:
+    """A typed text that platforms refused – sent again it only goes to those."""
+
+    gid: str  # the group it was typed in
+    text: str
+    keys: set[str]  # send targets that didn't get it
+
+
 class SendMixin:
-    """Sending part of MainWindow (expects target, input, send_btn, accounts, emotes and
-    the _native_* emote state from it)."""
+    """Sending part of MainWindow (expects target, input, send_btn, unsent_btn, accounts, emotes,
+    _send_choice, _unsent, _retry and the _native_* emote state from it)."""
 
     def mention(self, msg: ChatMessage) -> None:
         if self.target.isEnabled():
@@ -49,10 +59,39 @@ class SendMixin:
         return [(r.key(), r.platform, r.value(), display_name(r.platform)) for r in self.active_panel().all_rows()
                 if r.key() and self.accounts[r.platform].logged_in]
 
+    def _target_options(self) -> list[tuple[str, str, str, str]]:
+        """The send options the chosen target stands for: one channel, all of them ("All in this
+        group", data None), those a text still has to go to (a list) – or none while no target is
+        chosen (its data is None as well)."""
+        if self.target.currentIndex() < 0:
+            return []
+        target = self.target.currentData()
+        return [o for o in self._send_options()
+                if target is None or o[0] in (target if isinstance(target, list) else [target])]
+
+    def _target_chosen(self, _index: int) -> None:
+        """Chosen in the list or with "Mention" (_refresh_targets blocks the signals): stays this
+        group's target for the session."""
+        target, gid = self.target.currentData(), self.active_panel().gid
+        if self.target.currentIndex() < 0 or isinstance(target, list):
+            return
+        self._send_choice[gid] = target
+        if self._active_retry():
+            self._retry = None  # the text goes where the user wants it now
+            self._refresh_targets()
+
+    def _active_retry(self) -> Unsent | None:
+        """The refused text in the input line, while its group is the active one."""
+        return self._retry if self._retry and self._retry.gid == self.active_panel().gid else None
+
     def _refresh_targets(self) -> None:
+        """The active group's send targets with its own choice, at first all channels. A chosen
+        channel that is gone (logged out, renamed) leaves no target until it is back or another
+        one is chosen – the next message must not go to chats it wasn't meant for. While a refused
+        text is back in the input line, the target is where it is still missing."""
         if not hasattr(self, "target"):
             return
-        current = self.target.currentData()
+        choice = self._send_choice.get(self.active_panel().gid)
         self.target.blockSignals(True)
         self.target.clear()
         options = self._send_options()
@@ -60,10 +99,23 @@ class SendMixin:
             self.target.addItem(_("All in this group"), None)
         for key, _p, _c, label in options:
             self.target.addItem(label, key)
-        idx = self.target.findData(current)
-        if idx >= 0:
-            self.target.setCurrentIndex(idx)
+        self.target.setPlaceholderText(_("No target chosen") if options else "")  # shown at index -1
+        retry = self._active_retry()
+        if retry:
+            left = [o for o in options if o[0] in retry.keys]
+            if 1 < len(left) < len(options):
+                self.target.addItem(" + ".join(o[3] for o in left), [o[0] for o in left])
+                index = self.target.count() - 1
+            else:
+                index = 0 if len(left) > 1 else self.target.findData(left[0][0]) if left else -1
+        else:
+            index = 0 if choice is None else self.target.findData(choice)
+        self.target.setCurrentIndex(index)
         self.target.blockSignals(False)
+        waiting = self._next_unsent()
+        self.unsent_btn.setVisible(waiting is not None)
+        if waiting:
+            self.unsent_btn.setToolTip(_("Puts the text back once the input line is empty: {text}").format(text=waiting.text))
         logged = any(self.accounts[p].logged_in for p in KEYS)
         enabled = bool(options)
         for w in (self.target, self.input, self.send_btn):
@@ -79,19 +131,16 @@ class SendMixin:
     def _send_emotes(self) -> dict[str, str]:
         """Emotes for the suggestions: the ones usable in the chosen send target(s) – your
         Twitch emotes there, plus 7TV/BTTV/FFZ of the channel and global ones."""
-        target = self.target.currentData()
         out: dict[str, str] = {}
-        for key, platform, channel, _label in self._send_options():
-            if target in (None, key):
-                out.update(self.emotes.available(platform, channel))
-                out.update(self._native_emotes.get(key, {}))
+        for key, platform, channel, _label in self._target_options():
+            out.update(self.emotes.available(platform, channel))
+            out.update(self._native_emotes.get(key, {}))
         return out
 
     def _send_mentions(self) -> list[tuple[str, str]]:
         """(shown, name to mention) of the people who wrote in the chosen send target(s),
         whoever wrote last first – for the "@" suggestions. Without yourself."""
-        target = self.target.currentData()
-        keys = {key for key, _p, _c, _label in self._send_options() if target in (None, key)}
+        keys = {key for key, _p, _c, _label in self._target_options()}
         seen, names, out = set(), set(), []
         for m in reversed(self.messages.values()):
             if m.source not in keys or m.user == "?" or (m.event == "notice" and not m.parts and not m.user_id):
@@ -160,23 +209,29 @@ class SendMixin:
         text = self.input.text().strip()
         if not text:
             return
-        target = self.target.currentData()
-        options = [o for o in self._send_options() if target in (None, o[0])]
+        options = self._target_options()
         if not options:
+            self._refresh_targets()  # logged out in the background meanwhile
+            self.statusBar().showMessage(_("Choose where to send the message first") if self.target.count()
+                                         else self.input.placeholderText(), 8000)
             return
-        self.input.clear()
-        if target is None and len(options) > 1 and "@" in text:
+        gid, to_all, retry = self.active_panel().gid, self.target.currentData() is None, self._active_retry()
+        missing = retry.keys - {o[0] for o in options} if retry else None
+        if missing:  # e.g. logged out there: keeps waiting
+            self._unsent.append(Unsent(gid, text, missing))
+        self.input.clear()  # at once – if a platform refuses the text, it comes back (_send_failed)
+        if to_all and len(options) > 1 and "@" in text:
             # "All in this group" with "@name": only where the mentioned people are
             targets, unknown = route_mentions(text, self._mention_seen({o[0] for o in options}))
             listed = [o for o in options if get_platform(o[1]).lists_chatters]
             if unknown and listed:
                 self.run(self._mention_targets(unknown, listed),
-                         then=lambda found: self._send_routed(text, options, targets | found[0], found[1]),
-                         on_error=lambda: self._send_routed(text, options, targets, unknown), quiet=True)
+                         then=lambda found: self._send_routed(text, options, targets | found[0], found[1], gid),
+                         on_error=lambda: self._send_routed(text, options, targets, unknown, gid), quiet=True)
                 return
-            self._send_routed(text, options, targets, unknown)
+            self._send_routed(text, options, targets, unknown, gid)
             return
-        self._send_all(text, options)
+        self._send_all(text, options, gid)
 
     async def _mention_targets(self, unknown: set[str], listed: list) -> tuple[set[str], set[str]]:
         """Looks the mentions not in the history up in the chatter lists of the channels whose
@@ -192,16 +247,61 @@ class SendMixin:
                 left -= hits
         return found, left
 
-    def _send_routed(self, text: str, options: list, targets: set[str], unknown: set[str]) -> None:
+    def _send_routed(self, text: str, options: list, targets: set[str], unknown: set[str], gid: str) -> None:
         """Sends to the targets of the mentions – to all options if a mention is unknown
         (better everywhere than nowhere) or no mention matched."""
         routed = [o for o in options if o[0] in targets]
-        self._send_all(text, options if unknown or not routed else routed)
+        self._send_all(text, options if unknown or not routed else routed, gid)
 
-    def _send_all(self, text: str, options: list) -> None:
-        for _key, platform, channel, label in options:
+    def _send_all(self, text: str, options: list, gid: str | None = None) -> None:
+        """gid: the group the text was typed in – there it comes back if a platform refuses it."""
+        failed: list[str] = []
+
+        def sent(name: str) -> None:
+            if not failed:  # else the error stays readable
+                self.statusBar().showMessage(_("Sent to {platform}").format(platform=name) + " ✓", 6000)
+
+        def refused(key: str) -> None:
+            failed.append(key)
+            if gid is not None:
+                self._send_failed(gid, text, key)
+
+        for key, platform, channel, label in options:
             self.run(self.send_to(platform, channel, text),
-                     label=_("Sent to {platform}").format(platform=f"{label} · {channel}"))
+                     then=lambda _result, name=f"{label} · {channel}": sent(name),
+                     on_error=lambda key=key: refused(key))
+
+    def _send_failed(self, gid: str, text: str, key: str) -> None:
+        """A platform refused a typed text: back into the input line if that is empty and the
+        group still active – else it waits behind the "Not sent" button of its group."""
+        known = next((u for u in (self._retry, *self._unsent) if u and (u.gid, u.text) == (gid, text)), None)
+        if known:
+            known.keys.add(key)  # another platform refused it, too
+        else:
+            self._unsent.append(Unsent(gid, text, {key}))
+            if not self.input.text() and gid == self.active_panel().gid:
+                self._take_unsent()
+        self._refresh_targets()
+
+    def _next_unsent(self) -> Unsent | None:
+        gid = self.active_panel().gid
+        return next((u for u in self._unsent if u.gid == gid), None)
+
+    def _take_unsent(self) -> None:
+        """Puts the group's oldest refused text into the (empty) input line."""
+        unsent = self._next_unsent()
+        if unsent is None or self.input.text():
+            return
+        self._unsent.remove(unsent)
+        self._retry = unsent
+        self.input.setText(unsent.text)
+        self._refresh_targets()
+
+    def _input_changed(self, text: str) -> None:
+        self.unsent_btn.setEnabled(not text)
+        if not text and self._retry:  # sent or deleted: the group's own target counts again
+            self._retry = None
+            self._refresh_targets()
 
     async def send_to(self, platform: str, channel: str, text: str) -> None:
         try:

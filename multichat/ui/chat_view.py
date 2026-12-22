@@ -160,6 +160,7 @@ class ChatView(QTextBrowser):
         self.failed: OrderedDict[str, float] = OrderedDict()  # URL → time of the next attempt
         # image URL → what you type for this emote (tooltip); bounded like the image cache
         self.emote_codes: OrderedDict[str, str] = OrderedDict()
+        self._pressed: tuple[QUrl | None, QPoint] = (None, QPoint())  # name under the last left press, where
         self._shown_tip: str | None = None  # emote tooltip on screen now (shown on mouse move, without Qt's delay)
         self.viewport().setMouseTracking(True)  # mouse moves without a pressed button reach viewportEvent
         self._attempts: dict[str, int] = {}  # failed attempts in a row, for the URLs in `failed`
@@ -843,10 +844,34 @@ class ChatView(QTextBrowser):
         uid = self.cursorForPosition(pos).block().userState()
         return QUrl(f"msg:{uid}") if uid > 0 else None
 
+    def _note_press(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position().toPoint()
+            self._pressed = (self.message_at(pos), pos)
+
+    def mousePressEvent(self, event) -> None:
+        self._note_press(event)
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        self._note_press(event)  # Qt's name for a second press soon after the first: maybe on another name by now
+        super().mouseDoubleClickEvent(event)
+
     def mouseReleaseEvent(self, event) -> None:
-        target = self.message_at(event.position().toPoint()) if event.button() == Qt.MouseButton.LeftButton else None
+        """A click on a name counts for the message it was pressed on: the chat may have moved on
+        since, and the name now under the mouse may be somebody else's (→ timeout, ban)."""
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+        pos = event.position().toPoint()
+        (target, start), self._pressed = self._pressed, (None, pos)
+        released, moved_on = self.message_at(pos), self.message_at(start) != target
         super().mouseReleaseEvent(event)  # ends a selection drag; its anchorClicked isn't used
-        if target is not None:
+        if target is None:
+            return
+        still = (pos - start).manhattanLength() < QApplication.startDragDistance()
+        # the chat moving under a mouse held still also selects text – only a drag is a selection
+        if (still and (moved_on or released == target)) or (released == target and not self.textCursor().hasSelection()):
             self.name_clicked.emit(target)
 
     def emote_tip_at(self, pos) -> str | None:

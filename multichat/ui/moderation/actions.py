@@ -230,7 +230,8 @@ class ModActions(QObject):
     def _shortcut_target(self) -> ChatMessage | None:
         m = self.selected
         status = self.win.statusBar()
-        if m is None:
+        # only somebody whose group is on screen: its action bar shows who is selected
+        if m is None or not any(pn in self.win._visible_panels() for pn in self.win.panels_for(m)):
             status.showMessage(_("Select a user first (click the name)"), 5000)
             return None
         if not self.can_moderate(m):

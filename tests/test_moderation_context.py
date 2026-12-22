@@ -279,7 +279,7 @@ def test_shortcuts_need_a_selection_and_moderator_rights(monkeypatch):
 
     shown, done = [], []
     status = SimpleNamespace(showMessage=lambda text, _ms=0: shown.append(text))
-    win = SimpleNamespace(statusBar=lambda: status)
+    win = SimpleNamespace(statusBar=lambda: status, _visible_panels=lambda: ["group"], panels_for=lambda _m: ["group"])
     mod = ModActions.__new__(ModActions)  # no Qt object needed for these checks
     mod.win, mod.selected = win, None
     monkeypatch.setattr(ModActions, "moderate", lambda self, m, action, seconds=0: done.append((m.user, action, seconds)))

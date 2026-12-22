@@ -60,6 +60,7 @@ class _Window(SendMixin):
         self.target.addItem("All", None)
         self.messages = {i: m for i, m in enumerate(messages)}
         self.sent: list[str] = []
+        self._retry = None
 
         async def chatters_of(channel):
             if chatters_fail:
@@ -70,6 +71,12 @@ class _Window(SendMixin):
 
     def _send_options(self):
         return OPTIONS
+
+    def active_panel(self):
+        return SimpleNamespace(gid="g")
+
+    def statusBar(self):
+        return SimpleNamespace(showMessage=lambda *_args: None)
 
     async def send_to(self, platform, channel, text):
         self.sent.append(platform)
