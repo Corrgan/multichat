@@ -259,7 +259,8 @@ up to 5 options) and a **YouTube poll** (your live stream, up to 4 options) at t
 click there, MultiChat adds those votes (Twitch every 5 s, YouTube every 20 s – 5 quota units each),
 and the chat's `!1` … don't count on that platform, so nobody votes twice.
 If the platform refuses its poll, the bar says why and `!1` … count there; the announcement in each chat
-says how to vote there. **View → Twitch prediction …**
+says how to vote there. If the platform's poll ends first (Twitch: after 30 minutes at the latest), its votes
+stay and `!1` … count in that chat from then on; who voted in both is counted twice. **View → Twitch prediction …**
 starts a prediction in your channel; lock the bets, pick the winner or cancel it in the bar above the input.
 For both, log in to Twitch again once (two new permissions, see [docs/LOGIN.md](docs/LOGIN.md)).
 

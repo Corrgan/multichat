@@ -33,6 +33,7 @@ log = logging.getLogger("multichat")
 
 MAX_QUESTION, MAX_OPTION = 120, 40
 NATIVE_WAIT_S = 8  # a platform that hasn't answered by then gets no poll of its own (usually it takes a second or two)
+NATIVE_OVER = {"COMPLETED", "TERMINATED", "ARCHIVED", "CLOSED"}  # what Twitch and YouTube call an ended poll
 OVERLAY_EVERY_MS = 500  # the overlay box follows the votes at most twice a second
 
 
@@ -391,11 +392,25 @@ class PollMixin:
 
     def _read_native(self, poll: ChatPoll, platform: str, coro) -> None:
         def got(state) -> None:
-            _status, votes = state
+            status, votes = state
+            if platform in poll.over:  # an earlier read that took longer
+                return
             if votes and poll.set_native(platform, votes) and poll is self.poll:
                 self.poll_bar.show_poll(poll)
                 self._publish_poll()
+            if status.upper() in NATIVE_OVER and poll is self.poll and not poll.ended:
+                self._native_over(poll, platform)
         self.run(coro, then=got, quiet=True)
+
+    def _native_over(self, poll: ChatPoll, platform: str) -> None:
+        """The platform's own poll ended before this one (Twitch: after 30 minutes at the latest, or by
+        hand): nobody could vote there any more, so its chat's !1 … count from now on."""
+        poll.over.add(platform)
+        self._native.pop(platform, None)
+        self._poll_notes[platform] = _("The {platform} poll has ended, from now on !1, !2 … count in its chat").format(
+            platform=display_name(platform))
+        self.poll_bar.show_notes(self._poll_notes)
+        log.info("The %s poll ended before the chat poll", platform)
 
     def count_votes(self, batch) -> None:
         """Called with each batch of new messages."""
@@ -418,7 +433,7 @@ class PollMixin:
             return
         for platform in [p for p in poll.pending if time.monotonic() >= self._native_until[p]]:
             self._native_failed(poll, platform, _("no answer yet"))
-        for platform, ids in self._native.items():
+        for platform, ids in list(self._native.items()):  # an answer that says it is over takes it out
             self._native_wait[platform] -= 1
             if self._native_wait[platform] <= 0:
                 self._native_wait[platform] = self.accounts[platform].native_poll_every

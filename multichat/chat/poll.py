@@ -38,6 +38,7 @@ class ChatPoll:
         self.native: dict[str, list[int]] = {}
         # those that haven't answered yet → the chat's votes there until then: {(platform, voter): option}
         self.pending: dict[str, dict[tuple[str, str], int]] = {}
+        self.over: set[str] = set()  # platforms whose own poll ended first: its votes stay, the chat's !1 … count now
 
     def add_native(self, platform: str) -> None:
         """The platform is asked for a poll of its own: native_started or native_refused follows."""
@@ -79,7 +80,7 @@ class ChatPoll:
         if not 0 <= choice < len(self.options):
             return False
         key = (msg.platform, msg.user_id or msg.user.lower())
-        if msg.platform in self.native:
+        if msg.platform in self.native and msg.platform not in self.over:
             held = self.pending.get(msg.platform)
             if held is not None and (key in held or len(held) < MAX_VOTERS):
                 held[key] = choice

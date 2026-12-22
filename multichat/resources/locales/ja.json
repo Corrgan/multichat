@@ -294,6 +294,7 @@
   "Start poll": "投票を開始",
   "Viewers answer with !1, !2 … in the chat – on Twitch, Kick and YouTube at once. One vote per person, a later one replaces it. Counted in the channels of the active group.": "視聴者はチャットで !1、!2 … と答えます（Twitch・Kick・YouTube で同時に）。1人1票で、後の投票が前の投票を置き換えます。アクティブなグループのチャンネルで集計します。",
   "until I end it": "手動で終了するまで",
+  "The {platform} poll has ended, from now on !1, !2 … count in its chat": "{platform} の投票は終了しました。今後はそのチャットの !1、!2 … を集計します",
   "{n} min": "{n} 分",
   "{n} votes": "{n} 票",
   "{n} votes · answer with !1, !2 …": "{n} 票 · !1、!2 … で回答",

@@ -294,6 +294,7 @@
   "Start poll": "Iniciar encuesta",
   "Viewers answer with !1, !2 … in the chat – on Twitch, Kick and YouTube at once. One vote per person, a later one replaces it. Counted in the channels of the active group.": "Los espectadores responden con !1, !2 … en el chat, en Twitch, Kick y YouTube a la vez. Un voto por persona; uno posterior lo reemplaza. Se cuenta en los canales del grupo activo.",
   "until I end it": "hasta que la termine",
+  "The {platform} poll has ended, from now on !1, !2 … count in its chat": "La encuesta de {platform} ha terminado; desde ahora cuentan !1, !2 … en su chat",
   "{n} min": "{n} min",
   "{n} votes": "{n} votos",
   "{n} votes · answer with !1, !2 …": "{n} votos · responde con !1, !2 …",

@@ -446,3 +446,78 @@ def test_card_gone_while_its_vote_is_on_the_way(own, app, monkeypatch):
     _wait_for(app, lambda: "Voted for" in w.statusBar().currentMessage())
     app.processEvents()
     assert errors == [] and _shown_polls(w.panels[0]) == []
+
+
+@pytest.mark.parametrize(("platform", "name", "ids", "status"), [
+    ("twitch", "Twitch", "tp1", "COMPLETED"), ("twitch", "Twitch", "tp1", "TERMINATED"),
+    ("twitch", "Twitch", "tp1", "ARCHIVED"), ("youtube", "YouTube", ("chat1", "ym1"), "closed")])
+def test_platform_poll_that_ends_first_hands_over_to_the_chat(own, app, monkeypatch, platform, name, ids, status):
+    """Twitch polls end after 30 min at the latest: from then on nobody on Twitch could vote."""
+    w, account = own, own.accounts[platform]
+    votes, end = Answer(("ACTIVE" if platform == "twitch" else "active", [3, 1])), Answer((status, [9, 9]))
+    monkeypatch.setattr(account, "create_poll", Answer(ids))
+    monkeypatch.setattr(account, "poll_votes", votes)
+    monkeypatch.setattr(account, "end_poll", end)
+    w.start_poll(QUESTION, OPTIONS, 0, announce=True, natives={platform})
+    _wait_for(app, lambda: platform in w._native)
+
+    def read():
+        n = len(votes.calls)
+        w._native_wait[platform] = 1
+        w._poll_second()
+        _wait_for(app, lambda: len(votes.calls) > n)
+        for _ in range(10):
+            app.processEvents()
+
+    read()
+    w.chat(platform, "Viewer", "!2")
+    assert w.poll.counts == [3, 1] and not w.poll_bar.note.isVisibleTo(w)
+    votes.given = (status, [4, 1] if platform == "twitch" else [])  # YouTube: only that it is over
+    read()
+    _wait_for(app, lambda: w.poll_bar.note.isVisibleTo(w))
+    assert name in w.poll_bar.note.text() and "!1, !2" in w.poll_bar.note.text()
+    final = [4, 1] if platform == "twitch" else [3, 1]
+    assert w.poll.counts == final
+    w.chat(platform, "Viewer", "!2")
+    w.chat(platform, "Viewer", "!1")
+    w.chat("kick", "Viewer", "!2")
+    assert w.poll.counts == [final[0] + 1, final[1] + 1] and w.poll.total == sum(final) + 2
+    n = len(votes.calls)
+    for _ in range(30):
+        w._poll_second()
+    assert len(votes.calls) == n and not w.poll.ended
+    w.end_poll()
+    _wait_for(app, lambda: any("Poll ended" in text for _p, text in w.sent))
+    assert not end.calls and w.poll.counts == [final[0] + 1, final[1] + 1]  # it is over there already
+
+
+@pytest.mark.parametrize("status", ["", "INVALID", "ACTIVE"])
+def test_platform_poll_with_an_unclear_status_goes_on(own, app, monkeypatch, status):
+    w, account, votes = own, own.accounts["twitch"], Answer((status, []))
+    monkeypatch.setattr(account, "create_poll", Answer("tp1"))
+    monkeypatch.setattr(account, "poll_votes", votes)
+    monkeypatch.setattr(account, "end_poll", Answer(("TERMINATED", [2, 0])))
+    w.start_poll(QUESTION, OPTIONS, 0, announce=False, natives={"twitch"})
+    _wait_for(app, lambda: "twitch" in w._native)
+    w._native_wait["twitch"] = 1
+    w._poll_second()
+    _wait_for(app, lambda: votes.calls)
+    for _ in range(20):
+        app.processEvents()
+    w.chat("twitch", "Viewer", "!2")
+    assert "twitch" in w._native and w.poll.total == 0
+    w.end_poll()
+    _wait_for(app, lambda: w.poll.counts == [2, 0])
+
+
+def test_platform_poll_over_while_all_are_read(own, at_once, monkeypatch):
+    """The answer may be there before the loop over the platforms goes on."""
+    w = own
+    for platform, ids, status in (("twitch", "tp1", "COMPLETED"), ("youtube", ("chat1", "ym1"), "closed")):
+        monkeypatch.setattr(w.accounts[platform], "create_poll", Answer(ids))
+        monkeypatch.setattr(w.accounts[platform], "poll_votes", Answer((status, [2, 1])))
+    w.start_poll(QUESTION, OPTIONS, 0, announce=False, natives={"twitch", "youtube"})
+    w._native_wait = dict.fromkeys(w._native, 1)
+    w._poll_second()
+    assert not w._native and w.poll.counts == [4, 2] and w.poll.over == {"twitch", "youtube"}
+    w.end_poll()

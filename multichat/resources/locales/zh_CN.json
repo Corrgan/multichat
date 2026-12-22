@@ -294,6 +294,7 @@
   "Start poll": "开始投票",
   "Viewers answer with !1, !2 … in the chat – on Twitch, Kick and YouTube at once. One vote per person, a later one replaces it. Counted in the channels of the active group.": "观众在聊天中用 !1、!2 … 作答——同时适用于 Twitch、Kick 和 YouTube。每人一票，之后的投票会替换之前的。统计当前分组的频道。",
   "until I end it": "直到我结束",
+  "The {platform} poll has ended, from now on !1, !2 … count in its chat": "{platform} 投票已结束，从现在起其聊天中的 !1、!2 … 计入",
   "{n} min": "{n} 分钟",
   "{n} votes": "{n} 票",
   "{n} votes · answer with !1, !2 …": "{n} 票 · 用 !1、!2 … 作答",
