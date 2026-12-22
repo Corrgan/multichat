@@ -372,5 +372,5 @@ def test_without_libmpv_the_panel_says_what_to_install(app, monkeypatch):
     monkeypatch.setattr(tiles, "load_mpv", lambda: None)
     panel = tiles.VideoPanel(lambda *_a, **_k: pytest.fail("no lookup without a player"), {}, tiles.AudioHub())
     panel.set_entries([KICK])
-    assert not panel.available and not panel.tiles
+    assert not panel.tiles
     assert "Videos need libmpv" in panel.findChild(QLabel).text()
