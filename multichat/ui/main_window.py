@@ -174,6 +174,7 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._render_step_timer.timeout.connect(self._render_step)
 
         self.mod = ModActions(self, ModNotes(CONF_DIR / "modnotes.json"))
+        self.chat_log = ChatLog()  # View → Save chat log (off unless switched on); before apply_config()
         self._build_ui()
         self._build_menus()
         self.apply_config()
@@ -190,7 +191,6 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
             )
         self._msg_count = 0
         self.first_chatters = FirstChatters()  # first message of Kick/YouTube chatters this session
-        self.chat_log = ChatLog()  # View → Save chat log (off unless switched on)
         self.watchdog = Watchdog(self, self._perf_stats)
         self.live_watch = LiveWatch(self)  # which entered channels are live – dots on rows and tabs
         self.live_watch.changed.connect(self._live_changed)
