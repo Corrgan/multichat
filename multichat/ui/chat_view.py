@@ -143,7 +143,8 @@ class ChatView(ChatSurface):
         self.keywords: re.Pattern | None = None  # highlight words, see set_keywords()
         self.max_animated = MAX_ANIMATED  # 0 with View → Low resources (emotes stay on their first frame)
         self._icons: dict = {}
-        self._apply_style()
+        self.setStyleSheet(f"QListView {{ background:{CHAT_BG}; color:{TEXT_COLOR}; border:none; }}")
+        self._apply_font()
         self._images = ImageTransfers(self, max_active=MAX_IMAGE_ACTIVE, max_waiting=MAX_IMAGE_WAITING,
                                       max_bytes=MAX_IMAGE_BYTES, user_agent=BROWSER_UA)
         self.nam = self._images.nam
@@ -681,10 +682,10 @@ class ChatView(ChatSurface):
         return self.emote_codes.get(address) or BADGES.get(address, "")
 
     # ---- Font size and selection ----------------------------------------- #
-    def _apply_style(self) -> None:
-        self.setStyleSheet(
-            f"QListView {{ background:{CHAT_BG}; color:{TEXT_COLOR}; font-size:{self.font_px}px; border:none; }}"
-        )
+    def _apply_font(self) -> None:
+        font = self.font()  # not with the style sheet: Qt takes 3 ms to apply one
+        font.setPixelSize(self.font_px)
+        self.setFont(font)
         self.restyle()
 
     def set_font_px(self, px: int) -> None:
@@ -701,7 +702,7 @@ class ChatView(ChatSurface):
         self.cache.clear()
         self._stopped.clear()
         self._deferred.clear()  # whatever is still wanted is asked for again
-        self._apply_style()
+        self._apply_font()
 
     # The name links are all just "msg:" – the line itself knows its message.
     def message_at(self, pos) -> QUrl | None:

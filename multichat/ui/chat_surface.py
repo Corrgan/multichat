@@ -23,7 +23,6 @@ from PyQt6.QtCore import (
     QAbstractListModel,
     QCoreApplication,
     QEvent,
-    QMimeData,
     QModelIndex,
     QObject,
     QPoint,
@@ -62,7 +61,7 @@ from PyQt6.QtWidgets import (
     QStyleOption,
 )
 
-from .copytext import PICTURES, chat_mime, line_text
+from .copytext import PICTURES, ChatMime, line_text
 
 log = logging.getLogger("multichat")
 
@@ -248,6 +247,7 @@ class ChatSurface(QListView):
         self._on_screen: dict[Row, tuple[int, int]] | None = None  # row → (y, version) at the last repaint
         self._repaint_pending = True
         self._place_before_paint = False  # the old picture would be wrong (another size)
+        self._keep_pixels = False  # until the lines are placed: the old picture cannot be painted any more
         self._deadline = inf
         self._unmeasured = 0  # rows from the end known to be laid out for the present width
         self._internal = 0  # the scroll bar is moved by the view, not by the user
@@ -305,7 +305,7 @@ class ChatSurface(QListView):
         self._zoom.stop()
 
     def restyle(self) -> None:
-        """Font or colours changed: every line is rendered again."""
+        """Another font: every line is rendered again."""
         self.ensurePolished()
         self._font = self.font()
         metrics = QFontMetricsF(self._font)
@@ -317,6 +317,7 @@ class ChatSurface(QListView):
         for row in self.rows:
             self._outdate(row)
         self._tops_known = None
+        self._keep_pixels = True
         self._changed()
 
     # ---- content ------------------------------------------------------------ #
@@ -399,7 +400,8 @@ class ChatSurface(QListView):
 
     def _text(self, row: Row) -> str:
         if row.text is None:
-            self._build(row)
+            self._read(row, self._markup(row))  # not laid out for it, that takes as long again
+            row.doc = None
         return row.text or ""
 
     def spoken(self, row: Row) -> str:
@@ -503,7 +505,7 @@ class ChatSurface(QListView):
             shown = self._from_end() if self.follow or self._reading is None else self._from_reading()
         self._shown = shown
         self._picture = [(row, y, row.doc, row.height, row.bg) for row, y in shown]
-        self._place_before_paint = False
+        self._place_before_paint = self._keep_pixels = False
         self._turns.placed(self)
         if self.follow:
             self._reading = None
@@ -700,6 +702,8 @@ class ChatSurface(QListView):
 
     # ---- painting --------------------------------------------------------------- #
     def paintEvent(self, event) -> None:
+        if self._keep_pixels and not self._place_before_paint:
+            return
         # An exception that leaves this method ends the program, and none may take the other lines with it.
         painter = QPainter(self.viewport())
         try:
@@ -962,7 +966,7 @@ class ChatSurface(QListView):
             self._selection, self._focused_link = selection, link
             self.viewport().update()
 
-    def createMimeDataFromSelection(self) -> QMimeData | None:
+    def createMimeDataFromSelection(self) -> ChatMime | None:
         selection = self._selected()
         if selection is None:
             return None
@@ -974,12 +978,14 @@ class ChatSurface(QListView):
             if not whole and row.doc is None:
                 self._build(row)  # a part of a line is cut out of its document
             parts.append((row, start if row is first else 0, end if row is last else None))
-        return chat_mime(parts, self.picture_name)
+        return ChatMime(parts, self.picture_name)
 
     def copy(self) -> None:
         data = self.createMimeDataFromSelection()
         if data is not None:
             QApplication.clipboard().setMimeData(data)
+            # soon, but not in the same moment: the names of emotes may be forgotten later
+            QTimer.singleShot(50, lambda: None if sip.isdeleted(data) else data.text())
 
     def _offer_selection(self) -> None:
         """Marked text can be pasted with the middle mouse button (Linux)."""

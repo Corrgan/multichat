@@ -4,7 +4,7 @@ clicks on names while the chat moves, the send target and texts that could not b
 import asyncio
 
 import pytest
-from chat_lines import place_of
+from chat_lines import drawn, place_of
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtTest import QTest
@@ -119,7 +119,7 @@ def chat(app):
     v.show()
     v.msgs = [ChatMessage("twitch", "c", f"user{i:03d}", f"text number {i}") for i in range(60)]
     v.append_many(v.items(v.msgs))
-    app.processEvents()
+    drawn(v)
     v.hits = []
     v.name_clicked.connect(lambda url: v.hits.append(int(url.path())))
     yield v
@@ -153,7 +153,7 @@ def test_click_counts_for_the_name_that_was_pressed(chat, app, lines, jitter):
     pos = _name_pos(v, pressed)
     _press(v, pos)
     v.append_many(v.items([ChatMessage("twitch", "c", f"later{i}", "text") for i in range(lines)]))
-    app.processEvents()
+    drawn(v)
     assert v.message_at(pos).path() != str(pressed.uid)
     pos += QPoint(jitter, 0)
     if jitter:
@@ -188,7 +188,7 @@ def test_double_click_counts_for_the_name_under_each_press(chat, app):
 
     def more():
         v.append_many(v.items([ChatMessage("twitch", "c", "later", "text")]))
-        app.processEvents()
+        drawn(v)
 
     pos = _name_pos(v, v.msgs[-4])
     QTest.mouseClick(v.viewport(), Qt.MouseButton.LeftButton, pos=pos)
@@ -208,13 +208,13 @@ def test_click_on_a_line_that_is_gone_selects_nobody(window, app):
     for i in range(3):
         w.add_message(ChatMessage("twitch", "chan", f"user{i}", "hi", user_id=str(i), source="twitch:chan"))
     w._flush_messages()
-    app.processEvents()
+    drawn(w.view)
     pos = _name_pos(w.view, list(w.messages.values())[1])
     _press(w.view, pos)
     w.clear_chat()
     w.add_message(ChatMessage("twitch", "chan", "other", "hi", user_id="9", source="twitch:chan"))
     w._flush_messages()
-    app.processEvents()
+    drawn(w.view)
     _release(w.view, pos)
     assert w.mod.selected is None
 

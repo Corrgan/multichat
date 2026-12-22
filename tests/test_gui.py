@@ -181,7 +181,7 @@ def test_font_size(window):
     w.add_message(ChatMessage("twitch", "chan", "Alice", "hello"))
     w._flush_messages()
     w.change_font(2)
-    assert w.view.font_px == 16 and w.config["chat_font"] == 16 and "font-size:16px" in w.view.styleSheet()
+    assert w.view.font_px == 16 and w.config["chat_font"] == 16 and w.view.font().pixelSize() == 16
     assert w.view.emote_h > 22
     for _ in range(100):
         w.change_font(2)
