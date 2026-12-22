@@ -297,6 +297,8 @@
   "{n} min": "{n} Min.",
   "{n} votes": "{n} Stimmen",
   "{n} votes · answer with !1, !2 …": "{n} Stimmen · antworte mit !1, !2 …",
+  "no answer yet": "noch keine Antwort",
+  "No {platform} poll, !1, !2 … count in its chat: {error}": "Keine {platform}-Umfrage, in diesem Chat zählen !1, !2 …: {error}",
   "A prediction is running – end it first.": "Eine Vorhersage läuft – beende sie zuerst.",
   "Also as a Twitch poll (your channel, up to 5 options)": "Auch als Twitch-Umfrage (dein Kanal, bis 5 Optionen)",
   "Also as a YouTube poll (your live stream, up to 4 options)": "Auch als YouTube-Umfrage (dein Livestream, bis 4 Optionen)",

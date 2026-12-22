@@ -1053,8 +1053,9 @@ def test_poll_with_twitch_and_youtube_polls_alongside(window, app, monkeypatch):
     monkeypatch.setattr(w, "_send_all", lambda text, options: sent.append((options[0][1], text)))
     assert w._native_reasons() == {"twitch": "", "youtube": ""}
     w.start_poll("Next game?", ["WoW", "Werkstatt"], 0, announce=True, natives={"twitch", "youtube"})
-    assert sent == [("twitch", "Poll: Next game? – WoW / Werkstatt"), ("kick", "Poll: Next game? – !1 WoW / !2 Werkstatt")]
     _wait(app, lambda: set(w._native) == {"twitch", "youtube"})
+    # Twitch's once its poll has started
+    assert sent == [("kick", "Poll: Next game? – !1 WoW / !2 Werkstatt"), ("twitch", "Poll: Next game? – WoW / Werkstatt")]
     assert calls[0] == ("twitch", "create_poll", ("Next game?", ["WoW", "Werkstatt"], 1800))
     for chan, platform, user in (("corrgan", "twitch", "T"), ("corrgan", "kick", "K")):
         m = ChatMessage(platform, chan, user, "!2", user_id=user)

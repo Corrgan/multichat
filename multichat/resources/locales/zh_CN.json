@@ -297,6 +297,8 @@
   "{n} min": "{n} 分钟",
   "{n} votes": "{n} 票",
   "{n} votes · answer with !1, !2 …": "{n} 票 · 用 !1、!2 … 作答",
+  "no answer yet": "尚无响应",
+  "No {platform} poll, !1, !2 … count in its chat: {error}": "没有 {platform} 投票，其聊天中的 !1、!2 … 计入：{error}",
   "A prediction is running – end it first.": "已有预测进行中——请先结束它。",
   "Also as a Twitch poll (your channel, up to 5 options)": "同时作为 Twitch 投票（你的频道，最多 5 个选项）",
   "Also as a YouTube poll (your live stream, up to 4 options)": "同时作为 YouTube 投票（你的直播，最多 4 个选项）",

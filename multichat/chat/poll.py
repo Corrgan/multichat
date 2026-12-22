@@ -36,9 +36,22 @@ class ChatPoll:
         # the platforms' own polls running alongside ("twitch", "youtube" → votes per option);
         # there the chat's !1 … don't count, so nobody votes twice
         self.native: dict[str, list[int]] = {}
+        # those that haven't answered yet → the chat's votes there until then: {(platform, voter): option}
+        self.pending: dict[str, dict[tuple[str, str], int]] = {}
 
     def add_native(self, platform: str) -> None:
+        """The platform is asked for a poll of its own: native_started or native_refused follows."""
         self.native[platform] = [0] * len(self.options)
+        self.pending[platform] = {}
+
+    def native_started(self, platform: str) -> None:
+        self.pending.pop(platform, None)
+
+    def native_refused(self, platform: str) -> None:
+        """No poll there: the chat's !1 … count, also those from before the answer."""
+        self.native.pop(platform, None)
+        for key, choice in self.pending.pop(platform, {}).items():
+            self._count(key, choice)
 
     def set_native(self, platform: str, votes: list[int]) -> bool:
         """The latest votes of a platform's own poll. True if they changed."""
@@ -57,7 +70,7 @@ class ChatPoll:
         # "notice" with a real sender is a chat message with a label (reply, first message, highlighted …);
         # alerts (bits, subs …) and the platforms' own lines (no user ID) are no votes
         if (self.ended or (msg.event and msg.event != "notice") or (msg.event and not msg.user_id)
-                or msg.source not in self.sources or msg.platform in self.native):
+                or msg.source not in self.sources):
             return False
         m = _VOTE.match(msg.text or "")
         if not m:
@@ -66,15 +79,23 @@ class ChatPoll:
         if not 0 <= choice < len(self.options):
             return False
         key = (msg.platform, msg.user_id or msg.user.lower())
-        old = self.votes.get(key)
+        if msg.platform in self.native:
+            held = self.pending.get(msg.platform)
+            if held is not None and (key in held or len(held) < MAX_VOTERS):
+                held[key] = choice
+            return False
+        return self._count(key, choice)
+
+    def _count(self, key: tuple[str, str], choice: int) -> bool:
+        platform, old = key[0], self.votes.get(key)
         if old == choice or (old is None and len(self.votes) >= MAX_VOTERS):
             return False
         if old is not None:
             self.chat_counts[old] -= 1
-            self.per_platform[msg.platform][old] -= 1
+            self.per_platform[platform][old] -= 1
         self.votes[key] = choice
         self.chat_counts[choice] += 1
-        self.per_platform.setdefault(msg.platform, [0] * len(self.options))[choice] += 1
+        self.per_platform.setdefault(platform, [0] * len(self.options))[choice] += 1
         return True
 
     @property

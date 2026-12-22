@@ -257,7 +257,9 @@ MultiChat can announce the poll and its result in the chats.
 With your own channel in the group, the poll can also run as a **Twitch poll** (affiliates and partners,
 up to 5 options) and a **YouTube poll** (your live stream, up to 4 options) at the same time: viewers
 click there, MultiChat adds those votes (Twitch every 5 s, YouTube every 20 s – 5 quota units each),
-and the chat's `!1` … don't count on that platform, so nobody votes twice. **View → Twitch prediction …**
+and the chat's `!1` … don't count on that platform, so nobody votes twice.
+If the platform refuses its poll, the bar says why and `!1` … count there; the announcement in each chat
+says how to vote there. **View → Twitch prediction …**
 starts a prediction in your channel; lock the bets, pick the winner or cancel it in the bar above the input.
 For both, log in to Twitch again once (two new permissions, see [docs/LOGIN.md](docs/LOGIN.md)).
 
