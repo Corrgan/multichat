@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__ as APP_VERSION
 from ..accounts import SecretStore
-from ..accounts.store import choose_backend
+from ..accounts.store import KeyringThread, choose_backend
 from ..accounts.web import WebLogins
 from ..chat import EmoteStore
 from ..chat.chat_log import CHATLOG_DIR, KEEP_DAYS, ChatLog
@@ -86,6 +86,7 @@ from .window_sidebar import SidebarMixin
 log = logging.getLogger("multichat")
 
 
+CLOSE_WAIT = 5  # s the closing window waits for token renewals and then for the keyring
 MAX_INPUT = 500  # longest message the platforms accept
 MAX_OPEN_GROUPS = 30  # open groups the incoming mailbox is sized for (more groups can exist, only these are tabs)
 
@@ -140,20 +141,28 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         self._closing = False
         self.session = asyncio.run_coroutine_threadsafe(self._make_session(), self.loop).result()
 
-        backend, files = choose_backend(CONF_DIR)
-        store = SecretStore("tokens", backend, files)
-        self.apps = SecretStore("apps", backend, files)  # client IDs and secrets of the developer apps
+        # Only this thread uses the keyring. The start has to wait for what is in it (as long as it asks
+        # to be unlocked), the running window never does.
+        self.keyring = KeyringThread()
+
+        def open_stores() -> list[SecretStore]:
+            backend, files = choose_backend(CONF_DIR)
+            return [SecretStore(key, backend, files, self.keyring) for key in ("tokens", "apps", "web", "translate")]
+
+        self.stores = self.keyring.submit(open_stores).result()
+        store, self.apps, web, translate = self.stores  # apps: client IDs and secrets of the developer apps
         if self.config.pop("apps", None):  # older versions kept them in config.json
             legacy = load_config_apps()
             if legacy and not self.apps.all():
                 self.apps.replace_all(legacy)
+                self.apps.saved().result()  # before they leave the settings
             save_config(self.config)
-        log.info("Secrets: stored in %s", backend.name)
+        log.info("Secrets: stored in %s", store.backend_name)
         args = (store, self.app_creds, lambda: self.session)
         self.accounts = {p.key: p.runtime().Account(*args) for p in all_platforms()}
         # website logins taken over from a browser, to vote in other channels (off by default, ui/vote.py)
-        self.web = WebLogins(SecretStore("web", backend, files), lambda: self.session)
-        self.translations = Translations(self, SecretStore("translate", backend, files))  # DeepL key
+        self.web = WebLogins(web, lambda: self.session)
+        self.translations = Translations(self, translate)  # DeepL key
         self.overlay = OverlayServer(self.loop)
         qt_formats = {bytes(f).decode().lower() for f in QImageReader.supportedImageFormats()}
         # gif before png: 7TV only offers GIF (not PNG) for animated emotes when WebP is unavailable
@@ -541,6 +550,14 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         except RuntimeError:  # window already closed – nobody left to tell
             pass
 
+    def _when_saved(self, store: SecretStore, then) -> None:
+        """then(whether the store's last change was saved) – at once, or when the keyring has answered."""
+        saved = store.saved()
+        if saved.done():
+            then(saved.result())
+        else:
+            saved.add_done_callback(lambda f: self._deliver(then, None, None, "saving", f, True))
+
     def _on_result(self, meta, fut) -> None:
         if self._closing:
             return
@@ -761,6 +778,12 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
             log.exception("%s: could not persist logout", platform)
         self.refresh_accounts()
         self.mod.account_changed(platform)
+        if saved:  # or on its way to the keyring
+            self._when_saved(self.accounts[platform].store, lambda ok: self._logged_out(platform, ok))
+        else:
+            self._logged_out(platform, False)
+
+    def _logged_out(self, platform: str, saved: bool) -> None:
         if saved:
             self.statusBar().showMessage(_("Logged out of {platform}").format(platform=display_name(platform)), 5000)
         else:
@@ -830,8 +853,10 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
             languages, key = dlg.values()
             self.config["translate_languages"] = languages
             self.save_config()
-            if key != t.key and not t.set_key(key):
-                self.statusBar().showMessage(_("Could not save the DeepL key"), 10000)
+            if key != t.key:
+                t.set_key(key)
+                self._when_saved(t.store, lambda ok: ok or self.statusBar().showMessage(
+                    _("Could not save the DeepL key"), 10000))
 
     def edit_apps(self) -> None:
         dlg = AppsDialog(self, self.apps.all())
@@ -901,23 +926,35 @@ class MainWindow(GroupsMixin, SidebarMixin, FollowsMixin, ConnectionsMixin, Mess
         async def shutdown() -> None:
             # This event loop belongs exclusively to this window. Finish cancellation
             # before closing its HTTP session/loop, including pending account queries.
-            tasks = asyncio.all_tasks() - {asyncio.current_task()}
+            # A token renewal is finished first: the platform may have swapped the refresh token.
+            busy = {task for acc in self.accounts.values() for task in acc.busy}
+            tasks = asyncio.all_tasks() - {asyncio.current_task()} - busy
             for task in tasks:
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
+            if busy:
+                _done, late = await asyncio.wait(busy, timeout=CLOSE_WAIT)
+                for task in late:
+                    task.cancel()
+                await asyncio.gather(*late, return_exceptions=True)
             await self.overlay.stop()
             await self.session.close()
             await self.loop.shutdown_asyncgens()
 
         try:
-            asyncio.run_coroutine_threadsafe(shutdown(), self.loop).result(3)
+            wait = CLOSE_WAIT if any(acc.busy for acc in self.accounts.values()) else 0
+            asyncio.run_coroutine_threadsafe(shutdown(), self.loop).result(3 + wait)
         except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
             pass
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._loop_thread.join(timeout=1)
         if not self._loop_thread.is_alive():
             self.loop.close()
+        end = time.monotonic() + CLOSE_WAIT
+        for store in self.stores:
+            store.close(max(0.0, end - time.monotonic()))
+        self.keyring.stop()
         super().closeEvent(event)
 
 

@@ -182,7 +182,8 @@ class Account:
         self.show_url: Callable[[str], None] | None = None
         # runs revoke(tokens) in the background after a logout (set by the UI)
         self.revoke_later: Callable[[dict], None] | None = None
-        self._busy: set[asyncio.Task] = set()  # work a new login waits for (see login)
+        # renewals and revocations under way: a new login and the closing window wait for them
+        self.busy: set[asyncio.Task] = set()
         # called when the platform ended the login (refresh token rejected), not on logout() (set by the UI)
         self.on_lost: Callable[[], None] | None = None
         # called with a text when the login could not be renewed but stays (set by the UI)
@@ -234,7 +235,8 @@ class Account:
     async def revoke(self, tokens: dict) -> None:
         """Best effort – never raises: the login is already gone here."""
         task = asyncio.current_task()
-        self._busy.add(task)
+        own = task not in self.busy  # else part of a renewal
+        self.busy.add(task)
         try:
             for request in self._revocations(tokens):
                 async with self.session.post(self.revoke_url, timeout=aiohttp.ClientTimeout(total=REVOKE_TIMEOUT),
@@ -243,7 +245,8 @@ class Account:
         except Exception as e:  # noqa: BLE001
             log.info("%s: the token could not be revoked at the platform: %s", self.name, e or type(e).__name__)
         finally:
-            self._busy.discard(task)
+            if own:
+                self.busy.discard(task)
 
     def extra_headers(self) -> dict:
         return {}
@@ -269,8 +272,8 @@ class Account:
             params.update(code_challenge=challenge, code_challenge_method="S256")
 
         await _take_over_login()
-        if self._busy:  # Google revokes per user and app – a late one would end the new login, too
-            await asyncio.wait(set(self._busy), timeout=2 * REVOKE_TIMEOUT + 1)
+        if self.busy:  # Google revokes per user and app – a late one would end the new login, too
+            await asyncio.wait(set(self.busy), timeout=2 * REVOKE_TIMEOUT + 1)
         with self._state_lock:
             self.session_gen += 1
             gen = self.session_gen
@@ -374,6 +377,20 @@ class Account:
         return out
 
     async def _refresh(self, stale_token: str | None = None) -> None:
+        """Renews the access token in a task of its own: the platform may have swapped the refresh
+        token already, so its answer is stored even if the request that needs it is cancelled."""
+        task = asyncio.ensure_future(self._renew(stale_token))
+        self.busy.add(task)
+
+        def done(task: asyncio.Task) -> None:
+            self.busy.discard(task)
+            if not task.cancelled():
+                task.exception()  # seen, also when nobody waits any more
+
+        task.add_done_callback(done)
+        await asyncio.shield(task)
+
+    async def _renew(self, stale_token: str | None) -> None:
         """Renews the access token. Several requests may need this at the same time; the
         platforms rotate refresh tokens, so only one refresh may run – the others reuse it."""
         if self._refresh_lock is None:
@@ -415,7 +432,8 @@ class Account:
                 self._renewal_failed(e)
                 raise
             with self._state_lock:
-                discarded = gen != self.session_gen or self.tokens.get("refresh_token") != rt
+                # not by session_gen: a new login that is only being tried leaves the stored one valid
+                discarded = self.tokens.get("refresh_token") != rt
                 if not discarded:
                     self.store.update(self.platform, **new)
                 logged_in = self.logged_in
