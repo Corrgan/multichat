@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QCheckBox, QMessageBox, QTabBar
 
@@ -342,12 +342,15 @@ class GroupsMixin:
         active = self.active_panel()
         shown = self._side_panels()
         for panel in self.panels:
-            if panel is active and panel.isHidden() and not self.side_by_side:
+            sized = panel is active and panel.isHidden() and not self.side_by_side
+            if sized:
                 # the splitter keeps hidden groups at their minimum width and corrects that only after they are
                 # shown: a full chat would be laid out twice (~40 + 55 ms)
                 panel.setGeometry(self.side.contentsRect())
                 panel.split.refresh()  # shown for the first time: without the handle of a hidden video area
             panel.setVisible(panel in shown if self.side_by_side else panel is active)
+            if sized:  # else the splitter takes it for the group's own wish: a larger share side by side
+                panel.setAttribute(Qt.WidgetAttribute.WA_Resized, False)
         self._active_changed()
 
     def _focus_changed(self, _old, new) -> None:

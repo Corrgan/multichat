@@ -115,6 +115,21 @@ def test_side_by_side_lays_out_once_and_keeps_dragged_widths(window, app, widths
     assert widths == [(active.view, active.view.viewport().width())]
 
 
+def test_being_shown_as_a_tab_does_not_make_a_group_wider_side_by_side(window, app):
+    w = window
+    fourth = w.add_group()
+    for i in (1, 3, 0):  # one that was there from the start, a new one; the third is never shown
+        w.tabs.setCurrentIndex(i)
+        QTest.qWait(30)
+    w.resize(1900, 700)
+    w.side_action.trigger()
+    for panel in (w.panels[1], w.panels[2], fourth):
+        panel.tick.click()
+        QTest.qWait(30)
+    sizes = w.side.sizes()[1:]
+    assert max(sizes) - min(sizes) <= 1, sizes
+
+
 # ---- the history follows the channels --------------------------------------- #
 def full_recount(w):
     log = MessageLog(w.message_log.per_group)
