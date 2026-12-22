@@ -65,10 +65,15 @@ def _cfg(page: str, key: str) -> str | None:
 _SHAPE_ERRORS = (KeyError, IndexError, TypeError, AttributeError, ValueError, OverflowError)
 
 
+_KINDS = ("invalidationContinuationData", "timedContinuationData", "reloadContinuationData")
+# continuations of a recording (pytchat knows the same two): the live chat is over
+_REPLAY = ("liveChatReplayContinuationData", "playerSeekContinuationData")
+
+
 def _continuation(conts: list) -> tuple[str, float]:
     """→ (token, seconds to wait) from a `continuations` list."""
     for c in conts or []:
-        for kind in ("invalidationContinuationData", "timedContinuationData", "reloadContinuationData"):
+        for kind in _KINDS:
             data = c.get(kind)
             if data and data.get("continuation"):
                 try:
@@ -76,6 +81,8 @@ def _continuation(conts: list) -> tuple[str, float]:
                 except (TypeError, ValueError):
                     wait = 5.0
                 return str(data["continuation"]), wait
+    if any(c and not any(k in c for k in _KINDS + _REPLAY) for c in conts or []):  # there is more, but under a name we don't know
+        raise InnertubeError(f"unknown continuation: {', '.join(k for c in conts for k in c)[:200]}")
     raise ChatEnded
 
 

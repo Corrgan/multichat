@@ -202,3 +202,24 @@ def test_pytchat_that_never_answers_does_not_reset_the_delays(monkeypatch):
         is_alive=lambda: False, terminate=lambda: None))
     _ids, statuses, waits = read(monkeypatch, VID, rounds=3)
     assert waits == [15, 30, 60] and not any(s.startswith("connected") for s in statuses)
+
+
+def test_unknown_continuation_switches_to_pytchat(monkeypatch):
+    renamed = [{"newKindContinuationData": {"continuation": "B"}}]
+    starts = fake_pytchat(monkeypatch, "m1", "m2")
+    poll = {"continuationContents": {"liveChatContinuation": {"continuations": renamed}}}
+    requests = fake_youtube(monkeypatch, [chat_page("m1")], [poll] * 9)
+    ids, statuses, _waits = read(monkeypatch, "@examplechannel")
+    assert len(starts) == 1 and requests == ["page"] + ["poll"] * 5  # tried a few times, as for any odd answer
+    assert ids == ["m1", "m2"] and "live: Title" in statuses
+    fake_youtube(monkeypatch, [chat_page("m3", continuations=renamed)])  # already on the page
+    read(monkeypatch, "@examplechannel")
+    assert len(starts) == 2
+
+
+@pytest.mark.parametrize("conts", [None, [], [{}], [{"timedContinuationData": {}}],
+                                   [{"playerSeekContinuationData": {"continuation": "x"}}],
+                                   [{"liveChatReplayContinuationData": {"continuation": "x"}}]])
+def test_no_continuation_or_a_recording_is_the_end(conts):
+    with pytest.raises(it.ChatEnded):
+        it._continuation(conts)
