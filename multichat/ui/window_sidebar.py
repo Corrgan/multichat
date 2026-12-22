@@ -171,9 +171,21 @@ class SidebarMixin:
             menu.addAction(_("Delete folder…")).triggered.connect(lambda: self.delete_folder(ident))
         menu.exec(pos)
 
+    def folder_named(self, name: str, besides: dict | None = None) -> dict | None:
+        """The folder that is shown under this name (any case) – two of them couldn't be told apart."""
+        wanted = name.strip()[:40].casefold()
+        return next((f for f in self.folders if f is not besides and self.folder_title(f).casefold() == wanted), None)
+
+    def _name_taken(self, name: str, besides: dict | None = None) -> bool:
+        other = self.folder_named(name, besides)
+        if other is not None:
+            self.statusBar().showMessage(
+                _("A folder called “{name}” already exists").format(name=self.folder_title(other)), 8000)
+        return other is not None
+
     def new_folder(self) -> None:
         name, ok = QInputDialog.getText(self, _("New folder"), _("Name of the folder:"))
-        if ok and name.strip():
+        if ok and name.strip() and not self._name_taken(name):
             self.folders.append({"id": new_id(), "name": name.strip()[:40]})
             self.sidebar_changed()
             self._schedule_save()
@@ -183,7 +195,7 @@ class SidebarMixin:
         if folder is None:
             return
         name, ok = QInputDialog.getText(self, _("Rename folder"), _("Name of the folder:"), text=folder["name"])
-        if ok and name.strip():
+        if ok and name.strip() and not self._name_taken(name, folder):
             folder["name"] = name.strip()[:40]
             self.sidebar_changed()
             self._schedule_save()
