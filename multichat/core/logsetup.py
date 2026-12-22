@@ -129,14 +129,6 @@ def install_qt_handler() -> None:
 
 
 def log_system_info() -> None:
-    def ver(mod: str) -> str:
-        try:
-            m = __import__(mod)
-            v = getattr(m, "__version__", None) or getattr(getattr(m, "version", None), "__version__", None)
-            return str(v or "ok")
-        except Exception as e:  # noqa: BLE001
-            return f"missing ({type(e).__name__})"
-
     distro = "?"
     try:
         for line in Path("/etc/os-release").read_text().splitlines():
@@ -153,6 +145,18 @@ def log_system_info() -> None:
     log.info("Qt %s | platform: %s | session: %s", QT_VERSION_STR, QGuiApplication.platformName(),
              os.environ.get("XDG_SESSION_TYPE", "?"))
     log.info("Log: %s", LOG_FILE)
+
+
+def log_versions() -> None:
+    """The versions of the bundled modules and the JavaScript runtimes – from a thread, and only once
+    the window is drawn: importing the modules slows down everything else in the app meanwhile."""
+    def ver(mod: str) -> str:
+        try:
+            m = __import__(mod)
+            v = getattr(m, "__version__", None) or getattr(getattr(m, "version", None), "__version__", None)
+            return str(v or "ok")
+        except Exception as e:  # noqa: BLE001
+            return f"missing ({type(e).__name__})"
 
     def details() -> None:
         # importing yt-dlp/pytchat/curl_cffi only for their version and asking up to four JS runtimes for theirs

@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 
 import aiohttp
@@ -57,7 +57,9 @@ class Translations:
         # after a failure (then translations go on without it until the key changes), lock for the setup
         self.glossary: tuple[str, str] | None = None
         self.glossary_lock: asyncio.Lock | None = None
-        tr.preload()  # the first Persian/Latin-script lines need the identifier
+        # messages from before the language identifier was loaded: (message, asked by the user)
+        self.held: deque = deque(maxlen=MAX_WAITING)
+        self.loading = False
         self.timer = QTimer(win)
         self.timer.setSingleShot(True)
         self.timer.setInterval(BATCH_MS)
@@ -95,6 +97,33 @@ class Translations:
         sources = ("uk", "ru") if source == "uk" else (source,)
         return all(offline.installed(p) for s in sources for p in offline.route(s, i18n.current()))
 
+    # ---- Loading --------------------------------------------------------- #
+    def load(self) -> None:
+        """Loads the language identifier in the background: once the window is drawn, or earlier
+        for the first message that needs it."""
+        if not self.loading:
+            self.loading = True
+            self.win.run(asyncio.to_thread(tr.load_identifier), then=self._loaded, on_error=self._loaded, quiet=True)
+
+    def _loaded(self, _ok: bool = False) -> None:
+        held, self.held = self.held, deque(maxlen=MAX_WAITING)
+        changed = []
+        for m, asked in held:
+            if asked:
+                self.translate_now(m)
+                continue
+            self.prepare(m)
+            if m.translation:  # known by now – but the message is on screen without it
+                changed.append(m)
+                if self.win.overlay.running:
+                    self.win.overlay.publish(translation_payload(m))
+        if changed:
+            self.win.update_lines(changed)
+
+    def _hold(self, m: ChatMessage, asked: bool) -> None:
+        self.held.append((m, asked))
+        self.load()
+
     # ---- Requests -------------------------------------------------------- #
     def prepare(self, m: ChatMessage) -> None:
         """For each new message before it is shown: a known translation is attached right away,
@@ -102,7 +131,12 @@ class Translations:
         if m.translation or m.deleted:
             return
         text = message_text(m)
-        source = tr.wanted(text, self.languages(), i18n.current()) if text else None
+        if not text:
+            return
+        source = tr.wanted(text, self.languages(), i18n.current())
+        if tr.undecided(source):
+            self._hold(m, asked=False)
+            return
         if source is None:
             return
         if not self._can_translate(source):
@@ -123,6 +157,9 @@ class Translations:
         if not text:
             return
         source = tr.detect(text, i18n.current())
+        if not self.key and tr.undecided(source):  # DeepL recognises the language itself
+            self._hold(m, asked=True)
+            return
         if not self._can_translate(source):
             if not self.key and offline.engine_available() and source is None:
                 self.win.statusBar().showMessage(_("Language not recognised – offline translation needs it"), 8000)

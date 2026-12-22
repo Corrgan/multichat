@@ -22,13 +22,14 @@ if getattr(sys, "frozen", False):
     else:
         os.environ.pop("LD_LIBRARY_PATH", None)
 
+from PyQt6.QtCore import QEvent, QObject, QTimer
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
 from .core import i18n
 from .core.config import load_config
 from .core.constants import APP_ID
-from .core.logsetup import install_qt_handler, log_system_info, setup_logging
+from .core.logsetup import install_qt_handler, log_system_info, log_versions, setup_logging
 from .core.paths import app_icon_path
 from .core.tls import ensure_ca_certificates, openssl_info
 
@@ -185,6 +186,30 @@ def bring_to_front(win) -> None:
     QApplication.alert(win)
 
 
+class FirstFrame(QObject):
+    """Calls then() once the window has been drawn – what isn't needed for that would only delay it.
+    A window that isn't drawn (started minimised) gets it after WAIT_MS."""
+
+    WAIT_MS = 5000
+
+    def __init__(self, win, then) -> None:
+        super().__init__(win)
+        self._then = then
+        win.installEventFilter(self)
+        QTimer.singleShot(self.WAIT_MS, self._go)
+
+    def eventFilter(self, win, event) -> bool:
+        if event.type() == QEvent.Type.Paint:
+            win.removeEventFilter(self)
+            QTimer.singleShot(0, self._go)  # after this event: then the frame is on the screen
+        return False
+
+    def _go(self) -> None:
+        then, self._then = self._then, None
+        if then is not None:
+            then()
+
+
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "--component-probe":
         from .core.component_probe import main as component_probe
@@ -236,5 +261,6 @@ def main() -> None:
     if instance is not None:
         instance.raise_requested.connect(lambda: bring_to_front(win))
         app.aboutToQuit.connect(instance.release)
+    FirstFrame(win, lambda: (win.translations.load(), log_versions()))
     win.show()
     sys.exit(app.exec())
