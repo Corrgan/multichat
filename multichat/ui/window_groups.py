@@ -161,6 +161,8 @@ class GroupsMixin:
         """The group at index (default: last): in the splitter (re-adding only moves it), as a tab, titles updated."""
         index = len(self.panels) if index is None else index
         self.panels.insert(index, panel)
+        if not self.side_by_side:
+            panel.hide()  # otherwise the splitter shows it at once and squeezes the group on screen for a moment
         self.side.insertWidget(index, panel)
         panel.setVisible(self.side_by_side)
         self._add_tab(panel, index)
@@ -337,6 +339,11 @@ class GroupsMixin:
         active = self.active_panel()
         shown = self._side_panels()
         for panel in self.panels:
+            if panel is active and panel.isHidden() and not self.side_by_side:
+                # the splitter keeps hidden groups at their minimum width and corrects that only after they are
+                # shown: a full chat would be laid out twice (~40 + 55 ms)
+                panel.setGeometry(self.side.contentsRect())
+                panel.split.refresh()  # shown for the first time: without the handle of a hidden video area
             panel.setVisible(panel in shown if self.side_by_side else panel is active)
         self._active_changed()
 
