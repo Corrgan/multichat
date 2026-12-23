@@ -237,13 +237,13 @@ modules:
       - install -Dm755 deno ${FLATPAK_DEST}/bin/deno
     sources:
       - type: file
-        url: https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip
-        sha256: e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+        url: https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip
+        sha256: 8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63
         dest-filename: deno.zip
         only-arches:
           - x86_64
       - type: file
-        path: ../licenses/deno-2.9.8/LICENSE.md
+        path: ../licenses/deno-2.9.10/LICENSE.md
 
   # ---- Python packages (PyQt6 comes from the BaseApp) ----------------------- #
   # The upstream lxml wheels embed old libxml2. Build a checked static replacement first.
