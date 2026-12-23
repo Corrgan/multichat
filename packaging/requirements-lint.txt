@@ -1,6 +1,6 @@
 # Linter for CI (job "lint" in .github/workflows/tests.yml), kept out of requirements-lock.txt so it is not
 # installed into the AppImage/Windows build environments. Install: pip install --require-hashes -r packaging/requirements-lint.txt
-# Dependabot (directory /packaging) proposes new versions; hashes are the sha256 values PyPI lists for ruff 0.17.7.
+# Dependabot (directory /packaging) proposes new versions; hashes are the sha256 values PyPI lists for ruff 0.17.8.
 ruff==0.17.8 \
     --hash=sha256:2d0b10cb54b8b27767f1d1e4380be7073e35782706b8558b647f06d81769182b \
     --hash=sha256:32e7799f9786c9247209890d60192fb13a79dba6fbf3563b4fa36e045e46ec4e \

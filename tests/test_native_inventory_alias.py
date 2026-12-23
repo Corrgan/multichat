@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCES = json.loads((ROOT / "packaging/native-sources.json").read_text(encoding="utf-8"))["sources"]
+LXML = next(source["version"] for source in SOURCES if source["name"] == "lxml")
 
 
 def script(name):
@@ -34,15 +36,15 @@ def write_record(metadata):
 @pytest.fixture
 def shipped_lxml(tmp_path):
     root = tmp_path / "app"
-    metadata = root / "lib/python3.13/site-packages/lxml-6.1.3.dist-info"
+    metadata = root / "lib/python3.13/site-packages" / f"lxml-{LXML}.dist-info"
     metadata.mkdir(parents=True)
-    (metadata / "METADATA").write_text("Metadata-Version: 2.4\nName: lxml\nVersion: 6.1.3\nLicense: BSD-3-Clause\n")
+    (metadata / "METADATA").write_text(f"Metadata-Version: 2.4\nName: lxml\nVersion: {LXML}\nLicense: BSD-3-Clause\n")
     (metadata / "LICENSE.txt").write_bytes(b"Original lxml license fixture\n")
     for library in ("libxml2", "libxslt"):
         license_path = metadata / "licenses/multichat-native" / library / "Copyright"
         license_path.parent.mkdir(parents=True)
         license_path.write_bytes(f"Original {library} copyright and license fixture\n".encode())
-    sources = json.loads((ROOT / "packaging/native-sources.json").read_text(encoding="utf-8"))["sources"]
+    sources = SOURCES
     document = {"sources": sources,
                 "builder_sha256": hashlib.sha256((ROOT / "packaging/build-secure-lxml.py").read_bytes()).hexdigest(),
                 "runtime": {"libxml2": [2, 15, 4], "libxslt": [1, 1, 45],
@@ -66,12 +68,18 @@ def exported_inventory(tmp_path, root, metadata, manifest):
     return script("inventory-artifact.py").inventory(root, "flatpak", tmp_path / "report", runtime, manifest)
 
 
+def test_lock_and_own_lxml_build_use_the_same_version():
+    """The own build replaces the locked wheel: a bump of the lock file alone would never reach the app."""
+    lock = (ROOT / "packaging/requirements-lock.txt").read_text(encoding="utf-8")
+    assert f"\nlxml=={LXML} " in lock, "update lxml in packaging/native-sources.json and the Flatpak manifest too"
+
+
 def test_alias_uses_real_wheel_record_provenance_exact_pins_and_native_license_exports(tmp_path, shipped_lxml):
     root, metadata, provenance, document, manifest = shipped_lxml
     data = exported_inventory(tmp_path, root, metadata, manifest)
     assert not data["coverage"]["errors"]
     alias, = data["native_module_aliases"]
-    assert alias["module"] == "secure-lxml" and alias["package"] == "lxml" and alias["version"] == "6.1.3"
+    assert alias["module"] == "secure-lxml" and alias["package"] == "lxml" and alias["version"] == LXML
     assert alias["source_pins"] == document["sources"]
     assert alias["provenance_path"] == provenance.relative_to(root).as_posix()
     assert alias["provenance_sha256"] == hashlib.sha256(provenance.read_bytes()).hexdigest()
