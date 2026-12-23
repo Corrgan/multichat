@@ -82,6 +82,9 @@ or [CVE-2026-86144](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/
 Both primary records identify libxml2 versions before 2.15.4 as affected; their
 actual upstream fixes were verified.
 
+Since 2026-12-23 the pinned lxml source is 6.2.1, which fixes GHSA-23p9-v872-36p9,
+GHSA-59qx-3jjv-x996 and GHSA-27mw-m39x-fm32 in lxml itself.
+
 packaging/build-secure-lxml.py therefore builds the existing lxml source release
 against official, SHA256-verified libxml2 2.15.4 and libxslt/libexslt 1.1.45 sources
 from native-sources.json. It uses static PIC libraries, without implicit
