@@ -7,6 +7,7 @@ import time
 from collections import deque
 
 import pytest
+from PyQt6 import sip
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -284,6 +285,7 @@ def mpv_widget(app):
     widget = player.MpvWidget()
     yield widget
     widget.shutdown()
+    sip.delete(widget)  # left to the garbage collector it took the OpenGL context from a widget just drawing
 
 
 def wait_until(condition, seconds=5.0):
@@ -361,6 +363,7 @@ def test_mpv_is_not_drawn_without_a_picture_or_after_its_end(playing, app):
     widget = player.MpvWidget()  # never shown: no OpenGL context
     widget._let_go()
     widget.shutdown()
+    sip.delete(widget)
     widget, drawn = playing(60)
     widget.player.command_async("stop")
     widget.shutdown()
@@ -368,6 +371,16 @@ def test_mpv_is_not_drawn_without_a_picture_or_after_its_end(playing, app):
     end = time.monotonic() + 0.5
     wait_until(lambda: app.processEvents() or time.monotonic() > end)
     assert not drawn
+
+
+def test_mpv_may_report_a_frame_while_the_player_is_shut_down(playing, monkeypatch):
+    """The callback mpv's thread calls must exist until the render context is gone (the app crashed)."""
+    widget, _drawn = playing(60)
+    ctx, callback, kept = widget.ctx, widget.ctx._update_fn_wrapper, []
+    free = ctx.free
+    monkeypatch.setattr(type(ctx), "free", lambda self: (kept.append(self._update_fn_wrapper is callback), free()))
+    widget._free_ctx()
+    assert kept == [True] and widget.ctx is None
 
 
 @pytest.mark.parametrize(("failure", "seconds", "text"), [

@@ -325,10 +325,9 @@ class MpvWidget(QOpenGLWidget):
 
     def _free_ctx(self) -> None:
         if self.ctx:
-            try:
-                self.ctx.update_cb = None  # no more frame callbacks into this widget
-            except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
-                pass
+            # The frame callback stays set until free() returns (mpv has ended its video output by then,
+            # nobody calls it any more). Setting update_cb to None first crashed the app now and then:
+            # python-mpv frees the old callback before it tells mpv, whose thread may just be calling it.
             self.makeCurrent()
             self.ctx.free()
             self.ctx = None
