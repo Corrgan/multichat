@@ -129,6 +129,7 @@ class MpvWidget(QOpenGLWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(160, 90)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.name = name
         mlog = logging.getLogger(f"multichat.mpv.{name}")
         # ffmpeg has one process-wide log callback, so mpv hands its messages to an
         # arbitrary player – log them under their own name instead of a platform's
@@ -196,6 +197,7 @@ class MpvWidget(QOpenGLWidget):
         # on a torn stream (e.g. Streamlink restarting for another quality) the whole window froze
         # with it – once until libmpv aborted the app (25 Nov 2026, Twitch 720p → 480p).
         self.idle = True
+        self.output = False  # mpv has a video output: freeing the render context would wait for its end
         self._alive = True
         try:
             self.player.observe_property("idle-active", self._on_idle)
@@ -287,10 +289,12 @@ class MpvWidget(QOpenGLWidget):
             return 0
 
     def initializeGL(self) -> None:
+        t0 = time.perf_counter()
         self._free_ctx()
         self.ctx = mpv.MpvRenderContext(self.player, "opengl", opengl_init_params={"get_proc_address": self._proc})
         self.ctx.update_cb = self._frame_ready  # called from the mpv thread → queued
         self.context().aboutToBeDestroyed.connect(self._free_ctx)
+        log.debug("Video %s: render context created in %.0f ms", self.name, (time.perf_counter() - t0) * 1000)
         if self._pending:
             url, opts = self._pending
             self._pending = None
@@ -308,6 +312,7 @@ class MpvWidget(QOpenGLWidget):
     def _on_output(self, _name, value) -> None:
         """mpv thread: False once mpv has taken down its video output – stopped, ended or failed, but
         not when a stream is replaced. ("idle-active" can be reported just before that: too early.)"""
+        self.output = bool(value)
         if not value and self._alive:
             try:
                 self._over.emit()
