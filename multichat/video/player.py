@@ -122,6 +122,7 @@ def load_mpv():
 class MpvWidget(QOpenGLWidget):
     clicked = pyqtSignal()
     _frame = pyqtSignal()
+    _over = pyqtSignal()
 
     def __init__(self, name: str = "video", ytdl: bool = False, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -195,6 +196,7 @@ class MpvWidget(QOpenGLWidget):
         # on a torn stream (e.g. Streamlink restarting for another quality) the whole window froze
         # with it – once until libmpv aborted the app (25 Nov 2026, Twitch 720p → 480p).
         self.idle = True
+        self._alive = True
         try:
             self.player.observe_property("idle-active", self._on_idle)
             self.player.event_callback("start-file", "end-file")(self._on_file_event)
@@ -202,14 +204,15 @@ class MpvWidget(QOpenGLWidget):
             self.player.observe_property("height", self._on_height)
             self.player.observe_property("video-params/aspect", self._on_aspect)
             self.player.observe_property("demuxer-cache-duration", self._on_buffered)  # see catch_up.py
+            self.player.observe_property("vo-configured", self._on_output)
         except Exception as e:  # noqa: BLE001 – without it "Automatic" just stays at its level
             mlog.debug("mpv property observers not available: %s", e)
         self.ctx = None
         self._pending: tuple[str, dict] | None = None
         self._proc = mpv.MpvGlGetProcAddressFn(self._get_proc)
         self._frame.connect(self._on_frame, Qt.ConnectionType.QueuedConnection)
+        self._over.connect(self._let_go, Qt.ConnectionType.QueuedConnection)
         self.frameSwapped.connect(self._swapped)
-        self._alive = True
         self.frames = 0  # drawn frames and time spent drawing them (performance log)
         self.paint_ms = 0.0
 
@@ -301,6 +304,24 @@ class MpvWidget(QOpenGLWidget):
                 self._frame.emit()
             except RuntimeError:  # wrapped C++ object deleted
                 self._alive = False
+
+    def _on_output(self, _name, value) -> None:
+        """mpv thread: False once mpv has taken down its video output – stopped, ended or failed, but
+        not when a stream is replaced. ("idle-active" can be reported just before that: too early.)"""
+        if not value and self._alive:
+            try:
+                self._over.emit()
+            except RuntimeError:  # wrapped C++ object deleted
+                self._alive = False
+
+    def _let_go(self) -> None:
+        """mpv's renderer keeps the last picture and its textures until it draws again, and with NVDEC
+        that picture keeps the whole decoder. A stopped tile shows its message instead of the video and
+        is never drawn: once by hand, so that it doesn't hold graphics memory until the app ends."""
+        if self.ctx:
+            self.makeCurrent()
+            self._render()  # black; not paintGL(), which counts the frames of the video
+            self.doneCurrent()
 
     def _free_ctx(self) -> None:
         if self.ctx:

@@ -311,6 +311,65 @@ def test_mpv_reports_a_stream_that_failed_at_once(mpv_widget):
     assert wait_until(lambda: widget.idle)
 
 
+@pytest.fixture
+def playing(mpv_widget, app, monkeypatch):
+    """playing(seconds) → the real player with a picture on screen, and a list that notes for each
+    drawing whether mpv still had a video output."""
+    drawn, render = [], player.MpvWidget._render
+
+    def noted(self):
+        if self is mpv_widget and self.ctx:
+            drawn.append(bool(self.player.vo_configured))
+        render(self)
+
+    monkeypatch.setattr(player.MpvWidget, "_render", noted)
+
+    def play(seconds):
+        mpv_widget.resize(320, 180)
+        mpv_widget.show()
+        mpv_widget.play(f"av://lavfi:testsrc=s=64x36:r=25:d={seconds}")
+        if not wait_until(lambda: app.processEvents() or mpv_widget.ctx):
+            if app.platformName() == "offscreen":
+                pytest.skip("no OpenGL on this platform")
+            pytest.fail("no OpenGL context")
+        assert wait_until(lambda: app.processEvents() or any(drawn))
+        return mpv_widget, drawn
+
+    return play
+
+
+@pytest.mark.parametrize("ends", ["stopped", "by itself"])
+def test_mpv_lets_go_of_the_last_picture_of_a_hidden_video(playing, app, ends):
+    """mpv frees the picture, its textures and the decoder behind it only when it draws again –
+    a stopped tile isn't drawn: it kept its graphics memory until the app was closed."""
+    widget, drawn = playing(60 if ends == "stopped" else 1)
+    widget.hide()  # the tile shows its message instead
+    app.processEvents()
+    drawn.clear()
+    frames = widget.frames
+    if ends == "stopped":
+        widget.player.command_async("stop")
+    assert wait_until(lambda: app.processEvents() or drawn)
+    assert drawn == [False]  # once, and not before mpv's output is gone: that would free nothing
+    assert widget.frames == frames  # not a frame of the video
+    widget.play("av://lavfi:testsrc=s=64x36:r=25:d=60")
+    widget.show()
+    assert wait_until(lambda: app.processEvents() or drawn[-1])
+
+
+def test_mpv_is_not_drawn_without_a_picture_or_after_its_end(playing, app):
+    widget = player.MpvWidget()  # never shown: no OpenGL context
+    widget._let_go()
+    widget.shutdown()
+    widget, drawn = playing(60)
+    widget.player.command_async("stop")
+    widget.shutdown()
+    drawn.clear()
+    end = time.monotonic() + 0.5
+    wait_until(lambda: app.processEvents() or time.monotonic() > end)
+    assert not drawn
+
+
 @pytest.mark.parametrize(("failure", "seconds", "text"), [
     (streams.Offline("offline"), tiles.OFFLINE_RETRY, "offline"),
     (RuntimeError("Kick playlist HTTP 403"), tiles.ERROR_RETRY, "Kick playlist HTTP 403"),
