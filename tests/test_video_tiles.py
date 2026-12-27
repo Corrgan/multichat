@@ -185,6 +185,26 @@ def test_players_are_removed_one_by_one_and_not_before_mpv_is_ready(make_panel, 
     assert len(times) == 3 and all(b - a >= 0.149 for a, b in itertools.pairwise(times))
 
 
+def test_new_players_are_created_one_by_one(make_panel, monkeypatch):
+    monkeypatch.setattr(tiles, "REMOVE_MS", 1)
+    monkeypatch.setattr(tiles.VideoTile, "_created", float("-inf"))
+    panel = make_panel()
+    panel.set_entries(THREE)
+    hidden_for_long(panel)
+    assert wait_until(lambda: QApplication.processEvents() or not any(t.video for t in panel.tiles.values()))
+    created, create = [], tiles.VideoTile._create_player
+    monkeypatch.setattr(tiles.VideoTile, "_create_player", lambda t: (created.append((time.monotonic(), t)), create(t)))
+    closed = []
+    panel.answer = streams.Stream("https://example.invalid/v", closer=lambda: closed.append(True))
+    panel.set_entries(THREE)
+    first, second, third = panel.tiles.values()
+    assert [t.state for t in (first, second, third)] == ["playing", "resolving", "resolving"]
+    third.toggle_stop()  # while it waits: no player any more, and its stream is closed
+    assert wait_until(lambda: QApplication.processEvents() or (second.state == "playing" and closed))
+    assert third.state == "idle" and third.video is None and len(closed) == 1
+    assert [t for _at, t in created] == [first, second] and created[1][0] - created[0][0] >= tiles.CREATE_MS / 1000 - 0.01
+
+
 def test_a_tile_without_a_channel_loses_its_player_unless_the_next_one_comes_at_once(make_panel):
     panel = make_panel()
     panel.set_entries([KICK])

@@ -46,6 +46,7 @@ ENDED_RETRY = 10
 RECHECK_AFTER = OFFLINE_RETRY  # seconds: before this, an offline tile shown again waits for its retry timer
 HIDDEN_STOP = 300  # seconds a hidden tile (other group) keeps streaming before it is stopped and its player removed
 REMOVE_MS = 500  # from the stop to the removal of the player, and between two of them (each blocks the window briefly)
+CREATE_MS = 200  # between two new players when several tiles come back at once
 STUCK_AFTER = 45  # seconds without new data while "live" before the stream is loaded again …
 STUCK_AFTER_MAX = 720  # … twice as long each time that didn't help, up to this
 STUCK_OVER = 120  # seconds without waiting for data: it plays again, the next time counts as the first
@@ -56,7 +57,8 @@ AUTO_POLL_MS = 2000  # how often a tile set to "Automatic" looks at its stalls
 class VideoTile(QFrame):
     audio_requested = pyqtSignal(object)
     quality_changed = pyqtSignal()  # also emitted when the volume changes (→ settings are saved)
-    _removed = float("-inf")  # time.monotonic() when the last player of any tile was removed
+    _removed = float("-inf")  # time.monotonic() when the last player of any tile was removed …
+    _created = float("-inf")  # … or created again
 
     def __init__(self, platform: str, name: str, color: str, quality: str, runner, volume: int = 100,
                  key: str = "", channel: str = "") -> None:
@@ -351,6 +353,13 @@ class VideoTile(QFrame):
 
                 threading.Thread(target=discard, name=f"discard-{self.platform}", daemon=True).start()
             return
+        if kind == "ok" and self.video is None:
+            wait = CREATE_MS - (time.monotonic() - VideoTile._created) * 1000
+            if wait > 0:  # one after another: three at once stopped the window for a quarter of a second
+                QTimer.singleShot(int(wait) + 1, lambda: self._resolved(gen, res))
+                return
+            self._create_player()
+            VideoTile._created = time.monotonic()
         log.info("Video %s: %s%s", self.platform, kind, f" – {data}" if kind == "error" else "")
         if kind == "ok":
             headers = {k: v for k, v in (data.headers or {}).items() if k.lower() not in ("accept-encoding",)}
@@ -366,8 +375,6 @@ class VideoTile(QFrame):
             if self.low_latency and data.pipe_fd is None:  # Kick, YouTube (Twitch: see streams._twitch)
                 opts.update(LOW_LATENCY_MPV)
             self.catch_up.reset()
-            if self.video is None:
-                self._create_player()
             self.stack.setCurrentIndex(1)
             self._closer, self._ads, self._title = data.closer, data.ads, data.title
             self.video.play(data.url, **opts)
