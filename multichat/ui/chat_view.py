@@ -585,6 +585,14 @@ class ChatView(ChatSurface):
             if key in self.movies and not self._anim.isActive():
                 self._anim.start()
 
+    def forget_images(self) -> None:
+        """Frees the images and animations; whatever is still wanted is asked for again."""
+        for key in list(self.movies):
+            self._drop_movie(key)
+        self.cache.clear()
+        self._stopped.clear()
+        self._deferred.clear()
+
     # ---- What is on screen ------------------------------------------------ #
     def update_animations(self) -> None:
         """Only emotes on screen are animated – off-screen ones, or all of them while the window
@@ -697,11 +705,7 @@ class ChatView(ChatSurface):
         self.emote_h = round(EMOTE_H * px / DEFAULT_FONT)
         self.placeholder = QImage(self.emote_h, self.emote_h, QImage.Format.Format_ARGB32)
         self.placeholder.fill(Qt.GlobalColor.transparent)
-        for key in list(self.movies):
-            self._drop_movie(key)
-        self.cache.clear()
-        self._stopped.clear()
-        self._deferred.clear()  # whatever is still wanted is asked for again
+        self.forget_images()
         self._apply_font()
 
     # The name links are all just "msg:" – the line itself knows its message.
