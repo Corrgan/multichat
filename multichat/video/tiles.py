@@ -10,6 +10,7 @@ import os
 import threading
 import time
 
+from PyQt6 import sip
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -43,7 +44,9 @@ OFFLINE_RETRY = 60
 ERROR_RETRY = 30
 ENDED_RETRY = 10
 RECHECK_AFTER = OFFLINE_RETRY  # seconds: before this, an offline tile shown again waits for its retry timer
-HIDDEN_STOP = 300  # seconds a hidden tile (other group) keeps streaming before it is stopped
+HIDDEN_STOP = 300  # seconds a hidden tile (other group) keeps streaming before it is stopped and its player removed
+REMOVE_MS = 500  # from the stop to the removal of the player, and between two of them (each blocks the window briefly)
+CREATE_MS = 200  # between two new players when several tiles come back at once
 STUCK_AFTER = 45  # seconds without new data while "live" before the stream is loaded again …
 STUCK_AFTER_MAX = 720  # … twice as long each time that didn't help, up to this
 STUCK_OVER = 120  # seconds without waiting for data: it plays again, the next time counts as the first
@@ -54,6 +57,8 @@ AUTO_POLL_MS = 2000  # how often a tile set to "Automatic" looks at its stalls
 class VideoTile(QFrame):
     audio_requested = pyqtSignal(object)
     quality_changed = pyqtSignal()  # also emitted when the volume changes (→ settings are saved)
+    _removed = float("-inf")  # time.monotonic() when the last player of any tile was removed …
+    _created = float("-inf")  # … or created again
 
     def __init__(self, platform: str, name: str, color: str, quality: str, runner, volume: int = 100,
                  key: str = "", channel: str = "") -> None:
@@ -139,12 +144,10 @@ class VideoTile(QFrame):
         self.message.setWordWrap(True)
         self.message.setTextFormat(Qt.TextFormat.PlainText)  # may quote a server's answer
         self.message.setStyleSheet("background:#000; color:#777; font-size:13px")
-        self.video = MpvWidget(platform, ytdl=get_platform(platform).video_ytdl)
-        self._apply_volume()
-        self.video.clicked.connect(lambda: self.audio_requested.emit(self))
         self.stack = QStackedWidget()
         self.stack.addWidget(self.message)
-        self.stack.addWidget(self.video)
+        self.video: MpvWidget | None = None  # None: removed (see park), created again with the next stream
+        self._create_player()
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -158,7 +161,55 @@ class VideoTile(QFrame):
         self.watch.timeout.connect(self._check)
         self.auto_timer = QTimer(self, interval=AUTO_POLL_MS)
         self.auto_timer.timeout.connect(self._auto_check)
+        self.remove_timer = QTimer(self, singleShot=True, interval=REMOVE_MS)
+        self.remove_timer.timeout.connect(self._remove_player)
         self._show_message(_("Not connected yet"))
+
+    # ---- The player ------------------------------------------------------- #
+    def _create_player(self) -> None:
+        t0 = time.perf_counter()
+        self.video = MpvWidget(self.platform, ytdl=get_platform(self.platform).video_ytdl)
+        self.video.clicked.connect(lambda: self.audio_requested.emit(self))
+        self.stack.addWidget(self.video)
+        self._apply_volume()
+        self._mute_sent = False
+        self.set_muted(self.muted)
+        log.debug("Video %s: player created in %.0f ms", self.platform, (time.perf_counter() - t0) * 1000)
+
+    def park(self) -> None:
+        """Nobody has seen this tile for long, or it has no channel any more: stopped, and its player
+        removed. A stopped player still holds graphics memory: its OpenGL context and, with NVDEC, a
+        CUDA context. The tile itself keeps everything the next start needs."""
+        if self.state != "idle":
+            self.stop()
+        if self.video is not None:
+            self.remove_timer.start()
+
+    def parked(self) -> bool:
+        return self.state == "idle" and (self.video is None or self.remove_timer.isActive())
+
+    def _remove_player(self) -> None:
+        """One player at a time, and only once mpv has taken down its video output – the window would
+        wait for that otherwise."""
+        if self.video.output or time.monotonic() - VideoTile._removed < REMOVE_MS / 1000:
+            self.remove_timer.start()
+            return
+        t0 = time.perf_counter()
+        video, self.video = self.video, None
+        self.stack.removeWidget(video)
+        video.shutdown()
+        sip.delete(video)  # not deleteLater(): its OpenGL context counts towards the time logged
+        VideoTile._removed = time.monotonic()
+        log.debug("Video %s: player removed in %.0f ms", self.platform, (time.perf_counter() - t0) * 1000)
+
+    def _tell(self, *command: str) -> None:
+        """A command for the player, if there is one. Never waits: it may be busy stopping."""
+        if self.video is None:
+            return
+        try:
+            self.video.player.command_async(*command)
+        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
+            pass
 
     def _set_title(self, channel: str) -> None:
         text = f"<b style='color:{self._color}'>{self._name}</b>"
@@ -167,12 +218,13 @@ class VideoTile(QFrame):
         self.title.setText(text)
 
     def retarget(self, key: str, channel: str, quality: str, volume: int) -> None:
-        """Reuses this (stopped) tile for another channel of the same platform – creating and
-        destroying mpv players blocks the window (~0.3 s each with GPU decoding)."""
+        """Reuses this (stopped) tile for another channel of the same platform – with its player, if
+        that hasn't been removed yet: creating and removing one blocks the window for a moment."""
         self.key = key
         self.value = ""
         self.user_stopped = False
-        self.video.video_aspect = 0.0  # the old channel's picture says nothing about the new one
+        if self.video is not None:
+            self.video.video_aspect = 0.0  # the old channel's picture says nothing about the new one
         self._set_title(channel)
         self.quality = normalize_quality(quality)
         self.auto.reset()
@@ -222,6 +274,8 @@ class VideoTile(QFrame):
             threading.Thread(target=close, name=f"close-{self.platform}", daemon=True).start()
         self._closer = None
         self._ads = None
+        if self.video is None:
+            return
         pending = self.video._pending
         if pending and pending[0].startswith("fdclose://"):
             try:
@@ -238,6 +292,7 @@ class VideoTile(QFrame):
         self.gen += 1
         if not self.value:
             return
+        self.remove_timer.stop()
         self.user_stopped = False
         self._started = time.monotonic()
         gen = self.gen
@@ -262,10 +317,7 @@ class VideoTile(QFrame):
         log.info("Video %s: stopped", self.platform)
 
     def _stop_player(self) -> None:
-        try:
-            self.video.player.command_async("stop")  # doesn't wait for mpv
-        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
-            pass
+        self._tell("stop")
 
     def toggle_stop(self) -> None:
         if self.state == "idle":
@@ -301,6 +353,13 @@ class VideoTile(QFrame):
 
                 threading.Thread(target=discard, name=f"discard-{self.platform}", daemon=True).start()
             return
+        if kind == "ok" and self.video is None:
+            wait = CREATE_MS - (time.monotonic() - VideoTile._created) * 1000
+            if wait > 0:  # one after another: three at once stopped the window for a quarter of a second
+                QTimer.singleShot(int(wait) + 1, lambda: self._resolved(gen, res))
+                return
+            self._create_player()
+            VideoTile._created = time.monotonic()
         log.info("Video %s: %s%s", self.platform, kind, f" – {data}" if kind == "error" else "")
         if kind == "ok":
             headers = {k: v for k, v in (data.headers or {}).items() if k.lower() not in ("accept-encoding",)}
@@ -420,7 +479,7 @@ class VideoTile(QFrame):
         if not self.isVisible():
             return 0
         area = self.stack.contentsRect()
-        height = min(area.height(), area.width() / (self.video.video_aspect or DEFAULT_ASPECT))
+        height = min(area.height(), area.width() / ((self.video and self.video.video_aspect) or DEFAULT_ASPECT))
         return round(height * self.devicePixelRatioF())
 
     def _show_auto_level(self) -> None:
@@ -506,20 +565,14 @@ class VideoTile(QFrame):
             self.quality_changed.emit()
 
     def _apply_volume(self) -> None:
-        try:  # async: a synchronous property set waits for mpv, which may be busy stopping
-            self.video.player.command_async("set", "volume", str(self.volume))
-        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
-            pass
+        self._tell("set", "volume", str(self.volume))
 
     def set_muted(self, muted: bool) -> None:
         if muted == self.muted and self._mute_sent:
-            return  # unchanged – every mpv call waits for the player, which may be busy stopping
+            return  # unchanged
         self.muted = muted
         self._mute_sent = True
-        try:
-            self.video.player.command_async("set", "mute", "yes" if muted else "no")  # doesn't wait for mpv
-        except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
-            pass
+        self._tell("set", "mute", "yes" if muted else "no")
         self.audio_btn.setIcon(self.icon_off if muted else self.icon_on)
         self.setStyleSheet("" if muted else "VideoTile { border: 2px solid #4a9eff; }")
 
@@ -535,8 +588,10 @@ class VideoTile(QFrame):
         self.retry.stop()
         self.watch.stop()
         self.auto_timer.stop()
+        self.remove_timer.stop()
         self._release()
-        self.video.shutdown()
+        if self.video is not None:
+            self.video.shutdown()
 
 
 class AudioHub(QObject):
@@ -570,7 +625,8 @@ class VideoPanel(QWidget):
     """One group's video tiles, one below the other.
 
     A tile is created once per channel and kept: hiding the group only hides its tiles
-    (creating and destroying mpv players made every switch hang). The panel never changes
+    (creating and destroying mpv players made every switch hang) – the players are removed
+    when a tile has been hidden for long or lost its channel. The panel never changes
     its parent – moving an OpenGL widget to another parent makes Qt recreate its context."""
 
     changed = pyqtSignal()
@@ -629,7 +685,7 @@ class VideoPanel(QWidget):
             tile.low_latency = bool(self.config.get("low_latency", True))
             tile.low_resources = bool(self.config.get("low_resources"))
             tile.idle_stop = QTimer(tile, singleShot=True)
-            tile.idle_stop.timeout.connect(tile.stop)
+            tile.idle_stop.timeout.connect(tile.park)
             tile.audio_requested.connect(lambda t: self.hub.toggle(self, t.key))
             tile.quality_changed.connect(self._remember)
             self.tiles[key] = tile
@@ -646,13 +702,13 @@ class VideoPanel(QWidget):
         """entries: [(key, platform, channel)] of the group's connected channels with video.
         Tiles not listed – or all, while the group is not on screen – are hidden but keep
         streaming muted: restarting a stream rebuilds mpv's video pipeline (~0.2 s per tile on
-        the UI thread), so switching back would stutter. They stop after HIDDEN_STOP."""
+        the UI thread), so switching back would stutter. After HIDDEN_STOP they stop and lose their player."""
         if not self._ok:
             return
         self.shown = shown
         wanted = {key: (platform, channel) for key, platform, channel in entries if channel} if shown else {}
         for key, tile in self.tiles.items():
-            if key not in wanted and not tile.idle_stop.isActive() and tile.state != "idle":
+            if key not in wanted and not tile.idle_stop.isActive() and not tile.parked():
                 tile.idle_stop.start(HIDDEN_STOP * 1000)
             if key not in wanted:
                 tile.set_muted(True)
@@ -661,6 +717,7 @@ class VideoPanel(QWidget):
         for key, (platform, channel) in wanted.items():
             tile = self._tile(key, platform, channel)
             tile.idle_stop.stop()
+            tile.remove_timer.stop()
             tile.show()
         for key, (_platform, channel) in wanted.items():  # only now each tile has its final size (→ start level)
             self.tiles[key].set_source(channel)
@@ -668,13 +725,12 @@ class VideoPanel(QWidget):
 
     def forget(self, keep: set[str]) -> None:
         """Tiles of channels the group doesn't have any more: stopped and kept for the next
-        channel of that platform (destroying an mpv player blocks the window)."""
+        channel of that platform, their players removed unless that comes right away."""
         for key in [k for k in self.tiles if k not in keep]:
             self._remember()
             tile = self.tiles.pop(key)
             tile.idle_stop.stop()
-            if tile.state != "idle":
-                tile.stop()
+            tile.park()
             tile.set_muted(True)
             tile.hide()
             if tile.platform in self.retired:  # one per platform is enough (can't really happen)

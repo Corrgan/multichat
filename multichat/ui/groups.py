@@ -258,6 +258,7 @@ class GroupPanel(QWidget):
         for row in self.all_rows():
             row.status.set_full("–")
         self.view.reset_history()
+        self.view.forget_images()  # not in reset_history(): a chat that is only cleared would load them again
         self.unread = self.mentions = 0
         self.fold.setChecked(True)
         self.side = True

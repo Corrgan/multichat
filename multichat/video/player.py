@@ -122,12 +122,14 @@ def load_mpv():
 class MpvWidget(QOpenGLWidget):
     clicked = pyqtSignal()
     _frame = pyqtSignal()
+    _over = pyqtSignal()
 
     def __init__(self, name: str = "video", ytdl: bool = False, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(160, 90)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.name = name
         mlog = logging.getLogger(f"multichat.mpv.{name}")
         # ffmpeg has one process-wide log callback, so mpv hands its messages to an
         # arbitrary player – log them under their own name instead of a platform's
@@ -195,6 +197,8 @@ class MpvWidget(QOpenGLWidget):
         # on a torn stream (e.g. Streamlink restarting for another quality) the whole window froze
         # with it – once until libmpv aborted the app (25 Nov 2026, Twitch 720p → 480p).
         self.idle = True
+        self.output = False  # mpv has a video output: freeing the render context would wait for its end
+        self._alive = True
         try:
             self.player.observe_property("idle-active", self._on_idle)
             self.player.event_callback("start-file", "end-file")(self._on_file_event)
@@ -202,14 +206,15 @@ class MpvWidget(QOpenGLWidget):
             self.player.observe_property("height", self._on_height)
             self.player.observe_property("video-params/aspect", self._on_aspect)
             self.player.observe_property("demuxer-cache-duration", self._on_buffered)  # see catch_up.py
+            self.player.observe_property("vo-configured", self._on_output)
         except Exception as e:  # noqa: BLE001 – without it "Automatic" just stays at its level
             mlog.debug("mpv property observers not available: %s", e)
         self.ctx = None
         self._pending: tuple[str, dict] | None = None
         self._proc = mpv.MpvGlGetProcAddressFn(self._get_proc)
         self._frame.connect(self._on_frame, Qt.ConnectionType.QueuedConnection)
+        self._over.connect(self._let_go, Qt.ConnectionType.QueuedConnection)
         self.frameSwapped.connect(self._swapped)
-        self._alive = True
         self.frames = 0  # drawn frames and time spent drawing them (performance log)
         self.paint_ms = 0.0
 
@@ -284,10 +289,12 @@ class MpvWidget(QOpenGLWidget):
             return 0
 
     def initializeGL(self) -> None:
+        t0 = time.perf_counter()
         self._free_ctx()
         self.ctx = mpv.MpvRenderContext(self.player, "opengl", opengl_init_params={"get_proc_address": self._proc})
         self.ctx.update_cb = self._frame_ready  # called from the mpv thread → queued
         self.context().aboutToBeDestroyed.connect(self._free_ctx)
+        log.debug("Video %s: render context created in %.0f ms", self.name, (time.perf_counter() - t0) * 1000)
         if self._pending:
             url, opts = self._pending
             self._pending = None
@@ -302,12 +309,30 @@ class MpvWidget(QOpenGLWidget):
             except RuntimeError:  # wrapped C++ object deleted
                 self._alive = False
 
+    def _on_output(self, _name, value) -> None:
+        """mpv thread: False once mpv has taken down its video output – stopped, ended or failed, but
+        not when a stream is replaced. ("idle-active" can be reported just before that: too early.)"""
+        self.output = bool(value)
+        if not value and self._alive:
+            try:
+                self._over.emit()
+            except RuntimeError:  # wrapped C++ object deleted
+                self._alive = False
+
+    def _let_go(self) -> None:
+        """mpv's renderer keeps the last picture and its textures until it draws again, and with NVDEC
+        that picture keeps the whole decoder. A stopped tile shows its message instead of the video and
+        is never drawn: once by hand, so that it doesn't hold graphics memory until the app ends."""
+        if self.ctx:
+            self.makeCurrent()
+            self._render()  # black; not paintGL(), which counts the frames of the video
+            self.doneCurrent()
+
     def _free_ctx(self) -> None:
         if self.ctx:
-            try:
-                self.ctx.update_cb = None  # no more frame callbacks into this widget
-            except Exception:  # noqa: BLE001, S110 – best-effort cleanup, a failure changes nothing
-                pass
+            # The frame callback stays set until free() returns (mpv has ended its video output by then,
+            # nobody calls it any more). Setting update_cb to None first crashed the app now and then:
+            # python-mpv frees the old callback before it tells mpv, whose thread may just be calling it.
             self.makeCurrent()
             self.ctx.free()
             self.ctx = None

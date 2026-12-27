@@ -25,7 +25,7 @@ does not establish complete vulnerability coverage.
 
 License declarations are resolved only inside the distribution's own real
 dist-info/egg-info metadata directory, including PEP 639's licenses directory.
-The PyQt BaseApp relocates PyQt6-sip 13.13.0's original LICENSE into its shared
+The PyQt BaseApp relocates PyQt6-sip 13.13.2's original LICENSE into its shared
 license directory. packaging/flatpak/baseapp-licenses.json binds that exception
 to the exact distribution version, declared filename, BaseApp path and SHA256.
 The exported ledger retains this provenance; another version, missing original

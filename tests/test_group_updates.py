@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Switching, editing and closing groups does only the work that is needed – with the same result."""
 import pytest
+from PyQt6.QtCore import QByteArray
 from PyQt6.QtTest import QTest
 from test_gui import app  # noqa: F401 – shared fixtures
 from test_gui import window as base_window  # noqa: F401 – shared fixtures
+from test_image_limits import GIF2
 
 from multichat.chat.message_log import MessageLog
 from multichat.chat.models import ChatMessage
@@ -180,6 +182,26 @@ def test_history_after_every_edit_equals_a_full_recount(window, app, monkeypatch
     w.close_group(w.panels[0])
     check()
     talk()
+
+
+def test_a_closed_group_frees_its_images_a_cleared_chat_keeps_them(window, app):
+    w = window
+    panel = w.panels[1]
+    for pn in w.panels[:2]:
+        for name in "ab":
+            url = f"https://cdn.invalid/{name}.gif"
+            pn.view._store(url, pn.view._decode(url, QByteArray(GIF2)))
+        pn.view._stopped.add("https://cdn.invalid/c.gif")
+    w.clear_chat()  # goes on with the same emotes: loading them all again would show
+    assert all(len(pn.view.cache) == len(pn.view.movies) == 2 for pn in w.panels[:2])
+    w.close_group(panel)
+    v = panel.view
+    assert not v.cache and not v.movies and not v._stopped
+    assert v.cache.byte_size == v._movie_bytes == v._movie_working_bytes == v._frame_cache_bytes == 0
+    assert len(w.panels[0].view.cache) == 2  # the other group's stay
+    assert w.add_group() is panel
+    v._store(url, v._decode(url, QByteArray(GIF2)))
+    assert url in v.cache and url in v.movies
 
 
 def test_closing_a_group_updates_the_window_once(window, app, monkeypatch):

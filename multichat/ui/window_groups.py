@@ -263,8 +263,8 @@ class GroupsMixin:
         self.tabs.blockSignals(True)
         self.tabs.removeTab(i)
         self.tabs.blockSignals(False)
-        # Kept hidden and reused for the next group: destroying its video players
-        # blocked the window for ~0.3 s (GPU decoder teardown on the UI thread).
+        # Kept hidden and reused for the next group. Its video players are removed one by one
+        # shortly after (see VideoTile.park): all at once blocked the window.
         panel.hide()
         panel.reset(len(self.panels))
         panel.poll_box.keep_only(set())

@@ -4,7 +4,7 @@
   "mappings": [
     {
       "name": "PyQt6-sip",
-      "version": "13.13.0",
+      "version": "13.13.2",
       "license_file": "LICENSE",
       "source": "share/licenses/com.riverbankcomputing.PyQt.BaseApp/pyqt-sip/LICENSE",
       "sha256": "3e6f5b427c36f94ecf86bc01698af7030a1ed6eb3748110d5dbb8d142d804611",
