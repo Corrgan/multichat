@@ -62,8 +62,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/openresty/luajit2.git
-        tag: v2.1-20260724
-        commit: 982cd8323eafd8604a9e5f2a916aa50b9f67d9ed
+        tag: v2.1-20261117
+        commit: 2769af8852a4b32687dfdfc55040c4cb4e6a8417
 
   - name: libass
     post-install:
@@ -160,8 +160,8 @@ modules:
     buildsystem: autotools
     sources:
       - type: archive
-        url: https://github.com/vcrhonek/hwdata/archive/refs/tags/v0.394.tar.gz
-        sha256: b7c3fd7214a3b7c49d2661db127a712dc11cffd1799f793947aa1cb20aaf3298
+        url: https://github.com/vcrhonek/hwdata/archive/refs/tags/v0.414.tar.gz
+        sha256: 553944a95d4ffedab13745a16a9fa552394f05b273b4a8318b11b0d456b23159
 
   - name: libdisplay-info
     post-install:
@@ -177,8 +177,8 @@ modules:
       - --libdir=lib
     sources:
       - type: archive
-        url: https://gitlab.freedesktop.org/emersion/libdisplay-info/-/archive/0.2.0/libdisplay-info-0.2.0.tar.gz
-        sha256: f7331fcaf5527251b84c8fb84238d06cd2f458422ce950c80e86c72927aa8c2b
+        url: https://gitlab.freedesktop.org/emersion/libdisplay-info/-/archive/0.4.0/libdisplay-info-0.4.0.tar.gz
+        sha256: 787b58aec473830b0030251ba2b880560b4b3853dc5d6961a6e9701abae29b55
 
   - name: mpv
     post-install:
@@ -237,13 +237,13 @@ modules:
       - install -Dm755 deno ${FLATPAK_DEST}/bin/deno
     sources:
       - type: file
-        url: https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip
-        sha256: e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+        url: https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip
+        sha256: 8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63
         dest-filename: deno.zip
         only-arches:
           - x86_64
       - type: file
-        path: ../licenses/deno-2.9.8/LICENSE.md
+        path: ../licenses/deno-2.9.10/LICENSE.md
 
   # ---- Python packages (PyQt6 comes from the BaseApp) ----------------------- #
   # The upstream lxml wheels embed old libxml2. Build a checked static replacement first.
