@@ -160,8 +160,8 @@ modules:
     buildsystem: autotools
     sources:
       - type: archive
-        url: https://github.com/vcrhonek/hwdata/archive/refs/tags/v0.394.tar.gz
-        sha256: b7c3fd7214a3b7c49d2661db127a712dc11cffd1799f793947aa1cb20aaf3298
+        url: https://github.com/vcrhonek/hwdata/archive/refs/tags/v0.414.tar.gz
+        sha256: 553944a95d4ffedab13745a16a9fa552394f05b273b4a8318b11b0d456b23159
 
   - name: libdisplay-info
     post-install:
