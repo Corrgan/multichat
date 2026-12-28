@@ -207,8 +207,8 @@ def block(name):
 
 
 @pytest.mark.parametrize(("name", "url", "version"), [
-    ("hwdata", "https://api.github.com/repos/vcrhonek/hwdata/tarball/v{v}", "0.414"),
-    ("libdisplay-info", GITLAB + "/{v}/downloads/libdisplay-info-{v}.tar.xz", "0.4.0"),
+    ("hwdata", "https://api.github.com/repos/vcrhonek/hwdata/tarball/v{v}", "0.999"),
+    ("libdisplay-info", GITLAB + "/{v}/downloads/libdisplay-info-{v}.tar.xz", "0.999.0"),
 ])
 def test_flathubs_new_download_urls_give_the_version(name, url, version, monkeypatch, capsys):
     module = checker()
