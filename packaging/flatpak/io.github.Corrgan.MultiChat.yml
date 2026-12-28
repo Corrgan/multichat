@@ -62,8 +62,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/openresty/luajit2.git
-        tag: v2.1-20260724
-        commit: 982cd8323eafd8604a9e5f2a916aa50b9f67d9ed
+        tag: v2.1-20261117
+        commit: 2769af8852a4b32687dfdfc55040c4cb4e6a8417
 
   - name: libass
     post-install:
